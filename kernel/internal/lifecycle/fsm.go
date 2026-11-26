@@ -151,6 +151,9 @@ type Handler interface {
 	OnRecycle()
 	// OnStopEnter：draining 进入（拒绝新调用、等在途、计时 drainDeadline）。
 	OnStopEnter()
+	// OnDrainingExit：draining 中进程退出（§6.7 关闭阶梯）。返回 true 表示
+	// 在途为 0、可立即 EvDrainDone；false 保持 draining 等宽限期兜底。
+	OnDrainingExit() bool
 	// OnDrainDone：优雅关闭完成（§6.2 evDrainDone 动作）。
 	OnDrainDone()
 	// OnKillTree：宽限期耗尽强制回收（§6.2 evDrainTimeout 动作，§6.7 ②）。
@@ -224,6 +227,16 @@ var table = func() map[State]map[Event]transition {
 	}}
 	mk[StateDraining][EvDrainDone] = transition{next: StateStopped, action: func(m *Machine, _ EventArg) {
 		m.handler.OnDrainDone()
+	}}
+	// 文档外扩展：§6.7 关闭阶梯——draining 中进程退出（shutdown 请求后插件
+	// 主动退出）。在途为 0 → EvDrainDone（→ stopped/graceful）；在途 >0 →
+	// 保持 draining 等宽限期兜底（EvDrainTimeout → Kill）。draining+EvExit
+	// 不在 §6.2 表内（表只列 evDrainDone 事件），此处为实现闭环补充的
+	// 转移行（见 docs/PROBLEMS.md 文档外扩展清单）。
+	mk[StateDraining][EvExit] = transition{next: StateDraining, action: func(m *Machine, _ EventArg) {
+		if m.handler.OnDrainingExit() {
+			go m.Send(EvDrainDone, EventArg{}) // 异步：Handler 回调内不得同步 Send
+		}
 	}}
 	mk[StateDraining][EvDrainTimeout] = transition{next: StateStopped, action: func(m *Machine, _ EventArg) {
 		m.handler.OnKillTree()
@@ -321,7 +334,9 @@ func (m *Machine) loop() {
 	}
 }
 
-// apply 执行一次事件：查表 → 非法转移计数拒绝 / 合法转移执行动作。
+// apply 执行一次事件：查表 → 非法转移计数拒绝 / 合法转移执行。
+// 顺序：先迁移状态再执行动作——动作内读 State() 必须反映转移后状态
+// （如 OnHandshake → emitState 广播 running；否则事件永远滞后一个状态）。
 func (m *Machine) apply(ev event) {
 	cur := State(m.state.Load())
 	t, ok := table[cur][ev.e]
@@ -329,11 +344,11 @@ func (m *Machine) apply(ev event) {
 		m.illegal.Add(1)
 		return
 	}
-	if t.action != nil {
-		t.action(m, ev.arg)
-	}
 	if t.next != cur {
 		m.state.Store(int32(t.next))
+	}
+	if t.action != nil {
+		t.action(m, ev.arg)
 	}
 }
 

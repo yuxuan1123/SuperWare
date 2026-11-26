@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.busy-undeclared",
+  "name": "Busy Undeclared",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "hotkeys": [
+    {
+      "id": "hk-long",
+      "combo": "Alt+L",
+      "method": "longTask",
+      "timeoutMs": 60000
+    }
+  ]
+}

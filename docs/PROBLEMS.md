@@ -43,11 +43,13 @@
 | 扩展 | 位置 | 说明 |
 | --- | --- | --- |
 | FSM 修饰字段通道 | `lifecycle/fsm.go` | `EvBusyDeclared`/`EvActivity` 不触发状态转移、仅更新修饰字段（§6.2 只列 11 行转移），作为内部事件走 stEvCh。 |
-| FSM 补充转移 | `lifecycle/fsm.go` | `stopped + EvStart` 重试通道（失败后直接重拉）、`stopped + EvExit` 忽略重复退出（exit 竞态）；均已单测覆盖。 |
+| FSM 补充转移 | `lifecycle/fsm.go` | `stopped + EvStart` 重试通道（失败后直接重拉）、`stopped + EvExit` 忽略重复退出、`draining + EvExit` 进程主动退出（在途为 0 → EvDrainDone，§6.7 关闭阶梯闭环）；均已单测/坏帧矩阵覆盖。 |
+| apply 顺序 | `lifecycle/fsm.go` | 状态机先迁移状态再执行动作：动作内读 `State()` 必须反映转移后状态（否则 `plugin.state` 事件永远滞后一个状态，harness 实测捕获）。 |
 | ManifestView / ExecSpec | `lifecycle/manifest.go`、`runtime/provider.go` | manifest 运行时视图与执行规格结构（§7.2/§7.1 无代码级定义）。 |
 | transport.Sink | `transport/session.go` | 插件会话回调定名 `OnSessionHandshake`（避免与 `fsm.Handler.OnHandshake` 同名冲突）。 |
 | ipc 裸 TCP NDJSON | `ipc/server.go` | M0 宿主信道用裸 TCP NDJSON（一行一帧）；WS upgrade 随 M2（文档 §5.4 未强制 M0 传输形态）。 |
 | kernel.stats 未实现 | `ipc/server.go` | §5.6 方法表含 kernel.stats，M0 面按计划仅 ping/version/list/start/stop/call；stats 随 M1 统计系统。 |
+| go 形态 entry 绝对路径 | `lifecycle/plugin.go` | Windows `exec.Command` 相对名只搜 PATH 不搜 `cmd.Dir`，spawn 时拼 `Dir/entry` 绝对路径（§7.1 开发态流程落地细节）。 |
 
 ## 3. M0 方法面（按已批准计划）
 
@@ -64,6 +66,17 @@
 | `go test -race` | CI | 自托管 runner 需装 mingw 后才能开 race 检测；当前 workflow 未启用 `-race`。 |
 | `proxy.golang.org` 卡顿 | 本机 | 拉取 `qri-io/jsonschema` 等依赖必须 `GOPROXY=https://goproxy.cn,direct`。 |
 | 设计文档未入库 | 仓库 | 《新项目设计.md》与 `老架构1.0/` 维持 untracked（用户未要求纳入版本控制）。 |
+
+## 5. perf 记录（§2.5，M0 验收）
+
+| 指标 | 预算 | 实测（本机 Windows） | 结论 |
+| --- | --- | --- | --- |
+| octd 冷启动（至 auth 行） | <100ms | Go 内 exec 采样 ×10：P50 **45.0ms**，min 44.3ms，max 49.9ms | ✓ 达标 |
+| spawn→握手 | P50<800ms（记录报告） | harness normal 用例（start→echo→stop 全链路）go/py/node 分别 0.66s/0.51s/0.52s，握手段远低于预算 | ✓ 达标 |
+| schema 编译成本 | — | `loadSchema`（文件读+编译）5.9ms；纯编译 3.8ms（`coldstart_test.go` 观测） | 非瓶颈 |
+
+测量方法说明：PowerShell `Start-Process` + 文件轮询采样会高估（216ms P50，含进程创建与重定向开销），
+权威值以 Go 内 exec 采样为准；CI 侧采用 harness 的 `cold-start` 日志 + 阈值断言。
 
 ## 5. 记录方式
 

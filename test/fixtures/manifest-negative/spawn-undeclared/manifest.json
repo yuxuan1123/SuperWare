@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.spawn-undeclared",
+  "name": "Spawn Undeclared",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "spawn": ["oct.outtool-ffmpeg"]
+}

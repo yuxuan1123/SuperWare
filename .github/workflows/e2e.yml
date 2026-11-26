@@ -1,0 +1,61 @@
+# e2e：契约层端到端验证（设计文档 §4.4 三阶段之第 2/3 阶段：verify + e2e）
+# 步骤：octctl validate 正/负例 → contract harness 坏帧矩阵（21 用例 + T7 正例）。
+# 前置：runner 需预装 python 与 node（§14.2：缺解释器的语言用例 SKIP 并标红）。
+name: e2e
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: [self-hosted, windows]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install just
+        run: |
+          just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
+
+      # 校验器全量：3 正例（dev-build 产物 + 源目录）+ 负例 fixtures 逐项
+      - name: Validate examples (release rules)
+        run: just validate
+
+      - name: Validate negative fixtures (each must exit 1)
+        shell: pwsh
+        run: |
+          $fail = 0
+          Get-ChildItem test\fixtures\manifest-negative -Directory | ForEach-Object {
+            $f = Join-Path $_.FullName 'manifest.json'
+            go run ./kernel/cmd/octctl validate $f --release *> $null
+            if ($LASTEXITCODE -ne 1) { Write-Error "负例未触发校验失败: $($_.Name)"; $fail++ }
+          }
+          if ($fail -gt 0) { exit 1 }
+
+      - name: Warning-level fixtures (exit 0 with WARN)
+        shell: pwsh
+        run: |
+          go run ./kernel/cmd/octctl validate test\fixtures\manifest-negative\busy-undeclared\manifest.json --release
+          go run ./kernel/cmd/octctl validate test\fixtures\manifest-negative\credential-suspect\manifest.json --release
+
+  contract:
+    runs-on: [self-hosted, windows]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install just
+        run: |
+          just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
+
+      # §14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例
+      # （缺 python/node 时对应语言用例 SKIP 并标红，CI runner 必须预装）
+      - name: Contract harness (bad-frame matrix)
+        run: just test-contract

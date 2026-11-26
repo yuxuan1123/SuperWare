@@ -131,9 +131,11 @@ func (p *Plugin) OnHandshake() {
 }
 
 // OnKillWithRetry：Kill + 记诊断 + 按退避重试（§6.2 evTimeout）。
+// 审计在 Kill 后即时写入：evTimeout 转移先迁 stopped，随后的 EvExit 被
+// stopped+EvExit 忽略行吸收（不会再触达 OnCrash），故不能依赖 killDiag 消费链。
 func (p *Plugin) OnKillWithRetry(diag string) {
 	p.kill()
-	p.killDiag = diag
+	p.audit(diag, "handshake timeout")
 	p.mgr.log.Warnf("插件 %s 握手超时（%s），终止并按策略重试", p.ID, diag)
 	p.maybeRetry()
 }
@@ -185,8 +187,12 @@ func (p *Plugin) OnStopEnter() {
 	// 等进程退出（Wait → EvExit）；若在途为 0 且进程已退，EvExit 会到达。
 }
 
-// OnDrainDone：优雅关闭完成（§6.2）。M0：EvDrainDone 由 manager 在进程退出且
-// 在途为 0 时投递（见 manager.evExit 后续处理）。
+// OnDrainingExit（文档外扩展，§6.7）：draining 中进程退出。在途为 0 → 可优雅完成。
+func (p *Plugin) OnDrainingExit() bool {
+	return p.inflight.Load() == 0
+}
+
+// OnDrainDone：优雅关闭完成（§6.2）。
 func (p *Plugin) OnDrainDone() {
 	p.mgr.log.Infof("插件 %s 优雅关闭完成", p.ID)
 	p.closeSession()
@@ -294,7 +300,13 @@ func (p *Plugin) spawn() error {
 		return err
 	}
 	p.token = newToken()
-	cmd := exec.Command(spec.Command, spec.Args...)
+	// go 形态 entry 是相对插件根的可执行名；exec.Command 的相对名只搜 PATH
+	// 不搜 cmd.Dir（Windows 语义），必须拼绝对路径（§7.1）。
+	cmdPath := spec.Command
+	if !filepath.IsAbs(cmdPath) {
+		cmdPath = filepath.Join(p.Dir, cmdPath)
+	}
+	cmd := exec.Command(cmdPath, spec.Args...)
 	cmd.Dir = p.Dir
 	// §5.5 内核注入清单 + §5.2-4 污染变量清除。
 	cmd.Env = injectEnv(os.Environ(), p)

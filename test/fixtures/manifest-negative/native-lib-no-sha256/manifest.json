@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.native-lib-no-sha",
+  "name": "Native Lib No Sha",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "nativeLibs": [
+    {
+      "path": "libs/ort.dll"
+    }
+  ]
+}

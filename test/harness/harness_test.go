@@ -1,0 +1,83 @@
+// Package harness 实现 §14.2 契约层坏帧矩阵（表驱动，唯一真源 cases.go）
+// 与 §2.5 perf 自检统计。每个用例独立 octd 实例（临时 root），断言只依据：
+//   - 宿主连接上的请求响应与事件广播（§5.4/§5.7）
+//   - root/state/registry.json 审计（§6.8 唯一真源）
+//   - root/state/logs/*.jsonl 结构化日志（§6.1 ②）
+//
+// 硬约束（用户确认）：断言不得依赖进程树回收语义（Job Object 属 M1 降级，
+// 见 docs/PROBLEMS.md P1）。
+//
+// 装配/客户端/断言辅助在 harness.go（非测试文件，可被 go build 覆盖）；
+// 本文件只含测试入口（TestMain + 矩阵驱动）。
+package harness
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) {
+	wd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "harness: 取工作目录:", err)
+		os.Exit(1)
+	}
+	repoRoot = filepath.Clean(filepath.Join(wd, "..", ".."))
+	tmp, err := os.MkdirTemp("", "harness-bin-*")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "harness: 建临时目录:", err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(tmp)
+	octdExe = filepath.Join(tmp, "octd.exe")
+	goExe = filepath.Join(tmp, "oct.hello-go.exe")
+	build := func(out, pkg string) {
+		cmd := exec.Command("go", "build", "-o", out, pkg)
+		cmd.Dir = repoRoot
+		if b, err := cmd.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "harness: 构建 %s 失败: %v\n%s\n", pkg, err, b)
+			os.Exit(1)
+		}
+	}
+	build(octdExe, "./kernel/cmd/octd")
+	build(goExe, "./examples/hello-go")
+	os.Exit(m.Run())
+}
+
+// ---- 用例驱动 ----
+
+// TestContractMatrix 坏帧矩阵：7 模式 × 3 语言 = 21 用例 + T7 RPC 路由正例。
+// 用例定义见 cases.go（唯一真源）。缺解释器的语言 SKIP 并标红（§14.2）。
+func TestContractMatrix(t *testing.T) {
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			if c.lang == langPy && !lookPath("python") {
+				t.Skip("本机缺 python 解释器（SKIP，§14.2：CI runner 必须预装）")
+			}
+			if c.lang == langNode && !lookPath("node") {
+				t.Skip("本机缺 node 解释器（SKIP，§14.2：CI runner 必须预装）")
+			}
+			runCase(t, c)
+		})
+	}
+}
+
+func runCase(t *testing.T, c testCase) {
+	root := t.TempDir()
+	pluginID := assemblePlugin(t, root, c.lang)
+	start := time.Now()
+	inst := startOctd(t, root, c.mode)
+	t.Logf("cold-start %.0fms", float64(time.Since(start).Microseconds())/1000)
+
+	hc := inst.client
+	// 公共驱动：plugin.start（lazy 插件不随 StartAll 拉起，§7.3）。
+	if _, err := hc.call(1, "plugin.start", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+		t.Fatalf("plugin.start: %v", err)
+	}
+	c.assert(t, inst, pluginID)
+}

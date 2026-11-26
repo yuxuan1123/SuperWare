@@ -1,0 +1,455 @@
+// harness.go：坏帧矩阵的装配、宿主客户端与断言辅助（非测试文件，
+// 供 go build 与 cases.go 引用）。
+package harness
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// ---- 全局构建产物（TestMain 一次构建，所有用例共享）----
+
+var (
+	repoRoot string
+	octdExe  string
+	goExe    string
+)
+
+// mustJSON 序列化（测试内数据保证合法）。
+func mustJSON(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func lookPath(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+// ---- 宿主客户端（§5.4 唯一连接：请求响应 + 事件广播共用）----
+
+// envelope 是宿主连接上的一帧（宽松解析：event 通知无 id）。
+type envelope struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Code int    `json:"code"`
+		Msg  string `json:"message"`
+		Data struct {
+			Diag string `json:"diag"`
+		} `json:"data"`
+	} `json:"error"`
+	Params json.RawMessage `json:"params"`
+}
+
+type eventData struct {
+	PluginID string `json:"pluginId"`
+	State    string `json:"state"`
+}
+
+type hostClient struct {
+	t        *testing.T
+	conn     net.Conn
+	mu       sync.Mutex
+	inflight map[string]chan envelope
+	events   chan envelope
+	closed   chan struct{}
+	seenMu   sync.Mutex
+	seen     []envelope
+}
+
+func newHostClient(t *testing.T, conn net.Conn) *hostClient {
+	hc := &hostClient{
+		t:        t,
+		conn:     conn,
+		inflight: map[string]chan envelope{},
+		events:   make(chan envelope, 256),
+		closed:   make(chan struct{}),
+	}
+	go hc.readLoop()
+	go hc.collect()
+	t.Cleanup(func() { conn.Close() })
+	return hc
+}
+
+func (hc *hostClient) readLoop() {
+	br := bufio.NewReaderSize(hc.conn, 64*1024)
+	for {
+		line, err := br.ReadBytes('\n')
+		if err != nil {
+			close(hc.closed)
+			return
+		}
+		var e envelope
+		if json.Unmarshal(line, &e) != nil {
+			continue
+		}
+		if e.Method == "event" {
+			select {
+			case hc.events <- e:
+			case <-hc.closed:
+				return
+			}
+			continue
+		}
+		hc.mu.Lock()
+		ch := hc.inflight[string(e.ID)]
+		hc.mu.Unlock()
+		if ch != nil {
+			select {
+			case ch <- e:
+			default:
+			}
+		}
+	}
+}
+
+func (hc *hostClient) collect() {
+	for {
+		select {
+		case e := <-hc.events:
+			hc.seenMu.Lock()
+			hc.seen = append(hc.seen, e)
+			hc.seenMu.Unlock()
+		case <-hc.closed:
+			return
+		}
+	}
+}
+
+// call 发请求并同步等响应（§5.1：id 由调用方生成，字符串或数字皆可）。
+func (hc *hostClient) call(id any, method string, params any, timeout time.Duration) (envelope, error) {
+	frame := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
+	if params != nil {
+		frame["params"] = params
+	}
+	b, err := json.Marshal(frame)
+	if err != nil {
+		return envelope{}, err
+	}
+	key := string(mustJSON(id))
+	ch := make(chan envelope, 1)
+	hc.mu.Lock()
+	hc.inflight[key] = ch
+	hc.mu.Unlock()
+	defer func() {
+		hc.mu.Lock()
+		delete(hc.inflight, key)
+		hc.mu.Unlock()
+	}()
+	if _, err := hc.conn.Write(append(b, '\n')); err != nil {
+		return envelope{}, err
+	}
+	select {
+	case e := <-ch:
+		return e, nil
+	case <-time.After(timeout):
+		return envelope{}, fmt.Errorf("%s 响应超时（%v）", method, timeout)
+	case <-hc.closed:
+		return envelope{}, fmt.Errorf("宿主连接关闭（octd 退出？）")
+	}
+}
+
+// notify 发通知帧（无 id 无响应，§5.1）。
+func (hc *hostClient) notify(method string, params any) error {
+	b, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+	if err != nil {
+		return err
+	}
+	_, err = hc.conn.Write(append(b, '\n'))
+	return err
+}
+
+// waitEventState 等待第 n 个 plugin.state=state 事件（§5.7 事件帧）。
+func (hc *hostClient) waitEventState(state string, wantCount int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		hc.seenMu.Lock()
+		n := 0
+		for _, e := range hc.seen {
+			var p struct {
+				Type string    `json:"type"`
+				Data eventData `json:"data"`
+			}
+			if json.Unmarshal(e.Params, &p) == nil && p.Type == "plugin.state" && p.Data.State == state {
+				n++
+			}
+		}
+		hc.seenMu.Unlock()
+		if n >= wantCount {
+			return true
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return false
+}
+
+// ---- 断言辅助（registry / JSONL）----
+
+type registryDoc struct {
+	Plugins map[string]struct {
+		State string `json:"state"`
+		Audit []struct {
+			Evt    string `json:"evt"`
+			Detail string `json:"detail"`
+		} `json:"audit"`
+	} `json:"plugins"`
+}
+
+func readRegistry(t *testing.T, root string) registryDoc {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, "state", "registry.json"))
+	if err != nil {
+		t.Fatalf("读 registry.json: %v", err)
+	}
+	var d registryDoc
+	if err := json.Unmarshal(raw, &d); err != nil {
+		t.Fatalf("解析 registry.json: %v", err)
+	}
+	return d
+}
+
+// waitAudit 轮询 registry 审计直到出现指定 evt（§6.8 审计唯一真源）。
+func waitAudit(t *testing.T, root, pluginID, evt string, timeout time.Duration) (detail string, ok bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		d := readRegistry(t, root)
+		rec, exists := d.Plugins[pluginID]
+		if exists {
+			for _, a := range rec.Audit {
+				if a.Evt == evt {
+					return a.Detail, true
+				}
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return "", false
+}
+
+// waitAuditDetail 轮询审计直到 evt 且 detail 含子串。
+func waitAuditDetail(t *testing.T, root, pluginID, evt, substr string, timeout time.Duration) bool {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if d, ok := waitAuditOnce(root, pluginID, evt); ok && strings.Contains(d, substr) {
+			return true
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return false
+}
+
+func waitAuditOnce(root, pluginID, evt string) (string, bool) {
+	raw, err := os.ReadFile(filepath.Join(root, "state", "registry.json"))
+	if err != nil {
+		return "", false
+	}
+	var d registryDoc
+	if json.Unmarshal(raw, &d) != nil {
+		return "", false
+	}
+	rec, exists := d.Plugins[pluginID]
+	if !exists {
+		return "", false
+	}
+	for _, a := range rec.Audit {
+		if a.Evt == evt {
+			return a.Detail, true
+		}
+	}
+	return "", false
+}
+
+type jsonlEntry struct {
+	Level  string         `json:"level"`
+	Msg    string         `json:"msg"`
+	Fields map[string]any `json:"fields"`
+}
+
+// scanJSONL 扫描 state/logs/*.jsonl（含轮转历史）找满足条件的条目。
+// diag：fields.diag 精确匹配；fieldHas：fields[key] 字符串含 substr；msgHas：msg 含 substr。
+func scanJSONL(root, diag, fieldHasKey, fieldHas, msgHas string) bool {
+	dir := filepath.Join(root, "state", "logs")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		for sc.Scan() {
+			var en jsonlEntry
+			if json.Unmarshal(sc.Bytes(), &en) != nil {
+				continue
+			}
+			if diag != "" && en.Fields["diag"] != diag {
+				continue
+			}
+			if fieldHasKey != "" {
+				v, ok := en.Fields[fieldHasKey]
+				if !ok || !strings.Contains(fmt.Sprint(v), fieldHas) {
+					continue
+				}
+			}
+			if msgHas != "" && !strings.Contains(en.Msg, msgHas) {
+				continue
+			}
+			f.Close()
+			return true
+		}
+		f.Close()
+	}
+	return false
+}
+
+// waitJSONL 轮询 JSONL 直到出现目标条目。
+func waitJSONL(t *testing.T, root string, timeout time.Duration,
+	diag, fieldKey, fieldHas, msgHas string) bool {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if scanJSONL(root, diag, fieldKey, fieldHas, msgHas) {
+			return true
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return false
+}
+
+// ---- octd 装配（§5.4：读 auth 行 → 连接 → kernel.hello）----
+
+type octdInstance struct {
+	cmd    *exec.Cmd
+	client *hostClient
+	root   string
+	port   int
+}
+
+// startOctd 起一个 octd 实例（HELLO_MODE 经环境继承给插件进程，§5.5 不拦截未知变量）。
+func startOctd(t *testing.T, root, mode string) *octdInstance {
+	t.Helper()
+	cmd := exec.Command(octdExe, "--root", root)
+	cmd.Env = append(os.Environ(), "HELLO_MODE="+mode)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("octd stdout 管道: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("启动 octd: %v", err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+		if t.Failed() {
+			t.Logf("octd stderr:\n%s", stderr.String())
+		}
+	})
+	// 读 auth 行（§5.4：宿主 60s 超时；harness 收紧到 20s）。
+	lineCh := make(chan string, 1)
+	go func() {
+		br := bufio.NewReader(stdout)
+		for {
+			line, err := br.ReadBytes('\n')
+			if err != nil {
+				if err != io.EOF {
+					lineCh <- ""
+				}
+				return
+			}
+			if bytes.Contains(line, []byte(`"auth"`)) {
+				lineCh <- string(line)
+				return
+			}
+		}
+	}()
+	var auth struct {
+		Auth struct {
+			Port  int    `json:"port"`
+			Token string `json:"token"`
+		} `json:"auth"`
+	}
+	select {
+	case line := <-lineCh:
+		if line == "" {
+			t.Fatalf("octd 在输出 auth 行前退出\nstderr:\n%s", stderr.String())
+		}
+		if err := json.Unmarshal([]byte(line), &auth); err != nil {
+			t.Fatalf("auth 行解析失败: %v（%s）", err, line)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatalf("20s 内未读到 auth 行\nstderr:\n%s", stderr.String())
+	}
+	if len(auth.Auth.Token) != 64 {
+		t.Fatalf("内核 token 应为 64 hex，got %d", len(auth.Auth.Token))
+	}
+	conn, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(auth.Auth.Port)))
+	if err != nil {
+		t.Fatalf("连接 octd: %v", err)
+	}
+	hc := newHostClient(t, conn)
+	// §5.4：首帧 kernel.hello（单向，无响应）。
+	if err := hc.notify("kernel.hello", map[string]any{
+		"client": "octplugin-host", "token": auth.Auth.Token,
+	}); err != nil {
+		t.Fatalf("kernel.hello: %v", err)
+	}
+	return &octdInstance{cmd: cmd, client: hc, root: root, port: auth.Auth.Port}
+}
+
+// assemblePlugin 把被测插件装配进临时 root 的 plugins/<id>/（§4.2 布局）。
+func assemblePlugin(t *testing.T, root string, l lang) string {
+	t.Helper()
+	id := l.pluginID()
+	dst := filepath.Join(root, "plugins", id)
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cp := func(src, name string) {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatalf("读 %s: %v", src, err)
+		}
+		if err := os.WriteFile(filepath.Join(dst, name), b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cp(filepath.Join(repoRoot, "examples", l.dir(), "manifest.json"), "manifest.json")
+	switch l {
+	case langGo:
+		cp(goExe, "oct.hello-go.exe")
+	case langPy:
+		cp(filepath.Join(repoRoot, "examples", "hello-py", "main.py"), "main.py")
+	case langNode:
+		cp(filepath.Join(repoRoot, "examples", "hello-node", "main.js"), "main.js")
+	}
+	return id
+}

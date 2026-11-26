@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.heartbeat-invalid",
+  "name": "Heartbeat Invalid",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "heartbeat": {
+    "interval_ms": 10000,
+    "timeout_ms": 5000
+  }
+}

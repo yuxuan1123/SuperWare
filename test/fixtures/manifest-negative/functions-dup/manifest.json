@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.functions-dup",
+  "name": "Functions Dup",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "functions": [
+    {
+      "name": "fixture.functions-dup.echo",
+      "method": "echo"
+    },
+    {
+      "name": "fixture.functions-dup.echo",
+      "method": "echo"
+    }
+  ]
+}

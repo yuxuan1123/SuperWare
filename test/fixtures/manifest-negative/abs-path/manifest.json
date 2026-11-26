@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.abs-path",
+  "name": "Abs Path",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "providesModels": [
+    {
+      "id": "model-abs",
+      "capability": "translate",
+      "backend": "ollama",
+      "path": "C:\\models\\abs\\model.gguf"
+    }
+  ]
+}

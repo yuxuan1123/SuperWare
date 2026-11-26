@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "id": "oct.hello-go",
+  "name": "Hello Go",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "oct.hello-go.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m0"],
+  "permissions": [],
+  "functions": [
+    {
+      "name": "oct.hello-go.echo",
+      "method": "echo",
+      "desc": "回显业务方法（M0 RPC 路由验证：echo:{text}→{text}）"
+    }
+  ],
+  "load_mode": "lazy",
+  "recycle": {
+    "idle_recycle": false
+  }
+}

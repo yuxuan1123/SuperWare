@@ -32,6 +32,7 @@ func (r *recorder) OnKillWithRetry(d string) { r.record("OnKillWithRetry:" + d) 
 func (r *recorder) OnCrash(d string)         { r.record("OnCrash:" + d) }
 func (r *recorder) OnRecycle()               { r.record("OnRecycle") }
 func (r *recorder) OnStopEnter()             { r.record("OnStopEnter") }
+func (r *recorder) OnDrainingExit() bool     { r.record("OnDrainingExit"); return true }
 func (r *recorder) OnDrainDone()             { r.record("OnDrainDone") }
 func (r *recorder) OnKillTree()              { r.record("OnKillTree") }
 func (r *recorder) OnDepError(s string)      { r.record("OnDepError:" + s) }

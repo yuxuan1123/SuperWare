@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.hotkey-dup",
+  "name": "Hotkey Dup",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "hotkeys": [
+    {
+      "id": "hk1",
+      "combo": "Alt+M"
+    },
+    {
+      "id": "hk2",
+      "combo": "Alt+M"
+    }
+  ]
+}

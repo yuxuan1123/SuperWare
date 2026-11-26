@@ -1,6 +1,6 @@
-# SuperWare 唯一构建入口（设计文档 §4.1）
-# 常用：just gen / just build / just fmt；validate、release 随里程碑加入
-# dev-build：Go 插件开发态构建（§7.1），随 plugins/ 落地后实现
+# SuperWare 唯一构建入口（设计文档 §4.1 / §4.4）
+# 目标清单（§4.4）：gen / build / validate / dev-build / test-contract / release
+# dev-build：Go 插件开发态构建（§7.1）；validate：octctl 校验；test-contract：坏帧矩阵 harness
 
 # 默认：列出全部 recipe
 default:
@@ -11,6 +11,7 @@ gen:
     go run ./tools/protogen all
 
 # 全套构建门禁（§4.4）：vet + 编译 + race 测试
+# 注意：本机缺 gcc 时 -race 不可跑，CI 自托管 runner 需预装 mingw（见 docs/PROBLEMS.md）
 build: vet compile test
 
 vet:
@@ -26,6 +27,22 @@ test:
 fmt:
     gofmt -w .
 
-# Go 插件开发态构建（§7.1：发布包必须携带预编译 .exe；开发态经此构建，entry 相对路径指向产物）
+# Go 插件开发态构建（§7.1：发布包必须携带预编译 .exe；开发态经此构建，
+# entry 相对路径指向产物）。产出 build/plugins/oct.hello-go/{oct.hello-go.exe,manifest.json}
 dev-build:
-    @echo "dev-build 随 plugins/ 落地后实现（§7.1）"
+    go build -o build/plugins/oct.hello-go/oct.hello-go.exe ./examples/hello-go
+    copy examples\hello-go\manifest.json build\plugins\oct.hello-go\manifest.json /Y
+
+# 校验插件契约（§7.4：octctl validate，加载期 + 发布期同一实现）
+# 用法：just validate —— dev-build 产物 + 两个源目录示例（发布期全量规则）
+#       just validate path="test/fixtures/manifest-negative/bad-permission.json" —— 指定路径
+validate path="build/plugins/oct.hello-go examples/hello-py examples/hello-node": dev-build
+    go run ./kernel/cmd/octctl validate {{path}} --release
+
+# 契约 harness（§14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例，§4.4 e2e 阶段）
+test-contract:
+    go test ./test/harness -count=1 -timeout 600s
+
+# 打包发布（§15；随 M3+ 落地）
+release:
+    @echo "release 随 M3+ 落地（§15）"

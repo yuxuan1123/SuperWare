@@ -1,0 +1,153 @@
+// hello-go：M0 示例插件（§14.2 sample 插件，§7.1 go 形态）。
+//
+// 手写最小协议客户端（SDK 属 M1 §11）：stdin/stdout NDJSON 行循环。
+// 读 HELLO_MODE 切换行为（与 hello-py/hello-node 同构，坏帧矩阵 §14.2）：
+//
+//	normal      握手 → 应答 ping/echo，收 shutdown 优雅退出
+//	contaminate 握手前向 stdout 打印非 JSON 行（→ E_STDOUT_CONTAMINATED 被终止）
+//	oversize    发 >8MB 行后正常握手（→ 截断丢弃不终止）
+//	wrongtoken  握手 token 错误（→ E_HANDSHAKE_REJECTED 被终止）
+//	silent      不发首帧（→ E_HANDSHAKE_TIMEOUT 被终止）
+//	busyexceed  握手后声明 busy 1500ms，之后不回 ping（→ 强 ping 无响应被 Kill）
+//	crash       握手后 exit(1)；重启后（data 目录 marker）转 normal（→ 验证退避重启）
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+var stdin = bufio.NewReader(os.Stdin)
+
+type envelope struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+// send 写一行 JSON（§5.1 NDJSON；一切协议输出经此串行化，§5.2-9）。
+func send(v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	os.Stdout.Write(append(b, '\n'))
+}
+
+// respond 成功帧（§5.1：id 原样回显——直接透传内核发来的 id 字节）。
+func respond(id json.RawMessage, result any) {
+	send(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+// handshake 发送 §5.3 握手帧（token 来自内核注入的环境变量）。
+func handshake(token string) {
+	send(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "$/handshake",
+		"params": map[string]any{
+			"protocolVersion": 2,
+			"token":           token,
+			"capabilities":    []string{},
+			"pluginVersion":   "0.1.0",
+		},
+	})
+}
+
+// serve 读循环：应答 ping/echo，shutdown 优雅退出（§5.6.2）。
+// respondPing 为 false 时仅读不应答 ping（busyexceed 模式用）。
+func serve(respondPing bool) {
+	for {
+		line, err := stdin.ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		var env envelope
+		if json.Unmarshal(line, &env) != nil {
+			continue
+		}
+		switch env.Method {
+		case "ping":
+			if respondPing {
+				respond(env.ID, map[string]any{"pong": true})
+			}
+		case "echo":
+			var p struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(env.Params, &p)
+			respond(env.ID, map[string]any{"text": p.Text})
+		case "shutdown":
+			respond(env.ID, map[string]any{})
+			return
+		}
+	}
+}
+
+// markerPath 是 crash 模式的「已崩溃一次」标记（OCT_PLUGIN_DATA 内，§5.5）。
+func markerPath() string {
+	data := os.Getenv("OCT_PLUGIN_DATA")
+	if data == "" {
+		data = "."
+	}
+	return filepath.Join(data, "hello-crashed.marker")
+}
+
+func main() {
+	mode := strings.ToLower(strings.TrimSpace(os.Getenv("HELLO_MODE")))
+	if mode == "" {
+		mode = "normal"
+	}
+	token := os.Getenv("OCT_CHANNEL_TOKEN")
+
+	switch mode {
+	case "silent":
+		// 不发首帧，等内核 5s 超时（§5.3）。
+		time.Sleep(30 * time.Second)
+	case "contaminate":
+		// §5.2-8 违规：先打一行非 JSON（内核立即终止）。
+		fmt.Println("LOG: hello-go banner（stdout 误用演示）")
+		handshake(token)
+		time.Sleep(30 * time.Second)
+	case "oversize":
+		// §5.2-7：>8MB 行；内核截断丢弃 + warn，不终止。
+		os.Stdout.Write(make([]byte, 9*1024*1024))
+		os.Stdout.Write([]byte("\n"))
+		handshake(token)
+		serve(true)
+	case "wrongtoken":
+		// §5.3：token 不符 → E_HANDSHAKE_REJECTED。
+		handshake(strings.Repeat("0", 48))
+		time.Sleep(30 * time.Second)
+	case "busyexceed":
+		// §6.5：声明 busy 1500ms；超时后不回 ping → 强 ping 无响应被 Kill。
+		handshake(token)
+		send(map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "sdk.busy",
+			"params": map[string]any{"maxBusyMs": 1500},
+		})
+		serve(false)
+	case "crash":
+		// 第一次启动：握手成功后 exit(1)（§6.4 非白名单退出码 → 退避重启）。
+		// 重启后（marker 存在）转 normal：二次握手成功证明 evExit→backoff 路径。
+		if _, err := os.Stat(markerPath()); err == nil {
+			handshake(token)
+			serve(true)
+			return
+		}
+		_ = os.MkdirAll(filepath.Dir(markerPath()), 0o755)
+		if f, err := os.Create(markerPath()); err == nil {
+			f.Close()
+		}
+		handshake(token)
+		os.Exit(1)
+	default: // normal
+		handshake(token)
+		serve(true)
+	}
+}

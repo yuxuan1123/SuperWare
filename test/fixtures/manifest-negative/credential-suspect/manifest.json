@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.credential-suspect",
+  "name": "Credential Suspect",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "type": "string",
+        "default": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+    }
+  }
+}

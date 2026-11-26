@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.entry-missing",
+  "name": "Entry Missing",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "not-exists.py"
+}

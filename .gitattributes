@@ -1,0 +1,8 @@
+# 统一行尾（§4.2/§4.4：Go 源码统一 LF，消除 CRLF 往返噪音）
+* text=auto eol=lf
+
+# 生成物与二进制
+*.exe binary
+*.gguf binary
+*.safetensors binary
+*.onnx binary
