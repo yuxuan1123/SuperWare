@@ -1,0 +1,71 @@
+# PROBLEMS.md — 已知问题 / 降级 / 环境事实（M0）
+
+> 记录范围：M0 里程碑内无法满足文档条款的降级处置、文档外扩展、环境限制。
+> 每个条目绑定状态：M0 已知 → M1+ 修复优先级。
+> 规则依据：项目规则 3「遵循文档硬约束」+ 规则 2「验收自检」；降级必须先记录后合入。
+
+## 1. 降级处置（文档条款 → M0 占位实现）
+
+### P1 [M1 第一优先级] §6.6 Job Object（进程树回收）
+- **文档要求**：插件进程关入 Windows Job Object，`KillOnJobClose` 保证宿主崩溃时插件树整体回收。
+- **M0 现状**：`plugin.go` 用 `cmd.Process.Kill()` 仅杀直系进程（§6.7 阶梯关闭兜底同）。
+- **影响**：插件 spawn 出的孙进程在异常路径下可能残留。
+- **harness 约束（已落实）**：坏帧矩阵断言**不得**依赖进程树回收语义（不把错误行为固化进测试）。
+- **修复计划**：M1 第一优先级，实现 `jobobject` 封装 + 全部 spawn 路径接入。
+
+### P2 [M1] §8.1 依赖 Provider（uv/pnpm）
+- **M0 现状**：`runtime` 包 Provider 仅定位解释器（python/node 从 PATH 查找），无 uv/pnpm 依赖安装。
+- **影响**：hello-py / hello-node 只用标准库；声明 `codeDeps` 的插件返回 `E_DEPS_MISSING`。
+- **修复计划**：M1 接入 §8.1 完整 Provider 协议（安装器探测、lock 文件、缓存目录）。
+
+### P3 [M1] §11 SDK 缺席
+- **M0 现状**：examples/hello-{go,py,node}（步骤 3 交付）将手写 NDJSON 协议客户端（每个约 30–60 行），
+  不提供官方 SDK；插件侧 `echo` 方法手工组帧/解析帧。
+- **影响**：插件作者心智负担；§5.5 的 home_dir/data_dir 语义无库化封装。
+- **修复计划**：M1 随 §11 生成 go/python/typescript 三端 SDK（generated.go 已备好方法/事件/类型元数据）。
+
+### P4 [M1] §6.5 规则 3：busy 合规巡检（E_BUSY_UNDECLARED）
+- **M0 现状**：busy 包实现规则 1/2（sdk.busy 声明 → 宽限；超时强 ping → Kill + E_BUSY_TIMEOUT）；
+  规则 3「未声明 busy 却持续占用调用线程」的合规巡检未实现。
+- **影响**：坏插件可绕过 busy 治理占满内核调用协程（M0 面 `plugin.call` 为每调用一 goroutine，超时兜底已有限制）。
+- **修复计划**：M1 实现 §6.5-3 巡检（调用时长统计 + 阈值告警 + E_BUSY_UNDECLARED）。
+
+### P5 [M2] §6.9 静态服务
+- **M0 现状**：内核不内嵌静态文件服务（宿主联调前无消费方）。
+- **修复计划**：随 M2 宿主（资源目录、前端 shell）落地。
+
+### P6 [已回写文档] just 目标命名
+- `test-contract`（坏帧矩阵 harness）与 `dev-build`（本地插件构建）原为计划自定名；
+  已回写《新项目设计.md》§4.4 justfile 目标清单与 §4.1 注释，名实相符。
+
+## 2. 文档外扩展（文档未覆盖，自设计并标注）
+
+| 扩展 | 位置 | 说明 |
+| --- | --- | --- |
+| FSM 修饰字段通道 | `lifecycle/fsm.go` | `EvBusyDeclared`/`EvActivity` 不触发状态转移、仅更新修饰字段（§6.2 只列 11 行转移），作为内部事件走 stEvCh。 |
+| FSM 补充转移 | `lifecycle/fsm.go` | `stopped + EvStart` 重试通道（失败后直接重拉）、`stopped + EvExit` 忽略重复退出（exit 竞态）；均已单测覆盖。 |
+| ManifestView / ExecSpec | `lifecycle/manifest.go`、`runtime/provider.go` | manifest 运行时视图与执行规格结构（§7.2/§7.1 无代码级定义）。 |
+| transport.Sink | `transport/session.go` | 插件会话回调定名 `OnSessionHandshake`（避免与 `fsm.Handler.OnHandshake` 同名冲突）。 |
+| ipc 裸 TCP NDJSON | `ipc/server.go` | M0 宿主信道用裸 TCP NDJSON（一行一帧）；WS upgrade 随 M2（文档 §5.4 未强制 M0 传输形态）。 |
+| kernel.stats 未实现 | `ipc/server.go` | §5.6 方法表含 kernel.stats，M0 面按计划仅 ping/version/list/start/stop/call；stats 随 M1 统计系统。 |
+
+## 3. M0 方法面（按已批准计划）
+
+实现：`kernel.ping` / `kernel.version` / `plugin.list` / `plugin.start` / `plugin.stop` / `plugin.call`。
+其余 §5.6 方法统一 `-32601 E_METHOD_NOT_FOUND`（§5.8）。`kernel.hello` 为单向握手帧（§5.4，无响应帧）。
+路由层参数 JSON Schema 校验（§5.6 MUST）M1 接入 schema 校验器；M0 对已实现方法做手工必填校验。
+
+## 4. 环境事实（本机 / CI）
+
+| 事实 | 状态 | 处置 |
+| --- | --- | --- |
+| `just` 未安装 | 本机 | justfile 已写好；本机验证用等价 go 命令；安装 `winget install Casey.Just` 后可原样执行。 |
+| `gcc` 未安装 | 本机 | `go test -race` 不可跑（`-race requires cgo`）；本机用 `go vet ./... && go build ./... && go test ./...` 代替。 |
+| `go test -race` | CI | 自托管 runner 需装 mingw 后才能开 race 检测；当前 workflow 未启用 `-race`。 |
+| `proxy.golang.org` 卡顿 | 本机 | 拉取 `qri-io/jsonschema` 等依赖必须 `GOPROXY=https://goproxy.cn,direct`。 |
+| 设计文档未入库 | 仓库 | 《新项目设计.md》与 `老架构1.0/` 维持 untracked（用户未要求纳入版本控制）。 |
+
+## 5. 记录方式
+
+- 每个里程碑结束更新本文件；条目被修复后移入「已解决（里程碑/commit）」小节并保留摘要。
+- 验收自检引用条目编号（如「P1 已按降级记录，harness 无进程树断言」）。

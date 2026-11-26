@@ -427,7 +427,14 @@ type Handover struct {
 }
 
 // LoadMode 定义于 schema/rpc.schema.json defs.loadMode。
-type LoadMode map[string]any // 生成器未覆盖的 schema 形态，语义见 defs.loadMode
+type LoadMode string
+
+const (
+	LoadModeAlways   LoadMode = "always"
+	LoadModePrewarm  LoadMode = "prewarm"
+	LoadModeLazy     LoadMode = "lazy"
+	LoadModeDisabled LoadMode = "disabled"
+)
 
 // ModelSummary 是 registry.models.list 条目（§5.6：id,capability,quant,state,...）。
 type ModelSummary struct {
@@ -465,11 +472,11 @@ type PluginSummary struct {
 	DepsState DepsState `json:"depsState,omitempty"`
 	ID        PluginID  `json:"id"`
 	// 枚举: app | tool | overlay
-	Kind     map[string]any `json:"kind,omitempty"`
-	LoadMode LoadMode       `json:"loadMode,omitempty"`
-	Name     string         `json:"name,omitempty"`
-	State    PluginState    `json:"state,omitempty"`
-	Type     string         `json:"type,omitempty"`
+	Kind     string      `json:"kind,omitempty"`
+	LoadMode LoadMode    `json:"loadMode,omitempty"`
+	Name     string      `json:"name,omitempty"`
+	State    PluginState `json:"state,omitempty"`
+	Type     string      `json:"type,omitempty"`
 	// additionalProperties: true —— 其余字段随实现扩展
 }
 

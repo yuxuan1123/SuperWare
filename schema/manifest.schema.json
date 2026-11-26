@@ -304,7 +304,7 @@
         "additionalProperties": false,
         "properties": {
           "path": { "type": "string", "description": "如 env:ORT_PATH" },
-          "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "sha256": { "type": "string", "pattern": "^([0-9a-fA-F]{64}|skip)$", "description": "64 位 hex；optional 例外可显式 \"skip\"（§7.4）" },
           "optional": { "type": "boolean", "default": false },
           "note": { "type": "string", "default": "" }
         }

@@ -1,0 +1,474 @@
+package lifecycle
+
+// Plugin 是单插件运行实例：持有 fsm/backoff/session/进程，实现 fsm.Handler
+// 与 transport.Sink，是 §6.1 装配时序中「插件生命周期」的执行单元。
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"superware/kernel/internal/registry"
+	"superware/kernel/internal/runtime"
+	"superware/kernel/internal/transport"
+	"superware/kernel/pkg/protocol"
+)
+
+// spawnTokenBytes 是插件握手 token 长度（§2.4/§5.3：24 字节 hex，仅经环境变量传递）。
+const spawnTokenBytes = 24
+
+// Plugin 是单插件实例。
+type Plugin struct {
+	ID       string
+	Dir      string
+	Manifest Manifest
+	mgr      *Manager
+
+	fsm     *Machine
+	backoff *Backoff
+	rt      *runtime.Manager
+
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	session *transport.Session
+	token   string // 本次 spawn 的握手 token
+
+	killDiag   string // 主动终止诊断（audit 事件名，清空于 OnCrash 消费后）
+	lastBusyMs int64  // 最近一次 busy 声明（宽限一轮用，§6.5 规则 2）
+
+	inflight atomic.Int64 // 在途调用数（draining 等在途完成，§6.2）
+	reject   atomic.Bool  // draining 拒绝新调用（§6.2 evStop 动作）
+
+	lastPingSent time.Time
+}
+
+// newToken 生成一次性握手 token（§5.3：24 字节 rand hex）。
+func newToken() string {
+	b := make([]byte, spawnTokenBytes)
+	if _, err := rand.Read(b); err != nil {
+		// rand.Read 失败概率趋零；兜底用时间戳保证唯一性。
+		return hex.EncodeToString([]byte(fmt.Sprintf("%d", time.Now().UnixNano())))[:spawnTokenBytes*2]
+	}
+	return hex.EncodeToString(b)
+}
+
+// NewPlugin 创建实例并装配 fsm（初始 registered）。
+func NewPlugin(mf Manifest, dir string, mgr *Manager) *Plugin {
+	p := &Plugin{
+		ID:       mf.ID,
+		Dir:      dir,
+		Manifest: mf,
+		mgr:      mgr,
+		rt:       mgr.rt,
+	}
+	p.backoff = FromManifest(
+		mf.AutoRestart(),
+		zeroDefaultInt(mf.Resilience.MaxRestarts, 3),
+		zeroDefault(mf.Resilience.MaxRestartsWindowMs, 60000),
+		zeroDefault(mf.Resilience.BackoffBaseMs, 500),
+		zeroDefault(mf.Resilience.BackoffMaxMs, 30000),
+	)
+	p.fsm = NewMachine(mf.ID, p)
+	p.fsm.SetTimeouts(
+		time.Duration(zeroDefault(mf.startTimeoutMs(), 5000))*time.Millisecond,
+		time.Duration(mf.GraceMs())*time.Millisecond,
+	)
+	return p
+}
+
+// zeroDefault 0 值取默认。
+func zeroDefault(v, def int64) int64 {
+	if v <= 0 {
+		return def
+	}
+	return v
+}
+
+// zeroDefaultInt int 版默认。
+func zeroDefaultInt(v, def int) int {
+	if v <= 0 {
+		return def
+	}
+	return v
+}
+
+// startTimeoutMs 握手超时（§5.3 5s；profiles.startTimeoutMs 可覆盖，M0 用默认）。
+func (m *Manifest) startTimeoutMs() int64 {
+	for _, pr := range m.Profiles {
+		_ = pr
+	}
+	return 5000
+}
+
+// State 当前状态。
+func (p *Plugin) State() State { return p.fsm.State() }
+
+// Snapshot 状态机快照。
+func (p *Plugin) Snapshot() Snapshot { return p.fsm.Snapshot() }
+
+// ---- fsm.Handler 实现（§6.2 转移表动作列）----
+
+// OnStart：spawn + 注入环境变量（§5.5）+ 计时 startDeadline（fsm 已计时）。
+// 在 fsm goroutine 内同步执行；spawn 失败经 goroutine 投递 EvDepError。
+func (p *Plugin) OnStart() {
+	if err := p.spawn(); err != nil {
+		go p.fsm.Send(EvDepError, EventArg{Detail: err.Error()})
+	}
+}
+
+// OnHandshake：广播 plugin.state（§6.2）。
+func (p *Plugin) OnHandshake() {
+	p.mgr.log.Infof("插件 %s 握手成功", p.ID)
+	p.emitState()
+}
+
+// OnKillWithRetry：Kill + 记诊断 + 按退避重试（§6.2 evTimeout）。
+func (p *Plugin) OnKillWithRetry(diag string) {
+	p.kill()
+	p.killDiag = diag
+	p.mgr.log.Warnf("插件 %s 握手超时（%s），终止并按策略重试", p.ID, diag)
+	p.maybeRetry()
+}
+
+// OnCrash：记 crashed + 退避重试（§6.2/§6.4）。
+func (p *Plugin) OnCrash(detail string) {
+	diag := p.killDiag
+	if diag == "" {
+		diag = "crashed"
+	}
+	p.killDiag = ""
+	p.audit(diag, detail)
+	p.mgr.log.WarnFields(map[string]any{"pluginId": p.ID, "diag": diag},
+		"插件 %s 退出：%s（%s）", p.ID, diag, detail)
+	// 主动终止诊断（污染/拒绝/busy 超限）不重试（§5.2-8/§5.3/§6.5）。
+	if isNoRetry(diag) {
+		return
+	}
+	// crash_exit_codes 内的退出码视为正常退出，不重启（§6.4）。
+	if code := parseExitCode(detail); code >= 0 {
+		for _, c := range p.Manifest.Resilience.CrashExitCodes {
+			if c == code {
+				p.mgr.log.Infof("插件 %s 退出码 %d 在 crash_exit_codes，不重启", p.ID, code)
+				return
+			}
+		}
+	}
+	p.maybeRetry()
+}
+
+// OnRecycle：进程停止 + 资源释放（§6.2 evRecycle）。
+func (p *Plugin) OnRecycle() {
+	p.mgr.log.Infof("插件 %s 空闲回收", p.ID)
+	p.kill()
+	p.closeSession()
+	p.audit("recycled", "")
+}
+
+// OnStopEnter：draining 进入（拒绝新调用、等在途、计时 drainDeadline，§6.2）。
+func (p *Plugin) OnStopEnter() {
+	p.reject.Store(true)
+	p.mgr.log.Infof("插件 %s 进入 draining（等在途 %d）", p.ID, p.inflight.Load())
+	// §6.7 ①：已握手 → 发 shutdown 方法 → 等 grace。
+	if s := p.currentSession(); s != nil && s.Handshaken() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, _ = s.Call(ctx, "shutdown", nil)
+		cancel()
+	}
+	// 等进程退出（Wait → EvExit）；若在途为 0 且进程已退，EvExit 会到达。
+}
+
+// OnDrainDone：优雅关闭完成（§6.2）。M0：EvDrainDone 由 manager 在进程退出且
+// 在途为 0 时投递（见 manager.evExit 后续处理）。
+func (p *Plugin) OnDrainDone() {
+	p.mgr.log.Infof("插件 %s 优雅关闭完成", p.ID)
+	p.closeSession()
+	p.audit("stopped", "graceful")
+}
+
+// OnKillTree：宽限期耗尽强制回收（§6.2；§6.6 Job 全量属 M1，见 PROBLEMS.md）。
+func (p *Plugin) OnKillTree() {
+	p.mgr.log.Warnf("插件 %s 宽限期耗尽，强制回收", p.ID)
+	p.kill()
+	p.closeSession()
+	p.audit("killed", "drain timeout")
+}
+
+// OnDepError：依赖安装失败，E_DEPENDENCY_ERROR 停因（§6.2）。
+func (p *Plugin) OnDepError(reason string) {
+	p.audit("E_DEPENDENCY_ERROR", reason)
+	p.mgr.log.WarnFields(map[string]any{"pluginId": p.ID, "diag": "E_DEPENDENCY_ERROR"},
+		"插件 %s 依赖错误：%s", p.ID, reason)
+}
+
+// OnBusyExpired：查活（§6.5 规则 2），见 busy.go。
+
+// maybeRetry 按退避调度重启（goroutine 内延迟投递，不阻塞 fsm loop）。
+func (p *Plugin) maybeRetry() {
+	d, ok := p.backoff.Next()
+	if !ok {
+		p.mgr.log.Warnf("插件 %s 滑动窗口内重启超限，不再自动重启（§6.4）", p.ID)
+		return
+	}
+	p.mgr.log.Infof("插件 %s 将于 %v 后重启", p.ID, d)
+	go func() {
+		time.Sleep(d)
+		p.fsm.Send(EvStart, EventArg{})
+	}()
+}
+
+// ---- transport.Sink 实现（§5.2/§5.3）----
+
+// OnSessionHandshake（transport.Sink）：握手成功 → fsm。
+func (p *Plugin) OnSessionHandshake(_ []string) {
+	p.fsm.Send(EvHandshake, EventArg{})
+}
+
+// OnHandshakeRejected：token/版本不符 → 终止 + 记安全事件（§5.3），不重试。
+func (p *Plugin) OnHandshakeRejected(reason string) {
+	p.mgr.log.WarnFields(map[string]any{
+		"pluginId": p.ID, "diag": "E_HANDSHAKE_REJECTED", "security": true,
+	}, "插件 %s 握手被拒：%s（安全事件）", p.ID, reason)
+	p.kill()
+	p.killDiag = "E_HANDSHAKE_REJECTED"
+}
+
+// OnPluginRequest：插件→内核请求（§5.6.2）。
+func (p *Plugin) OnPluginRequest(id json.RawMessage, method string, params json.RawMessage) {
+	switch method {
+	case "sdk.busy":
+		p.handleBusy(id, params)
+	case "event.emit":
+		p.handleEventEmit(id, params)
+	default:
+		// gate.* 等属 M1（权限引擎）；M0 统一 -32601。
+		p.respondMethodNotFound(id, method)
+	}
+}
+
+// OnNotification：插件发来的通知（M0：记录即可）。
+func (p *Plugin) OnNotification(method string, _ json.RawMessage) {
+	p.mgr.log.Infof("插件 %s 通知 %s", p.ID, method)
+}
+
+// OnContaminated：stdout 混入非 JSON → 立即终止（§5.2-8），回显前 200 字节。
+func (p *Plugin) OnContaminated(snippet string) {
+	p.mgr.log.WarnFields(map[string]any{
+		"pluginId": p.ID, "diag": "E_STDOUT_CONTAMINATED", "line": snippet,
+	}, "插件 %s stdout 混入非 JSON，终止（§5.2-8）", p.ID)
+	p.kill()
+	p.killDiag = "E_STDOUT_CONTAMINATED"
+}
+
+// OnLineOversize：超长行截断丢弃 + warn，不终止（§5.2-7）。
+func (p *Plugin) OnLineOversize() {
+	p.mgr.log.WarnFields(map[string]any{"pluginId": p.ID, "diag": "E_FRAME_TOO_LARGE"},
+		"插件 %s 超长行截断丢弃（§5.2-7）", p.ID)
+}
+
+// OnActivity：活性证据（§6.3）。
+func (p *Plugin) OnActivity() {
+	p.fsm.Send(EvActivity, EventArg{})
+}
+
+// OnExit：会话读循环结束（EOF）。进程退出权威事件由 waitLoop 投递 EvExit。
+func (p *Plugin) OnExit() {}
+
+// ---- 进程管理 ----
+
+// spawn 派生插件进程（§5.5 环境变量注入 + §5.2-4 污染变量清除 + §7.1 形态判定）。
+func (p *Plugin) spawn() error {
+	spec, err := p.rt.Resolve(context.Background(), runtime.ManifestView{
+		Type:     p.Manifest.Type,
+		Entry:    p.Manifest.Entry,
+		CodeDeps: false, // M0 不支持依赖安装
+	})
+	if err != nil {
+		return err
+	}
+	p.token = newToken()
+	cmd := exec.Command(spec.Command, spec.Args...)
+	cmd.Dir = p.Dir
+	// §5.5 内核注入清单 + §5.2-4 污染变量清除。
+	cmd.Env = injectEnv(os.Environ(), p)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("lifecycle: stdout 管道: %w", err)
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return fmt.Errorf("lifecycle: stdin 管道: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("lifecycle: 启动 %s: %w", p.ID, err)
+	}
+	sess := transport.NewSession(p.ID, p.token, stdout, stdin, p)
+	sess.SetMaxLine(zeroDefault(p.Manifest.Limits.StdoutLineBytes, protocol.DefaultMaxLineBytes))
+	sess.Start()
+	p.mu.Lock()
+	p.cmd = cmd
+	p.session = sess
+	p.reject.Store(false)
+	p.inflight.Store(0)
+	p.mu.Unlock()
+	go p.waitLoop(cmd)
+	p.mgr.log.Infof("插件 %s 已 spawn（type=%s entry=%s）", p.ID, p.Manifest.Type, p.Manifest.Entry)
+	return nil
+}
+
+// injectEnv 构造子进程环境（§5.5 注入清单；§5.2-4 清除污染变量）。
+func injectEnv(base []string, p *Plugin) []string {
+	drop := map[string]bool{
+		"PYTHONVERBOSE": true, "PYTHONSTARTUP": true, "NODE_OPTIONS": true,
+		"PYTHONUTF8": true, "PYTHONIOENCODING": true,
+	}
+	out := make([]string, 0, len(base)+5)
+	for _, kv := range base {
+		key := kv
+		for i := 0; i < len(kv); i++ {
+			if kv[i] == '=' {
+				key = kv[:i]
+				break
+			}
+		}
+		if drop[key] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	// §5.5：OCT_PLUGIN_HOME 只读插件目录、OCT_PLUGIN_DATA 可写数据目录、
+	// OCT_CHANNEL_TOKEN 一次性握手 token、PYTHONUNBUFFERED 即时输出。
+	dataDir := filepath.Join(p.mgr.root, "state", "plugins", p.ID)
+	out = append(out,
+		"OCT_PLUGIN_HOME="+p.Dir,
+		"OCT_PLUGIN_DATA="+dataDir,
+		"OCT_CHANNEL_TOKEN="+p.token,
+	)
+	if p.Manifest.Type == "python" {
+		out = append(out, "PYTHONUNBUFFERED=1")
+	}
+	_ = os.MkdirAll(dataDir, 0o755)
+	return out
+}
+
+// waitLoop 等进程退出并投递权威 EvExit（§6.6 MUST：谁派生谁回收，必须 Wait）。
+func (p *Plugin) waitLoop(cmd *exec.Cmd) {
+	err := cmd.Wait()
+	code := -1
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		}
+	} else {
+		code = 0
+	}
+	p.fsm.Send(EvExit, EventArg{Detail: fmt.Sprintf("exit code %d", code)})
+}
+
+// kill 终止进程（§6.6 M0 降级：Process.Kill 占位；Job Object 属 M1，见 PROBLEMS.md）。
+func (p *Plugin) kill() {
+	p.mu.Lock()
+	cmd := p.cmd
+	p.mu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+}
+
+// closeSession 关闭会话（幂等）。
+func (p *Plugin) closeSession() {
+	p.mu.Lock()
+	s := p.session
+	p.session = nil
+	p.mu.Unlock()
+	if s != nil {
+		s.Close()
+	}
+}
+
+// currentSession 返回当前会话。
+func (p *Plugin) currentSession() *transport.Session {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.session
+}
+
+// ---- 状态与事件 ----
+
+// emitState 广播 plugin.state 并同步 registry 状态缓存（§6.8：最近状态缓存）。
+func (p *Plugin) emitState() {
+	state := p.fsm.State().String()
+	data, _ := json.Marshal(map[string]any{"pluginId": p.ID, "state": state})
+	p.mgr.emit(protocol.EventParams{
+		Source: "kernel",
+		Type:   protocol.EventPluginState,
+		Data:   data,
+	})
+	p.mgr.reg.Mutate(func(d *registry.Data) error {
+		rec := d.Plugins[p.ID]
+		rec.State = state
+		d.Plugins[p.ID] = rec
+		return nil
+	})
+}
+
+// audit 追加状态变更审计（§6.8：时间 + 原因，保留 20 条）。
+func (p *Plugin) audit(evt, detail string) {
+	p.mgr.reg.Mutate(func(d *registry.Data) error {
+		rec := d.Plugins[p.ID]
+		registry.AppendAudit(&rec, evt, detail)
+		rec.State = p.fsm.State().String()
+		d.Plugins[p.ID] = rec
+		return nil
+	})
+}
+
+// respondMethodNotFound 回 -32601（§5.8）。
+func (p *Plugin) respondMethodNotFound(id json.RawMessage, method string) {
+	if s := p.currentSession(); s != nil {
+		_ = s.Respond(id, nil, errMethodNotFound(method))
+	}
+}
+
+// isNoRetry 主动终止诊断不参与退避重试（§5.2-8/§5.3/§6.5）。
+func isNoRetry(diag string) bool {
+	switch diag {
+	case "E_STDOUT_CONTAMINATED", "E_HANDSHAKE_REJECTED", "E_BUSY_TIMEOUT":
+		return true
+	}
+	return false
+}
+
+// parseExitCode 从 "exit code N" 解析退出码；失败返回 -1。
+func parseExitCode(detail string) int {
+	var code int
+	if n, err := fmt.Sscanf(detail, "exit code %d", &code); err == nil && n == 1 {
+		return code
+	}
+	return -1
+}
+
+// Call 内核→插件业务调用（经 plugin.call 路由，§5.6.2 <functions[].method>）。
+func (p *Plugin) Call(ctx context.Context, method string, params json.RawMessage) (transport.CallResult, error) {
+	s := p.currentSession()
+	if s == nil {
+		return transport.CallResult{}, errPluginDown(p.ID)
+	}
+	if p.reject.Load() {
+		return transport.CallResult{}, errPluginState(p.ID, p.State().String())
+	}
+	p.inflight.Add(1)
+	defer p.inflight.Add(-1)
+	var rawParams any
+	if len(params) > 0 {
+		rawParams = json.RawMessage(params)
+	}
+	return s.Call(ctx, method, rawParams)
+}
