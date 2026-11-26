@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superware.local/schema/ui-tokens.json",
+  "title": "设计令牌单源（设计文档 §12.8，§4.1 schema/ui-tokens.json）",
+  "description": "令牌分三层：primitive（原始值）→ semantic（语义色）→ component（组件专用）。宿主 ui/src/design/tokens.ts 与插件 resources/theme/plugin.css 由同一生成器从本文件产出，CI 校验一致（§12.12，P4）。component 层随 M2 落地。",
+  "primitive": {
+    "color": {
+      "paper": { "light": "#f3ecdd", "dark": "#1f1c17", "use": "页面底色（宣纸）" },
+      "paper-2": { "light": "#e9e0cb", "dark": "#2a261f", "use": "次级底色/输入框底" },
+      "ink": { "light": "#1e1b17", "dark": "#e8e2d4", "use": "主文字（墨）" },
+      "ink-soft": { "light": "#5c564c", "dark": "#b5ab98", "use": "次级文字" },
+      "ink-faint": { "light": "#8d8578", "dark": "#7a7262", "use": "弱文字/占位" },
+      "cinnabar": { "light": "#b23a30", "dark": "#d96a5a", "use": "朱砂：危险/删除/强警示" },
+      "cinnabar-soft": { "light": "#c9604f", "dark": "#b5543f", "use": "朱砂浅" },
+      "celadon": { "light": "#4a6b73", "dark": "#6f97a0", "use": "青瓷：在线/成功/选中" },
+      "gold": { "light": "#a8875a", "dark": "#c4a06e", "use": "暗金：唯一动作色" },
+      "line": { "light": "rgba(30,27,23,.14)", "dark": "rgba(232,226,212,.14)", "use": "分隔线/描边" },
+      "card-line": { "light": "rgba(30,27,23,.10)", "dark": "rgba(232,226,212,.10)", "use": "卡片描边" },
+      "card": { "light": "rgba(255,252,245,.5)", "dark": "rgba(48,44,36,.55)", "use": "卡片底" },
+      "code": { "light": "#eae1d1", "dark": "#332e26", "use": "代码块底（护眼，两主题均低对比）" },
+      "shadow": { "light": "0 10px 30px -18px rgba(30,27,23,.45)", "dark": "0 10px 30px -18px rgba(0,0,0,.6)", "use": "卡片投影（全应用统一一枚，禁止自造）" }
+    },
+    "font": {
+      "font-serif": "'LXGW WenKai','STKaiti','KaiTi','Kaiti SC','STSong','Songti SC','Source Han Serif SC','Noto Serif CJK SC','SimSun',serif",
+      "font-mono": "Consolas,'Courier New',monospace"
+    },
+    "size": {
+      "font-scale": [12, 13, 14, 16, 20],
+      "font-scale-use": "弱文本 12、正文 14、卡片标题 14(加粗+字距)、区块标题 16、页面标题 20",
+      "letter-spacing-scale": [1, 2, 3],
+      "letter-spacing-use": "标签 1px、按钮 2px、卡片标题 3px",
+      "spacing-scale": [4, 8, 10, 12, 16, 18, 20],
+      "spacing-use": "gap 与 padding 只取阶内值",
+      "radius-scale": [5, 7, 9, 10, 14, 999],
+      "radius-use": "5 勾选框 / 7 mini 按钮 / 9 按钮·输入 / 10 列表项·代码块 / 14 卡片 / 999 标签胶囊"
+    },
+    "motion": {
+      "transition": ".18s",
+      "transition-target": "filter/color",
+      "press": "transform:translateY(1px) 即时（.06s）",
+      "hover": "filter:brightness(1.07)",
+      "rule": "无入场大动画"
+    }
+  },
+  "semantic": {
+    "note": "语义层映射由生成器推导（§12.8）：如 --ink=primitive.ink、--cinnabar=警示。首版直接引用 primitive；语义别名随 M2 与组件层一并落地。"
+  },
+  "component": {
+    "note": "组件专用令牌（§12.8 第三层）：随 M2 组件库落地。"
+  }
+}

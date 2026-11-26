@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "ranges": [],
+  "rules": ["测试样本：仅用于 golden 测试"],
+  "codes": [
+    { "code": -32602, "diag": "E_INVALID_PARAMS", "message": "参数不符 schema", "handle": "返回错误", "ref": "§5.8" },
+    { "code": -32001, "diag": "E_TIMEOUT", "message": "调用超时", "handle": "返回错误，不杀进程", "ref": "§5.8" }
+  ],
+  "diagOnly": [
+    { "diag": "E_BUSY_UNDECLARED", "purpose": "长任务未声明 busy", "level": "warn", "ref": "§6.5" }
+  ]
+}

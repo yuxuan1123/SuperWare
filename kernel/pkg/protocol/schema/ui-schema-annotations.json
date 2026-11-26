@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superware.local/schema/ui-schema-annotations.json",
+  "title": "设置表单渲染注解（x-ui:*，设计文档 §4.1）",
+  "description": "settingsSchema 属性允许携带的 x-ui:* 注解键清单（§12.4 面板 F 由 settingsSchema 驱动渲染）。占位骨架：注解语义随 M2 宿主设置页落地；新增注解必须先登记本文件。",
+  "type": "object",
+  "properties": {
+    "x-ui:label": {
+      "type": "string",
+      "description": "表单项显示名（§7.2 示例：\"预设\"）"
+    },
+    "x-ui:widget": {
+      "type": "string",
+      "enum": ["select", "slider", "toggle", "text", "password", "file", "hotkey"],
+      "description": "渲染控件类型（§7.2 示例：select）"
+    },
+    "x-ui:help": {
+      "type": "string",
+      "description": "帮助说明文字"
+    },
+    "x-ui:placeholder": {
+      "type": "string",
+      "description": "占位提示"
+    },
+    "x-ui:advanced": {
+      "type": "boolean",
+      "description": "是否收纳进高级设置折叠区"
+    }
+  },
+  "additionalProperties": false
+}

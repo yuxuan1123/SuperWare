@@ -1,0 +1,1157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superware.local/schema/rpc.schema.json",
+  "title": "SuperWare RPC 契约（设计文档 §5.6.1 元模型）",
+  "description": "方法/事件/帧三张清单的唯一真源（§4.1）。methods 覆盖 §5.6 宿主→内核全表 + §5.6.2 插件↔内核统一清单；methods[].errors 引用 schema/errors.json 诊断码（生成器交叉校验，§5.6.1）。帧信封统一含 jsonrpc:\"2.0\"；请求/响应必须有 id 且原样回显，通知/事件无 id。",
+  "protocolVersion": 2,
+
+  "defs": {
+    "pluginId": { "type": "string", "description": "插件全局唯一 id" },
+    "pluginState": {
+      "type": "string",
+      "description": "插件状态（§6.2）",
+      "enum": ["registered", "starting", "running", "idle", "draining", "stopped"]
+    },
+    "depsState": {
+      "type": "string",
+      "description": "依赖四态（§8.3）",
+      "enum": ["ready", "missing", "preparing", "error"]
+    },
+    "loadMode": { "enum": ["always", "prewarm", "lazy", "disabled"] },
+    "pluginSummary": {
+      "type": "object",
+      "description": "plugin.list 条目（§5.6：id,name,kind,type,state,loadMode,...）",
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "#/defs/pluginId" },
+        "name": { "type": "string" },
+        "kind": { "enum": ["app", "tool", "overlay"] },
+        "type": { "type": "string" },
+        "state": { "$ref": "#/defs/pluginState" },
+        "loadMode": { "$ref": "#/defs/loadMode" },
+        "depsState": { "$ref": "#/defs/depsState" }
+      },
+      "additionalProperties": true
+    },
+    "registryRow": {
+      "type": "object",
+      "description": "registry.list 条目（§6.8：id,name,version,path,...）",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "path": { "type": "string", "description": "双来源语义（§6.8）：已安装=绝对路径 state/plugins-installed/<id>/；源码=相对仓库根 plugins/<id>/" }
+      },
+      "additionalProperties": true
+    },
+    "modelSummary": {
+      "type": "object",
+      "description": "registry.models.list 条目（§5.6：id,capability,quant,state,...）",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "capability": { "type": "string" },
+        "quant": { "type": "string" },
+        "state": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "capabilityView": {
+      "type": "object",
+      "description": "registry.capabilities.list 条目（§5.6：name,default,fallbacks,limit）",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "default": { "type": "string" },
+        "fallbacks": { "type": "array", "items": { "type": "string" } },
+        "limit": { "type": "integer" }
+      },
+      "additionalProperties": true
+    },
+    "graphHop": {
+      "type": "object",
+      "description": "registry.graph.path 逐跳（§10.2：pluginId,method,estMs）",
+      "required": ["pluginId", "method"],
+      "properties": {
+        "pluginId": { "type": "string" },
+        "method": { "type": "string" },
+        "estMs": { "type": "integer" }
+      }
+    },
+    "depPlan": {
+      "type": "object",
+      "description": "deps.preview 计划（§8.2）",
+      "required": ["jsonHash", "lockHash", "cacheDir"],
+      "properties": {
+        "jsonHash": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+        "lockHash": { "type": "string" },
+        "cacheDir": { "type": "string" }
+      }
+    },
+    "permsRow": {
+      "type": "object",
+      "description": "perms.list 条目（§5.6：pluginId,declared,granted）",
+      "required": ["pluginId"],
+      "properties": {
+        "pluginId": { "type": "string" },
+        "declared": { "type": "array", "items": { "type": "string" } },
+        "granted": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "commandRow": {
+      "type": "object",
+      "description": "command.list 条目（§5.6：pluginId,name,desc,method,params）",
+      "required": ["pluginId", "name", "method"],
+      "properties": {
+        "pluginId": { "type": "string" },
+        "name": { "type": "string" },
+        "desc": { "type": "string" },
+        "method": { "type": "string" },
+        "params": { "type": "object" }
+      }
+    },
+    "handover": {
+      "type": "object",
+      "description": "registry.models.switch 交接（§9.6）",
+      "required": ["mode", "phase"],
+      "properties": {
+        "mode": { "type": "string" },
+        "phase": { "type": "string" }
+      }
+    }
+  },
+
+  "methods": {
+    "kernel.ping": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": {
+        "type": "object",
+        "required": ["pong"],
+        "properties": { "pong": { "const": true } },
+        "additionalProperties": false
+      },
+      "ref": "§5.6"
+    },
+    "kernel.stats": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": {
+        "type": "object",
+        "required": ["plugins", "running", "crashes24h", "memBytes"],
+        "properties": {
+          "plugins": { "type": "integer" },
+          "running": { "type": "integer" },
+          "crashes24h": { "type": "integer" },
+          "memBytes": { "type": "integer" }
+        },
+        "additionalProperties": true
+      },
+      "ref": "§5.6"
+    },
+    "kernel.version": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": {
+        "type": "object",
+        "required": ["version", "protocolVersion"],
+        "properties": {
+          "version": { "type": "string" },
+          "protocolVersion": { "type": "integer" }
+        },
+        "additionalProperties": false
+      },
+      "ref": "§5.6"
+    },
+    "plugin.list": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "properties": { "detail": { "type": "boolean" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "array", "items": { "$ref": "#/defs/pluginSummary" } },
+      "ref": "§5.6"
+    },
+    "plugin.start": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "profile": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["state"],
+        "properties": { "state": { "$ref": "#/defs/pluginState" } }
+      },
+      "errors": ["E_PLUGIN_MISSING", "E_PLUGIN_STATE", "E_DEPS_MISSING"],
+      "ref": "§5.6"
+    },
+    "plugin.stop": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "graceMs": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["state"],
+        "properties": { "state": { "$ref": "#/defs/pluginState" } }
+      },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "plugin.restart": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["state"],
+        "properties": { "state": { "$ref": "#/defs/pluginState" } }
+      },
+      "errors": ["E_PLUGIN_MISSING", "E_PLUGIN_STATE"],
+      "ref": "§5.6"
+    },
+    "plugin.call": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId", "method", "params"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "method": { "type": "string" },
+          "params": { "type": "object", "additionalProperties": true },
+          "timeoutMs": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "插件方法返回值（任意）", "additionalProperties": true },
+      "errors": ["E_PLUGIN_DOWN", "E_TIMEOUT", "E_PLUGIN_CRASHED", "E_PLUGIN_MISSING", "E_PLUGIN_STATE"],
+      "ref": "§5.6"
+    },
+    "plugin.details": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "manifest + 运行态全量", "additionalProperties": true },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "plugin.contracts": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["commands", "functions", "hotkeys", "settingsSchema"],
+        "properties": {
+          "commands": { "type": "array" },
+          "functions": { "type": "array" },
+          "hotkeys": { "type": "array" },
+          "settingsSchema": { "type": "object" }
+        }
+      },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "plugin.getSettings": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "生效设置", "additionalProperties": true },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "plugin.setSettings": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId", "settings"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "settings": { "type": "object", "additionalProperties": true }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "生效设置", "additionalProperties": true },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "plugin.resources": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "插件声明的外部依赖清单与状态", "additionalProperties": true },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "plugin.import": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["path", "contentSha256"],
+        "properties": {
+          "path": { "type": "string" },
+          "contentSha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["pluginId", "state"],
+        "properties": {
+          "pluginId": { "type": "string" },
+          "state": { "$ref": "#/defs/pluginState" }
+        }
+      },
+      "errors": ["E_IO", "E_DEPS_HASH_MISMATCH"],
+      "ref": "§5.6"
+    },
+    "plugin.remove": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "deleteData": { "type": "boolean", "description": "默认 false：卸载默认保留 state/plugins/<id>/（§4.3）" }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["removed"],
+        "properties": { "removed": { "type": "boolean" } }
+      },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "registry.list": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": { "type": "array", "items": { "$ref": "#/defs/registryRow" } },
+      "ref": "§5.6"
+    },
+    "registry.call": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["name", "params"],
+        "properties": {
+          "name": { "type": "string", "description": "被调函数名（functions 注册表）" },
+          "params": { "type": "object", "additionalProperties": true },
+          "timeoutMs": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "被调方返回值（任意）", "additionalProperties": true },
+      "errors": ["E_TIMEOUT", "E_PLUGIN_DOWN", "E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "registry.graph.nodes": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "图节点数据（§10.1）", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "registry.graph.edges": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "图边数据（§10.2）", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "registry.graph.path": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["from", "to"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["hops", "totalEstMs", "inPlace"],
+        "properties": {
+          "hops": { "type": "array", "items": { "$ref": "#/defs/graphHop" } },
+          "totalEstMs": { "type": "integer" },
+          "inPlace": { "type": "boolean" }
+        }
+      },
+      "ref": "§5.6"
+    },
+    "registry.graph.reachable": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "properties": { "from": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "可达集（§10.1）", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "registry.models.list": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": { "type": "array", "items": { "$ref": "#/defs/modelSummary" } },
+      "ref": "§5.6"
+    },
+    "registry.models.acquire": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["modelId"],
+        "properties": { "modelId": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["state"],
+        "properties": { "state": { "type": "string" } }
+      },
+      "errors": ["E_MODEL_LOAD_TIMEOUT", "E_VRAM_INSUFFICIENT", "E_MODEL_NOT_READY"],
+      "ref": "§5.6"
+    },
+    "registry.models.release": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["modelId"],
+        "properties": { "modelId": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["state"],
+        "properties": { "state": { "type": "string" } }
+      },
+      "ref": "§5.6"
+    },
+    "registry.models.switch": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["capability", "toModelId"],
+        "properties": {
+          "capability": { "type": "string" },
+          "toModelId": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["handover"],
+        "properties": { "handover": { "$ref": "#/defs/handover" } }
+      },
+      "errors": ["E_HANDOVER_BUSY"],
+      "ref": "§5.6"
+    },
+    "registry.models.pull": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["modelId"],
+        "properties": { "modelId": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "下载经 models.download.* 事件广播进度（§5.7）", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "registry.models.pin": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["capability", "modelId"],
+        "properties": {
+          "capability": { "type": "string" },
+          "modelId": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "registry.capabilities.list": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": { "type": "array", "items": { "$ref": "#/defs/capabilityView" } },
+      "ref": "§5.6"
+    },
+    "deps.preview": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["plan"],
+        "properties": {
+          "plan": { "$ref": "#/defs/depPlan" },
+          "packages": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "deps.install": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "安装经 plugin.deps.progress 事件广播进度（§5.7）", "additionalProperties": true },
+      "errors": ["E_PLUGIN_MISSING", "E_DEPS_MISSING", "E_DEPS_INSTALL_FAILED", "E_DEPS_HASH_MISMATCH"],
+      "ref": "§5.6"
+    },
+    "deps.getConfig": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": {
+        "type": "object",
+        "properties": {
+          "index": { "type": "string", "description": "镜像源 deps.index（§8.3）" },
+          "cacheDir": { "type": "string" }
+        },
+        "additionalProperties": true
+      },
+      "ref": "§5.6"
+    },
+    "deps.setConfig": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "properties": {
+          "index": { "type": "string" },
+          "cacheDir": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "deps.envs": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "description": "隔离环境变量映射（调试用）", "additionalProperties": true },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "perms.list": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": { "type": "array", "items": { "$ref": "#/defs/permsRow" } },
+      "ref": "§5.6"
+    },
+    "perms.authorize": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId", "permission"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "permission": { "type": "string", "description": "§13.2 八位之一" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PLUGIN_MISSING", "E_PERMISSION_DENIED"],
+      "ref": "§5.6"
+    },
+    "perms.revoke": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId", "permission"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "permission": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "perms.audit": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "array", "description": "审计事件列表（§13.2）", "items": { "type": "object", "additionalProperties": true } },
+      "errors": ["E_PLUGIN_MISSING"],
+      "ref": "§5.6"
+    },
+    "hotkeys.get": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": { "type": "object", "description": "热键映射（§12.5）", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "hotkeys.set": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId", "hotkeyId"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "hotkeyId": { "type": "string" },
+          "combo": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_HOTKEY_CONFLICT"],
+      "ref": "§5.6"
+    },
+    "command.list": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": { "type": "array", "items": { "$ref": "#/defs/commandRow" } },
+      "ref": "§5.6"
+    },
+    "config.get": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["key"],
+        "properties": { "key": { "type": "string", "description": "如 modelsRoot（§9.7）" } },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["value"],
+        "properties": { "value": { "type": ["string", "integer", "boolean", "object", "array", "null"] } }
+      },
+      "ref": "§5.6"
+    },
+    "config.set": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["key"],
+        "properties": {
+          "key": { "type": "string" },
+          "value": { "type": ["string", "integer", "boolean", "object", "array", "null"] }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "ui.getSettings": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": {
+        "type": "object",
+        "properties": {
+          "sidebarOrder": { "type": "array", "items": { "type": "string" } },
+          "defaultPlugin": { "type": "string" }
+        },
+        "additionalProperties": true
+      },
+      "ref": "§5.6"
+    },
+    "ui.setSettings": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sidebarOrder": { "type": "array", "items": { "type": "string" } },
+          "defaultPlugin": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "$/stream.open": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId", "kind"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "kind": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["streamId"],
+        "properties": {
+          "streamId": { "type": "string" },
+          "pipeName": { "type": "string", "description": "数据面 NamedPipe 名（§3.5）" }
+        }
+      },
+      "errors": ["E_PLUGIN_MISSING", "E_PLUGIN_STATE"],
+      "ref": "§5.6"
+    },
+    "$/stream.write": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["streamId"],
+        "properties": { "streamId": { "type": "string" } },
+        "additionalProperties": true
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_FRAME_TOO_LARGE"],
+      "ref": "§5.6"
+    },
+    "$/stream.close": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["streamId"],
+        "properties": { "streamId": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "$/stream.cancel": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["streamId"],
+        "properties": { "streamId": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "ref": "§5.6"
+    },
+    "gate.file_read": {
+      "direction": "plugin-to-kernel",
+      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；强制 Check：file_read（§13.2，分页读取 offset/limit，大文件走数据面）" },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PERMISSION_DENIED", "E_IO"],
+      "ref": "§5.6.2"
+    },
+    "gate.file_write": {
+      "direction": "plugin-to-kernel",
+      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；强制 Check：file_write（§13.2）" },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PERMISSION_DENIED", "E_IO"],
+      "ref": "§5.6.2"
+    },
+    "gate.file_exists": {
+      "direction": "plugin-to-kernel",
+      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；同样 Check file_read（§13.2）" },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PERMISSION_DENIED"],
+      "ref": "§5.6.2"
+    },
+    "gate.execute_command": {
+      "direction": "plugin-to-kernel",
+      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；不经 shell，15s 默认超时（§13.2）" },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PERMISSION_DENIED", "E_TIMEOUT", "E_IO"],
+      "ref": "§5.6.2"
+    },
+    "gate.net_request": {
+      "direction": "plugin-to-kernel",
+      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；唯一联网通道，内核按 net/profile 放行并审计（§13.2）" },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PERMISSION_DENIED", "E_TIMEOUT", "E_IO"],
+      "ref": "§5.6.2"
+    },
+    "gate.spawn": {
+      "direction": "plugin-to-kernel",
+      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；进程由内核代生、纳入 Job 树，插件拿不到句柄（§13.2）" },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PERMISSION_DENIED", "E_TIMEOUT"],
+      "ref": "§5.6.2"
+    },
+    "gate.model_ensure": {
+      "direction": "plugin-to-kernel",
+      "params": { "type": "object", "additionalProperties": true, "description": "gate.model_* 家族代表条目（§5.6.2：加载/释放/切换，§9/§13.2）；成员随 M1 SDK 细化" },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PERMISSION_DENIED", "E_MODEL_NOT_READY", "E_MODEL_LOAD_TIMEOUT", "E_VRAM_INSUFFICIENT"],
+      "ref": "§5.6.2"
+    },
+    "gate.capture_screen": {
+      "direction": "plugin-to-kernel",
+      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；OS 采集由宿主执行，插件收数据流（§13.2）" },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PERMISSION_DENIED"],
+      "ref": "§5.6.2"
+    },
+    "gate.capture_audio": {
+      "direction": "plugin-to-kernel",
+      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；OS 采集由宿主执行，插件收数据流（§13.2）" },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_PERMISSION_DENIED"],
+      "ref": "§5.6.2"
+    },
+    "event.emit": {
+      "direction": "plugin-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["type", "data"],
+        "properties": {
+          "type": { "type": "string", "description": "推荐 <pluginId>.* 并在 schema 注册（§5.7）" },
+          "data": { "type": "object", "additionalProperties": true }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "ref": "§5.6.2"
+    },
+    "sdk.busy": {
+      "direction": "plugin-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["maxBusyMs"],
+        "properties": {
+          "maxBusyMs": { "type": "integer", "minimum": 0, "description": "0 = 退出 busy（§6.5）" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "errors": ["E_BUSY_TIMEOUT"],
+      "ref": "§5.6.2"
+    },
+    "ping": {
+      "direction": "kernel-to-plugin",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": {
+        "type": "object",
+        "required": ["pong"],
+        "properties": { "pong": { "const": true } }
+      },
+      "summary": "探活，SDK 快路径应答（§11.1）；任何成功读到的协议行都算活性证据（§6.3）",
+      "ref": "§5.6.2"
+    },
+    "shutdown": {
+      "direction": "kernel-to-plugin",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": { "type": "object", "additionalProperties": true },
+      "summary": "优雅关闭请求（§6.7 阶梯关闭第①步）",
+      "ref": "§5.6.2"
+    },
+    "<functions[].method>": {
+      "direction": "kernel-to-plugin",
+      "params": { "type": "object", "additionalProperties": true, "description": "插件业务方法参数：按 manifest functions 声明；经 plugin.call 路由（§5.6.2）" },
+      "result": { "type": "object", "additionalProperties": true, "description": "插件业务方法返回值（任意）" },
+      "summary": "插件业务方法（经 plugin.call 路由，§5.6.2）",
+      "ref": "§5.6.2"
+    }
+  },
+
+  "events": {
+    "plugin.state": {
+      "data": {
+        "type": "object",
+        "required": ["pluginId", "state"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "state": { "$ref": "#/defs/pluginState" },
+          "busyUntil": { "type": "integer", "description": "非零 = busy 中，值即 deadline（§6.2）" },
+          "detail": { "type": "string" }
+        }
+      },
+      "ref": "§5.7"
+    },
+    "plugin.deps.progress": {
+      "data": {
+        "type": "object",
+        "required": ["pluginId", "phase", "percent"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "phase": { "type": "string" },
+          "percent": { "type": "number" },
+          "message": { "type": "string" }
+        }
+      },
+      "ref": "§5.7"
+    },
+    "models.handover.started": {
+      "data": {
+        "type": "object",
+        "required": ["capability", "phase"],
+        "properties": {
+          "capability": { "type": "string" },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "phase": { "type": "string" }
+        }
+      },
+      "ref": "§5.7"
+    },
+    "models.handover.ready": {
+      "data": {
+        "type": "object",
+        "required": ["capability", "phase"],
+        "properties": {
+          "capability": { "type": "string" },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "phase": { "type": "string" }
+        }
+      },
+      "ref": "§5.7"
+    },
+    "models.handover.failed": {
+      "data": {
+        "type": "object",
+        "required": ["capability", "phase"],
+        "properties": {
+          "capability": { "type": "string" },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "phase": { "type": "string" }
+        }
+      },
+      "ref": "§5.7"
+    },
+    "models.download.progress": {
+      "data": {
+        "type": "object",
+        "required": ["modelId"],
+        "properties": {
+          "modelId": { "type": "string" },
+          "bytes": { "type": "integer" },
+          "total": { "type": "integer" }
+        }
+      },
+      "ref": "§5.7"
+    },
+    "models.download.done": {
+      "data": {
+        "type": "object",
+        "required": ["modelId"],
+        "properties": { "modelId": { "type": "string" } }
+      },
+      "ref": "§5.7"
+    },
+    "models.download.failed": {
+      "data": {
+        "type": "object",
+        "required": ["modelId"],
+        "properties": { "modelId": { "type": "string" } }
+      },
+      "ref": "§5.7"
+    },
+    "models.relocate.*": {
+      "data": {
+        "type": "object",
+        "required": ["modelId", "phase"],
+        "properties": {
+          "modelId": { "type": "string" },
+          "phase": { "type": "string" }
+        }
+      },
+      "ref": "§5.7"
+    },
+    "<pluginId>.*": {
+      "data": { "type": "object", "additionalProperties": true, "description": "插件经 event.emit 发射的自定义事件，推荐在 schema 注册（§5.7）" },
+      "ref": "§5.7"
+    }
+  },
+
+  "frames": {
+    "request": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "method", "params"],
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "description": "调用方生成，字符串或数字皆可；内核原样回显（§5.1）", "anyOf": [{ "type": "string" }, { "type": "number" }] },
+        "method": { "type": "string" },
+        "params": { "type": "object" },
+        "meta": {
+          "type": "object",
+          "properties": { "timeoutMs": { "type": "integer", "minimum": 0 } },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "response": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "result"],
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "anyOf": [{ "type": "string" }, { "type": "number" }] },
+        "result": {}
+      },
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "error"],
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "anyOf": [{ "type": "string" }, { "type": "number" }] },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "type": "integer" },
+            "message": { "type": "string" },
+            "data": {
+              "type": "object",
+              "properties": {
+                "diag": { "type": "string", "description": "诊断码（§5.8，用户可见错误 MUST 带 diag）" },
+                "pluginCode": { "description": "插件自定义子码（§5.8：插件错误一律 -32003/-32004 家族 + data.pluginCode）" },
+                "hop": { "type": "integer", "description": "多跳编排失败跳（§10.2）" }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "notification": {
+      "type": "object",
+      "required": ["jsonrpc", "method", "params"],
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "method": { "type": "string" },
+        "params": { "type": "object" }
+      },
+      "additionalProperties": false,
+      "description": "无 id，无响应（§5.1）"
+    },
+    "event": {
+      "type": "object",
+      "required": ["jsonrpc", "method", "params"],
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "method": { "const": "event" },
+        "params": {
+          "type": "object",
+          "required": ["source", "type", "data"],
+          "properties": {
+            "source": { "type": "string", "description": "<pluginId|kernel>（§5.7）" },
+            "type": { "type": "string" },
+            "data": { "type": "object" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "description": "事件帧 = 通知形态，由内核广播给宿主（§5.7）"
+    },
+    "handshake": {
+      "type": "object",
+      "required": ["jsonrpc", "method", "params"],
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "method": { "const": "$/handshake" },
+        "params": {
+          "type": "object",
+          "required": ["protocolVersion", "token", "pluginVersion"],
+          "properties": {
+            "protocolVersion": { "type": "integer" },
+            "token": { "type": "string", "description": "<env OCT_CHANNEL_TOKEN>，每次 spawn 一次性生成 24 字节 hex（§5.3）" },
+            "capabilities": { "type": "array", "items": { "type": "string" }, "description": "可选能力位：dataChannel/streaming/busyV2；未知位忽略（§5.3）" },
+            "pluginVersion": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "description": "插件 5s 内发出首帧，否则 E_HANDSHAKE_TIMEOUT（§5.3）"
+    },
+    "authLine": {
+      "type": "object",
+      "required": ["auth"],
+      "properties": {
+        "auth": {
+          "type": "object",
+          "required": ["port", "token"],
+          "properties": {
+            "port": { "type": "integer" },
+            "token": { "type": "string", "description": "32 字节 hex，仅经内核 stdout 首行交给宿主，不落盘（§2.4/§5.4）" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "description": "内核 stdout 唯一输出行（§5.4）"
+    },
+    "kernelHello": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "method", "params"],
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "anyOf": [{ "type": "string" }, { "type": "number" }] },
+        "method": { "const": "kernel.hello" },
+        "params": {
+          "type": "object",
+          "required": ["client", "token"],
+          "properties": {
+            "client": { "const": "octplugin-host" },
+            "token": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "description": "宿主连接首帧；首帧不是 kernel.hello 或 token 不符 → 内核关闭连接（§5.4）"
+    }
+  }
+}

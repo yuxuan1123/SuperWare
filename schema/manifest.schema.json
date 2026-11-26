@@ -1,0 +1,433 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superware.local/schema/manifest.schema.json",
+  "title": "SuperWare 插件 manifest v2（设计文档 §7.2）",
+  "description": "manifest v2 唯一真源（§4.1 schema/manifest.schema.json）。加载期与发布期校验规则见 §7.4；字段语义见 §7.3。type 枚举大小写不敏感（§7.1），由内核加载期归一化（go/golang、node/js/javascript、其余 python）。",
+  "type": "object",
+  "required": ["schemaVersion", "id", "name", "version", "minHostVersion", "kind", "type", "entry"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "id": {
+      "type": "string",
+      "description": "全局唯一插件 id（§7.2）",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "name": {
+      "type": "string",
+      "description": "展示名"
+    },
+    "version": {
+      "type": "string",
+      "description": "semver；registry 校验单调递增（§4.5）",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "minHostVersion": {
+      "type": "string",
+      "description": "最低宿主版本，加载时校验（§4.5）",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "kind": {
+      "type": "string",
+      "description": "app | tool | overlay（§7.1）；outtool 无 manifest，不在此枚举",
+      "enum": ["app", "tool", "overlay"]
+    },
+    "type": {
+      "type": "string",
+      "description": "go | node | python；go/golang 大小写不敏感、含 node/js/javascript 视为 Node、其余 Python（§7.1 内核归一化）",
+      "enum": ["go", "golang", "node", "js", "javascript", "python"]
+    },
+    "entry": {
+      "type": "string",
+      "description": "相对插件根的入口（§7.2）；go 类型为预编译二进制路径（§7.1）",
+      "minLength": 1
+    },
+    "python_version": {
+      "type": "string",
+      "description": "仅 python 类型使用（§7.2）",
+      "pattern": "^\\d+\\.\\d+$"
+    },
+    "tags": {
+      "type": "array",
+      "description": "侧栏分组与搜索（§7.2）",
+      "items": { "type": "string" },
+      "uniqueItems": true,
+      "default": []
+    },
+    "maintainer": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" }
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "description": "权限白名单，§13.2 八位枚举；非法位加载期校验失败（§7.4）",
+      "items": {
+        "enum": ["file_read", "file_write", "network", "execute_command", "local_model", "spawn_process", "screen", "mic"]
+      },
+      "uniqueItems": true,
+      "default": []
+    },
+    "net": {
+      "type": "boolean",
+      "description": "插件默认出网开关（§7.3 net 三层语义①：仅表示「是否允许尝试联网」，最终执行闸是 network 权限位）",
+      "default": false
+    },
+    "spawn": {
+      "type": "array",
+      "description": "允许派生的 outtool 名，必须出现在 externalDependencies（§7.2/§7.4）",
+      "items": { "type": "string" },
+      "uniqueItems": true,
+      "default": []
+    },
+    "dataChannel": {
+      "type": "object",
+      "description": "声明即启用数据面（§3.5）；数据面上限 = maxFrameBytes，超限 E_FRAME_TOO_LARGE",
+      "required": ["maxFrameBytes"],
+      "additionalProperties": false,
+      "properties": {
+        "maxFrameBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "commands": {
+      "type": "array",
+      "description": "命令面板条目（§12.5）：参数按 params[].needs 注入上下文",
+      "items": {
+        "type": "object",
+        "required": ["name", "method"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^/" },
+          "desc": { "type": "string" },
+          "method": { "type": "string" },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "type"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "type": { "enum": ["string", "number", "integer", "boolean", "object", "array"] },
+                "needs": { "type": "array", "items": { "type": "string" }, "default": [] }
+              }
+            },
+            "default": []
+          }
+        }
+      },
+      "default": []
+    },
+    "functions": {
+      "type": "array",
+      "description": "共享函数注册表（§12.4 面板 I）；方法经 plugin.call 路由",
+      "items": {
+        "type": "object",
+        "required": ["name", "method"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "description": "全局唯一函数名，如 oct.md-editor.diff" },
+          "method": { "type": "string" },
+          "desc": { "type": "string" }
+        }
+      },
+      "default": []
+    },
+    "ui": {
+      "type": "object",
+      "description": "插件 UI 声明（§7.2）；承载方式见 §12.3",
+      "required": ["entry"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "enum": ["web"], "default": "web" },
+        "entry": { "type": "string" },
+        "allowedOrigins": {
+          "type": "array",
+          "description": "默认全禁（§7.2）",
+          "items": { "type": "string" },
+          "default": []
+        },
+        "sandbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allowSameOrigin": { "type": "boolean", "default": false, "description": "需 allow-same-origin 须显式声明并接受审计（§12.3）" }
+          }
+        }
+      }
+    },
+    "hotkeys": {
+      "type": "array",
+      "description": "热键静态声明（§12.5）；触发二选一：method（plugin.call）或 window（开窗）",
+      "items": {
+        "type": "object",
+        "required": ["id", "combo"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "combo": { "type": "string", "description": "如 Alt+M；组合键归一化见 §12.5" },
+          "scope": { "type": "string", "enum": ["global"], "default": "global" },
+          "method": { "type": "string" },
+          "action": { "type": "string", "default": "" },
+          "params": { "type": "object", "default": {} },
+          "timeoutMs": { "type": "integer", "minimum": 0 },
+          "desc": { "type": "string" },
+          "window": {
+            "type": "object",
+            "required": ["page"],
+            "additionalProperties": false,
+            "properties": {
+              "page": { "type": "string" },
+              "title": { "type": "string" },
+              "width": { "type": "integer", "minimum": 0 },
+              "height": { "type": "integer", "minimum": 0 },
+              "frameless": { "type": "boolean", "default": false },
+              "singleton": { "type": "boolean", "default": true }
+            }
+          }
+        }
+      },
+      "default": []
+    },
+    "profiles": {
+      "type": "object",
+      "description": "启动配置集；profiles.<name>.net 对顶层 net 的覆盖（§7.3 net 三层语义②）",
+      "patternProperties": {
+        "^[A-Za-z0-9._-]+$": {
+          "type": "object",
+          "required": ["entry"],
+          "additionalProperties": false,
+          "properties": {
+            "entry": { "type": "string" },
+            "args": { "type": "object", "default": {} },
+            "requiresResources": {
+              "type": "array",
+              "description": "静态声明（§7.3）：派生前必须知道要准备哪些资源",
+              "items": { "type": "string" },
+              "default": []
+            },
+            "startTimeoutMs": { "type": "integer", "minimum": 0 },
+            "net": { "type": "boolean" },
+            "optional": { "type": "boolean", "default": false },
+            "desc": { "type": "string" }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "codeDeps": {
+      "type": "object",
+      "description": "代码依赖声明（§8.2：jsonHash 只覆盖本子树）",
+      "additionalProperties": false,
+      "properties": {
+        "runtime": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "language": { "enum": ["python", "node"] },
+            "version": { "type": "string", "description": "如 >=3.11" }
+          }
+        },
+        "deps": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "python": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "lockfile": { "type": "string", "description": "锁文件名，如 start.lock" }
+      }
+    },
+    "externalDependencies": {
+      "type": "array",
+      "description": "外部依赖声明（§7.2）；outtool（§7.1）无 manifest，经此处或 resources/outtools.json 引用",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "enum": ["tool", "model"] },
+          "optional": { "type": "boolean", "default": false },
+          "locate": {
+            "type": "string",
+            "description": "kind=tool 的定位方式（§9.4）",
+            "enum": ["env", "explicitPath", "bundled"]
+          },
+          "backend": {
+            "type": "string",
+            "description": "kind=model 的推理后端（如 ollama）"
+          }
+        }
+      },
+      "default": []
+    },
+    "providesModels": {
+      "type": "array",
+      "description": "模型声明（§9.5）：tool/outtool 声明、宿主登记与加载；path 只允许相对 models-root（§9.7，validator 拒绝绝对路径）",
+      "items": {
+        "type": "object",
+        "required": ["id", "capability", "backend", "path"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "capability": { "type": "string", "description": "能力维度，如 translate（§7.5：只写能力，不写 endpoint）" },
+          "backend": { "type": "string" },
+          "path": { "type": "string", "description": "★ 只允许相对 models-root（§9.7）" },
+          "quant": { "type": "string", "description": "量化档位（§7.2）；宿主按显存选择量化变体（§9.5 解析优先级）" },
+          "languages": { "type": "array", "items": { "type": "string" } },
+          "minVramGB": { "type": "number", "minimum": 0 },
+          "coldStartMs": { "type": "integer", "minimum": 0 },
+          "qualityTier": { "type": "string" },
+          "default": { "type": "boolean", "default": false, "description": "同一 capability 至多一个 default:true（§9.5）" },
+          "fallbacks": { "type": "array", "items": { "type": "string" }, "default": [] },
+          "companion": { "type": "boolean", "default": false, "description": "伴随模型：不占能力上限、不参与默认选择（§9.5）" },
+          "downloadUrl": { "type": "string", "default": "", "description": "非空 → 宿主执行下载（§9.5）" },
+          "downloadSha256": { "type": "string", "default": "" }
+        }
+      },
+      "default": []
+    },
+    "nativeLibs": {
+      "type": "array",
+      "description": "原生库声明（§7.2）；发布期 sha256 必填，optional 例外须显式 skip + note（§7.4）",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "description": "如 env:ORT_PATH" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "optional": { "type": "boolean", "default": false },
+          "note": { "type": "string", "default": "" }
+        }
+      },
+      "default": []
+    },
+    "conversions": {
+      "type": "array",
+      "description": "转化域边声明（§10）；内核登记时聚合建图",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "method"],
+        "additionalProperties": false,
+        "properties": {
+          "from": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "to": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "method": { "type": "string" },
+          "requiresCapability": { "type": "string", "default": "", "description": "能力边（§10.2）：施加能力不改格式，不进 BFS" },
+          "costMs": { "type": "integer", "minimum": 0, "description": "Dijkstra 权重（§10.2）" },
+          "cacheable": { "type": "boolean", "default": false, "description": "结果缓存（§10.3）" },
+          "note": { "type": "string", "default": "" }
+        }
+      },
+      "default": []
+    },
+    "settingsSchema": {
+      "type": "object",
+      "description": "设置表单（§12.4 面板 F 由 settingsSchema 驱动渲染；x-ui:* 注解见 schema/ui-schema-annotations.json；只写 schema 声明字段）",
+      "additionalProperties": true
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "profile": { "type": "string", "default": "default" },
+        "startPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "trigger": { "type": "string", "enum": ["onUserClick"], "default": "onUserClick" }
+          }
+        },
+        "stopPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "type": "string", "enum": ["idleTimeout", "onDemand", "resident"], "default": "idleTimeout" },
+            "idleMinutes": { "type": "integer", "minimum": 0, "default": 10 }
+          }
+        }
+      }
+    },
+    "load_mode": {
+      "type": "string",
+      "description": "always | prewarm | lazy | disabled（§7.3）",
+      "enum": ["always", "prewarm", "lazy", "disabled"],
+      "default": "prewarm"
+    },
+    "concurrency": {
+      "type": "object",
+      "description": "能力维度并发上限声明（§7.3/§9.6）：如 {\"translate\":2}；缺省该能力为 1；只对 providesModels[].capability 或 conversions 涉及的能力有效",
+      "additionalProperties": { "type": "integer", "minimum": 1 }
+    },
+    "startup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prewarm_pool": { "type": "integer", "minimum": 0, "default": 0, "description": "首版不落地（保留字段，§7.3）" },
+        "keep_alive": { "type": "boolean", "default": false }
+      }
+    },
+    "heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interval_ms": { "type": "integer", "minimum": 0, "default": 5000 },
+        "timeout_ms": { "type": "integer", "minimum": 0, "default": 15000, "description": "MUST ≥ interval_ms（§7.3，加载期校验）" }
+      }
+    },
+    "recycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idle_recycle": { "type": "boolean", "default": true },
+        "max_idle_ms": { "type": "integer", "minimum": 0, "default": 0 },
+        "graceful_shutdown_ms": { "type": "integer", "minimum": 0, "default": 2000 },
+        "background_tasks": { "type": "boolean", "default": false, "description": "true 跳过空闲回收（§7.3）" },
+        "stop_mode": { "type": "string", "default": "" }
+      }
+    },
+    "resilience": {
+      "type": "object",
+      "description": "退避重启参数（§6.4）",
+      "additionalProperties": false,
+      "properties": {
+        "auto_restart": { "type": "boolean", "default": true },
+        "max_restarts": { "type": "integer", "minimum": 0, "default": 3 },
+        "max_restarts_window_ms": { "type": "integer", "minimum": 0, "default": 60000 },
+        "backoff_base_ms": { "type": "integer", "minimum": 0, "default": 500 },
+        "backoff_max_ms": { "type": "integer", "minimum": 0, "default": 30000 },
+        "crash_exit_codes": { "type": "array", "items": { "type": "integer" }, "default": [], "description": "视为正常退出的退出码（§6.4）" }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mem_bytes": { "type": "integer", "minimum": 0, "default": 0, "description": ">0 叠加 Job 内存上限（§7.3）" },
+        "cpu_percent": { "type": "integer", "minimum": 0, "default": 0 },
+        "request_timeout_ms": { "type": "integer", "minimum": 0, "default": 30000 },
+        "stdout_line_bytes": { "type": "integer", "minimum": 1, "maximum": 8388608, "default": 8388608, "description": "控制面行硬上限 8MB（§5.2）" }
+      }
+    },
+    "triggers": {
+      "type": "object",
+      "description": "lazy 拉起条件（§7.3）：命令名 / UI 页 id / 文件后缀 / 事件关键字",
+      "additionalProperties": false,
+      "properties": {
+        "on_command": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "on_ui_open": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "on_file_ext": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "on_event": { "type": "array", "items": { "type": "string" }, "default": [] }
+      }
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "protocolVersion": 2,
+  "defs": {
+    "pluginId": { "type": "string" },
+    "pluginState": { "type": "string", "enum": ["registered", "running"] },
+    "graphHop": {
+      "type": "object",
+      "required": ["pluginId", "method"],
+      "properties": {
+        "pluginId": { "$ref": "#/defs/pluginId" },
+        "method": { "type": "string" },
+        "estMs": { "type": "integer" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "methods": {
+    "kernel.ping": {
+      "direction": "host-to-kernel",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": { "type": "object", "required": ["pong"], "properties": { "pong": { "const": true } } },
+      "errors": ["E_TIMEOUT"],
+      "summary": "探活",
+      "ref": "§5.6"
+    },
+    "ping": {
+      "direction": "kernel-to-plugin",
+      "params": { "type": "object", "additionalProperties": false },
+      "result": { "type": "object", "required": ["pong"], "properties": { "pong": { "const": true } } },
+      "ref": "§5.6.2"
+    },
+    "$/stream.open": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId", "kind"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "kind": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["streamId"],
+        "properties": {
+          "streamId": { "type": "string" },
+          "pipeName": { "type": "string" }
+        }
+      },
+      "ref": "§5.6"
+    },
+    "<functions[].method>": {
+      "direction": "kernel-to-plugin",
+      "params": { "type": "object" },
+      "result": { "type": "object" },
+      "ref": "§5.6.2"
+    }
+  },
+  "events": {
+    "plugin.state": {
+      "data": {
+        "type": "object",
+        "required": ["pluginId", "state"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "state": { "$ref": "#/defs/pluginState" }
+        }
+      },
+      "ref": "§5.7"
+    },
+    "<pluginId>.*": {
+      "data": { "type": "object" },
+      "ref": "§5.7"
+    }
+  },
+  "frames": {
+    "request": { "type": "object" }
+  }
+}

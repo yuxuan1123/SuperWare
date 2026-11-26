@@ -1,0 +1,34 @@
+# build：全量构建门禁（设计文档 §4.4「任一红块阻断合并」三阶段之第 1 阶段）
+# 说明：文档要求 Windows 自托管 runner；若临时用托管 runner，把 runs-on 改为 windows-latest。
+# 注意：go test -race 在 Windows 需要 cgo（gcc/mingw），自托管 runner 必须预装。
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: [self-hosted, windows]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      # just 是唯一构建入口（§4.1）；runner 预装或首次安装
+      - name: Install just
+        run: |
+          just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
+
+      - name: Build (vet + compile + race test)
+        run: just build
+
+      # 生成一致性检查（§4.4 verify 阶段提前落地：生成物与真源必须一致）
+      - name: Regenerate protocol artifacts
+        run: just gen
+
+      - name: Verify generated files up to date
+        run: |
+          git diff --exit-code -- . ':!build' && echo "generated files are in sync"

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superware.local/schema/errors.json",
+  "title": "SuperWare 错误码唯一真源（设计文档 §5.8）",
+  "description": "数字码走 error.code（程序判断），诊断码走 error.data.diag（日志检索/UI 文案）。生成三端（§5.8）。",
+  "schemaVersion": 1,
+  "ranges": [
+    { "class": "protocol", "min": -32700, "max": -32601, "note": "JSON-RPC 保留区（-32700..-32601）" },
+    { "class": "kernel", "min": -32021, "max": -32000, "note": "内核保留区（-32021..-32000，-32009 预留空缺）" }
+  ],
+  "rules": [
+    "数字码区间归内核；插件错误一律使用 -32003/-32004 家族 + data.pluginCode 自定义子码（禁止插件自定义数字码）（§5.8）",
+    "所有面向用户的错误 MUST 带 diag（§5.8）",
+    "有数字码的错误才有 error.code；事件与停因只带 diag（§5.8 诊断码全集）",
+    "methods[].errors 引用本文件诊断码，生成器交叉校验引用存在（§5.6.1）"
+  ],
+  "codes": [
+    { "code": -32700, "diag": "E_PARSE", "message": "JSON 解析失败", "handle": "忽略该帧", "ref": "§5.8" },
+    { "code": -32601, "diag": "E_METHOD_NOT_FOUND", "message": "方法不存在", "handle": "返回错误", "ref": "§5.8" },
+    { "code": -32602, "diag": "E_INVALID_PARAMS", "message": "参数不符 schema", "handle": "返回错误", "ref": "§5.8" },
+    { "code": -32000, "diag": "E_PLUGIN_DOWN", "message": "插件未运行", "handle": "按需拉起", "ref": "§5.8" },
+    { "code": -32001, "diag": "E_TIMEOUT", "message": "调用超时", "handle": "返回错误，不杀进程", "ref": "§5.8" },
+    { "code": -32002, "diag": "E_PLUGIN_CRASHED", "message": "异常退出", "handle": "退避重启", "ref": "§5.8" },
+    { "code": -32003, "diag": "E_PLUGIN_MISSING", "message": "插件不存在", "handle": "返回错误", "ref": "§5.8" },
+    { "code": -32004, "diag": "E_PLUGIN_STATE", "message": "状态不允许", "handle": "返回错误", "ref": "§5.8" },
+    { "code": -32005, "diag": "E_PERMISSION_DENIED", "message": "越权", "handle": "拒绝并记录", "ref": "§5.8" },
+    { "code": -32006, "diag": "E_HOTKEY_CONFLICT", "message": "热键冲突", "handle": "不注册，设置页标红", "ref": "§5.8" },
+    { "code": -32007, "diag": "E_DEPS_MISSING", "message": "依赖未装", "handle": "触发安装", "ref": "§5.8" },
+    { "code": -32008, "diag": "E_DEPS_INSTALL_FAILED", "message": "安装失败", "handle": "重试 3 次后转 disabled", "ref": "§5.8" },
+    { "code": -32010, "diag": "E_IO", "message": "IO 错误", "handle": "返回错误", "ref": "§5.8" },
+    { "code": -32011, "diag": "E_HANDSHAKE_TIMEOUT", "message": "5s 无合法握手", "handle": "终止并按策略重试", "ref": "§5.8" },
+    { "code": -32012, "diag": "E_HANDSHAKE_REJECTED", "message": "token / 版本不符", "handle": "终止，记安全事件", "ref": "§5.8" },
+    { "code": -32013, "diag": "E_STDOUT_CONTAMINATED", "message": "stdout 混入非 JSON", "handle": "立即终止，回显前 200 字节", "ref": "§5.8" },
+    { "code": -32014, "diag": "E_DEPS_HASH_MISMATCH", "message": "哈希不一致", "handle": "后台重建", "ref": "§5.8" },
+    { "code": -32015, "diag": "E_BUSY_TIMEOUT", "message": "超 maxBusyMs 且探活无响应", "handle": "强制终止", "ref": "§5.8" },
+    { "code": -32016, "diag": "E_TOOL_UNAVAILABLE", "message": "工具三种定位均失败", "handle": "提示配置，转 disabled", "ref": "§5.8" },
+    { "code": -32017, "diag": "E_MODEL_LOAD_TIMEOUT", "message": "模型就绪超时", "handle": "卸载退 fallback", "ref": "§5.8" },
+    { "code": -32018, "diag": "E_VRAM_INSUFFICIENT", "message": "显存不足且无 fallback", "handle": "告知用户，转 disabled", "ref": "§5.8" },
+    { "code": -32019, "diag": "E_MODEL_NOT_READY", "message": "模型未加载", "handle": "先 gate.model_ensure", "ref": "§5.8" },
+    { "code": -32020, "diag": "E_FRAME_TOO_LARGE", "message": "帧超限", "handle": "改走数据面", "ref": "§5.8" },
+    { "code": -32021, "diag": "E_HANDOVER_BUSY", "message": "交接窗口内不可切换", "handle": "稍后重试", "ref": "§5.8" }
+  ],
+  "diagOnly": [
+    { "diag": "E_BUSY_UNDECLARED", "purpose": "长任务未声明 busy", "level": "warn", "ref": "§6.5" },
+    { "diag": "E_DEPENDENCY_ERROR", "purpose": "依赖安装失败停因", "level": "state-stop-reason", "ref": "§6.2" }
+  ]
+}
