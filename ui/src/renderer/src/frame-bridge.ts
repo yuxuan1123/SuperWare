@@ -53,6 +53,10 @@ export function wire(
   const onMessage = (ev: MessageEvent<BridgeMessage>): void => {
     // §12.3 来源校验：消息必须来自该会话的 origin（opaque 为 "null"）。
     if (ev.origin !== origin && ev.origin !== 'null') return
+    // confused-deputy 防护：各插件 iframe 同源（opaque origin 均为 "null"），
+    // 仅 origin 无法区分发信人，必须再按 source 精确匹配本会话的 contentWindow，
+    // 避免 A 插件的帧被 B 的 handler 用 B 的 sessionId 转发。
+    if (ev.source !== iframe.contentWindow) return
     const msg = ev.data
     if (!msg || typeof msg !== 'object') return
     const frame = iframe.contentWindow

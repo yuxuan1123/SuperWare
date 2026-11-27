@@ -162,7 +162,7 @@
         },
         "bridgeMethods": {
           "type": "array",
-          "description": "iframe 桥方法白名单（§12.3 文档外扩展：§7.2/§12.3 未定义承载字段，M2 C 段定案）；规则与 oct-frame compileWhitelist 一致：精确方法名或 * 后缀前缀通配；默认 [] = 全禁",
+          "description": "iframe 桥方法白名单（§7.2 已定，承载字段 M2 C 段定案）；规则与 oct-frame compileWhitelist 一致：精确方法名或 * 后缀前缀通配；默认 [] = 全禁",
           "items": { "type": "string" },
           "default": []
         }
