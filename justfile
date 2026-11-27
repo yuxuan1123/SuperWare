@@ -3,6 +3,8 @@
 # test-perms / sdk-check / release
 # dev-build：Go 插件开发态构建（§7.1）；validate：octctl 校验；test-contract：坏帧矩阵 harness；
 # test-perms：权限接线表静态检查（§13.2）；sdk-check：hello×3 零协议帧 + 三端对齐（§11）
+# Windows 上 recipe 经 cmd.exe 执行（M1 收尾：本机无 sh，显式声明避免 just 找不到 shell）
+set windows-shell := ["cmd.exe", "/C"]
 
 # 默认：列出全部 recipe
 default:
@@ -36,10 +38,12 @@ dev-build:
     copy examples\hello-go\manifest.json build\plugins\oct.hello-go\manifest.json /Y
 
 # 校验插件契约（§7.4：octctl validate，加载期 + 发布期同一实现）
-# 用法：just validate —— dev-build 产物 + 两个源目录示例（发布期全量规则）
-#       just validate test/fixtures/manifest-negative/bad-permission.json —— 指定路径
-validate paths+="build/plugins/oct.hello-go" "examples/hello-py" "examples/hello-node": dev-build
+# 用法：just validate-all —— 全量三正例（发布期全量规则，CI 用）
+#       just validate path/to/manifest.json —— 指定路径（变长参数，可多路径）
+validate +paths='build/plugins/oct.hello-go': dev-build
     go run ./kernel/cmd/octctl validate {{paths}} --release
+
+validate-all: (validate 'build/plugins/oct.hello-go' 'examples/hello-py' 'examples/hello-node')
 
 # 契约 harness（§14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例，§4.4 e2e 阶段）
 test-contract:
@@ -47,11 +51,11 @@ test-contract:
 
 # 权限接线表静态检查（§13.2 强制接线表：8 权限位 + IsHighRisk 调用点，M1 C 段）
 test-perms:
-    go test ./kernel/internal/perms -run 'TestWiring|TestIsHighRisk' -count=1
+    go test ./kernel/internal/perms -run "TestWiring|TestIsHighRisk" -count=1
 
 # SDK 化检查（§11：hello×3 零协议帧字面量 + 官方 SDK 引用 + 三端 API 对齐，M1 H 段）
 sdk-check:
-    go test ./test/harness -run 'TestHelloPlugins|TestSdkApiAlign' -count=1
+    go test ./test/harness -run "TestHelloPlugins|TestSdkApiAlign" -count=1
 
 # 打包发布（§15；随 M3+ 落地）
 release:

@@ -25,7 +25,7 @@ jobs:
 
       # 校验器全量：3 正例（dev-build 产物 + 源目录）+ 负例 fixtures 逐项
       - name: Validate examples (release rules)
-        run: just validate
+        run: just validate-all
 
       - name: Validate negative fixtures (each must exit 1)
         shell: pwsh
