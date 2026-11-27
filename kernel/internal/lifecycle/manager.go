@@ -489,7 +489,15 @@ func (m *Manager) CallPlugin(pluginID, method string, params json.RawMessage,
 	case StateRunning:
 		// 可调用。
 	default:
-		return nil, errs.PluginDown(pluginID)
+		// P1（E 段验收后）：lazy 插件按需拉起（§7.3「首次调用/触发才拉起」+
+		// §5.8 E_PLUGIN_DOWN 处置「按需拉起」）；disabled 不拉起；
+		// always/prewarm 非 running 维持现状（直接 E_PLUGIN_DOWN）。
+		if p.Manifest.LoadMode != "lazy" {
+			return nil, errs.PluginDown(pluginID)
+		}
+		if err := m.ensureRunning(p); err != nil {
+			return nil, err
+		}
 	}
 	if timeoutMs <= 0 {
 		timeoutMs = p.Manifest.RequestTimeoutMs()
@@ -507,6 +515,24 @@ func (m *Manager) CallPlugin(pluginID, method string, params json.RawMessage,
 		return nil, errs.New(res.Err.Code, diagOrEmpty(res.Err), res.Err.Message)
 	}
 	return res.Result, nil
+}
+
+// ensureRunning：lazy 插件按需拉起并等待 running（§7.3 首次调用/触发才拉起）。
+// 复用 startPlugin（spawn + §6.4 退避自动重拉，codeDeps 走 Plan/就绪检查）；
+// 等待超时或拉不起来返回 E_PLUGIN_DOWN（§5.8 处置「按需拉起」未果）。
+// 并发多路调用重复拉起无害：EvStart 在非等待态被状态机拒绝（illegal 计数），
+// 各调用方各自等待 running。超时时长取 manifest request_timeout_ms（文档外
+// 扩展，PROBLEMS.md 登记）。
+func (m *Manager) ensureRunning(p *Plugin) *errs.Error {
+	m.startPlugin(p)
+	deadline := time.Now().Add(time.Duration(p.Manifest.RequestTimeoutMs()) * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if p.State() == StateRunning {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return errs.PluginDown(p.ID)
 }
 
 // diagOrEmpty 提取诊断码（无则空串；用于透传插件错误，§5.8）。

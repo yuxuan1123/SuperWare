@@ -86,8 +86,11 @@ func runCase(t *testing.T, c testCase) {
 
 	hc := inst.client
 	// 公共驱动：plugin.start（lazy 插件不随 StartAll 拉起，§7.3）。
-	if _, err := hc.call(1, "plugin.start", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
-		t.Fatalf("plugin.start: %v", err)
+	// skipAutoStart（P1 lazy 按需拉起用例）：保持未运行，直接 plugin.call。
+	if !c.skipAutoStart {
+		if _, err := hc.call(1, "plugin.start", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+			t.Fatalf("plugin.start: %v", err)
+		}
 	}
 	c.assert(t, inst, pluginID)
 }

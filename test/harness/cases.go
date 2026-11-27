@@ -67,6 +67,9 @@ type testCase struct {
 	setup    func(t *testing.T, root string) // startOctd 前装配（权限种子等）
 	envPatch map[string]string               // startOctd 环境覆盖（PATH 污染模拟等）
 	assert   func(t *testing.T, inst *octdInstance, pluginID string)
+	// skipAutoStart：跳过 runCase 公共驱动的 plugin.start（P1 lazy 按需
+	// 拉起用例需在未运行状态下直接 plugin.call）。
+	skipAutoStart bool
 }
 
 var cases = []testCase{
@@ -97,6 +100,8 @@ var cases = []testCase{
 	invalidParamsCase(),
 	// ---- M1 G 段 P8 kernel.stats（§5.6 表）----
 	statsCase(),
+	// ---- P1（E 段验收后）：lazy 按需拉起（§7.3 + §5.8 处置「按需拉起」）----
+	lazyCallCase(),
 }
 
 // normalCase：握手 → running 事件 → echo（数字 id，断言 result 回显）→
@@ -719,6 +724,48 @@ func statsCase() testCase {
 				t.Fatalf("memBytes 应 >0（Job 峰值内存查询），实际 %d", st.MemBytes)
 			}
 			if _, err := hc.call(502, "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.stop: %v", err)
+			}
+		},
+	}
+}
+
+// lazyCallCase：P1（E 段验收后）lazy 按需拉起（§7.3「首次调用/触发才
+// 拉起」+ §5.8 E_PLUGIN_DOWN 处置「按需拉起」）——不先 plugin.start、
+// 直接 plugin.call → 内核自动拉起并返回结果（不得返回 E_PLUGIN_DOWN）。
+func lazyCallCase() testCase {
+	return testCase{
+		name:          "lazy-call-go",
+		lang:          langGo,
+		mode:          "normal",
+		skipAutoStart: true,
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			hc := inst.client
+			// 前置：lazy 插件在 plugin.call 前不得自动 running（StartAll 只登记）。
+			if hc.waitEventState("running", 1, 1500*time.Millisecond) {
+				t.Fatalf("lazy 插件在 plugin.call 前不得自动 running")
+			}
+			// 直接 plugin.call → 内核按需拉起（§7.3）+ 路由业务调用。
+			resp, err := hc.call(601, "plugin.call", map[string]any{
+				"pluginId": pluginID, "method": "echo", "params": map[string]any{"text": "lazy-hello"},
+			}, 15*time.Second)
+			if err != nil {
+				t.Fatalf("plugin.call: %v", err)
+			}
+			if resp.Error != nil {
+				t.Fatalf("lazy 按需拉起后调用不得失败（返回 E_PLUGIN_DOWN 即拉起失败）: %+v", resp.Error)
+			}
+			var result struct {
+				Text string `json:"text"`
+			}
+			if err := json.Unmarshal(resp.Result, &result); err != nil || result.Text != "lazy-hello" {
+				t.Fatalf("echo 回显失败: result=%s err=%v", resp.Result, err)
+			}
+			// 拉起后 running 事件已广播（§5.7 状态广播）。
+			if !hc.waitEventState("running", 1, 5*time.Second) {
+				t.Fatalf("按需拉起后未收到 running 事件")
+			}
+			if _, err := hc.call(602, "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
 				t.Fatalf("plugin.stop: %v", err)
 			}
 		},
