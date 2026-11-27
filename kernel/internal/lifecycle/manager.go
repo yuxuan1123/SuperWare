@@ -201,6 +201,8 @@ func (m *Manager) heartbeatRound(now time.Time) {
 			if watch.BusyExpired(snap.BusyUntil, now) {
 				p.fsm.Send(EvBusyExpired, EventArg{})
 			}
+			// busy 合规巡检（§6.5 规则 3：未声明 busy 的超长在途调用）。
+			p.busyScan(now)
 		case StateDraining:
 			if now.After(snap.DrainDeadline) {
 				p.fsm.Send(EvDrainTimeout, EventArg{})

@@ -48,8 +48,11 @@ type Plugin struct {
 	killDiag   string // 主动终止诊断（audit 事件名，清空于 OnCrash 消费后）
 	lastBusyMs int64  // 最近一次 busy 声明（宽限一轮用，§6.5 规则 2）
 
-	inflight atomic.Int64 // 在途调用数（draining 等在途完成，§6.2）
-	reject   atomic.Bool  // draining 拒绝新调用（§6.2 evStop 动作）
+	inflight      atomic.Int64            // 在途调用数（draining 等在途完成，§6.2）
+	callSeq       atomic.Uint64           // 调用序号（inflightStart 键）
+	inflightMu    sync.Mutex              // inflightStart 表锁
+	inflightStart map[uint64]inflightCall // 在途调用起始表（§6.5-3 合规巡检）
+	reject        atomic.Bool             // draining 拒绝新调用（§6.2 evStop 动作）
 
 	lastPingSent time.Time
 }
@@ -64,14 +67,21 @@ func newToken() string {
 	return hex.EncodeToString(b)
 }
 
+// inflightCall 是一条在途调用记录（§6.5-3 合规巡检数据源）。
+type inflightCall struct {
+	Method string
+	Start  time.Time
+}
+
 // NewPlugin 创建实例并装配 fsm（初始 registered）。
 func NewPlugin(mf Manifest, dir string, mgr *Manager) *Plugin {
 	p := &Plugin{
-		ID:       mf.ID,
-		Dir:      dir,
-		Manifest: mf,
-		mgr:      mgr,
-		rt:       mgr.rt,
+		ID:            mf.ID,
+		Dir:           dir,
+		Manifest:      mf,
+		mgr:           mgr,
+		rt:            mgr.rt,
+		inflightStart: map[uint64]inflightCall{},
 	}
 	p.backoff = FromManifest(
 		mf.AutoRestart(),
@@ -547,9 +557,33 @@ func (p *Plugin) Call(ctx context.Context, method string, params json.RawMessage
 	}
 	p.inflight.Add(1)
 	defer p.inflight.Add(-1)
+	// §6.5-3 合规巡检：记录在途起始时间（busy 巡检读此表）。
+	seq := p.callSeq.Add(1)
+	p.inflightMu.Lock()
+	p.inflightStart[seq] = inflightCall{Method: method, Start: time.Now()}
+	p.inflightMu.Unlock()
+	defer func() {
+		p.inflightMu.Lock()
+		delete(p.inflightStart, seq)
+		p.inflightMu.Unlock()
+	}()
 	var rawParams any
 	if len(params) > 0 {
 		rawParams = json.RawMessage(params)
 	}
 	return s.Call(ctx, method, rawParams)
+}
+
+// inflightOver 返回超过阈值的在途调用快照（§6.5-3：阈值 =
+// request_timeout_ms/2，由调用方计算）。
+func (p *Plugin) inflightOver(now time.Time, threshold time.Duration) []inflightCall {
+	p.inflightMu.Lock()
+	defer p.inflightMu.Unlock()
+	var out []inflightCall
+	for _, c := range p.inflightStart {
+		if now.Sub(c.Start) > threshold {
+			out = append(out, c)
+		}
+	}
+	return out
 }

@@ -1,14 +1,16 @@
 package lifecycle
 
-// busy 协议（§6.5 规则 1/2）：
+// busy 协议（§6.5 规则 1/2/3）：
 // 规则 1：busy 期间豁免空闲回收与关闭策略（由 manager 巡检判定时查 busyUntil）。
 // 规则 2：超 busyUntil 未退出 → 强制 ping（2s 超时）→ 无响应判僵死 Kill +
 // E_BUSY_TIMEOUT；有响应则视为仍忙（宽限一轮）。
-// 规则 3（E_BUSY_UNDECLARED 合规巡检）属 M1（M1 验收词含 busy 合规巡检）。
+// 规则 3（E_BUSY_UNDECLARED 合规巡检）：在途调用超 request_timeout_ms/2 且未
+// 声明 busy → warn 级诊断（不杀）+ registry audit + plugin.health 事件。
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"superware/kernel/internal/watch"
@@ -93,4 +95,34 @@ func (p *Plugin) OnBusyExpired() bool {
 	p.kill()
 	p.killDiag = "E_BUSY_TIMEOUT"
 	return true
+}
+
+// busyScan 合规巡检（§6.5 规则 3）：在途调用持续超过
+// limits.request_timeout_ms/2 且未声明 busy → warn（不杀）+ audit +
+// plugin.health 事件。已声明 busy 的在途调用豁免。
+// 由 manager.heartbeatRound 对 running 插件调用。
+func (p *Plugin) busyScan(now time.Time) {
+	snap := p.fsm.Snapshot()
+	if !snap.BusyUntil.IsZero() {
+		return // 已声明 busy：豁免（§6.5 规则 3）
+	}
+	threshold := time.Duration(p.Manifest.RequestTimeoutMs()) * time.Millisecond / 2
+	for _, c := range p.inflightOver(now, threshold) {
+		durMs := now.Sub(c.Start).Milliseconds()
+		p.mgr.log.WarnFields(map[string]any{
+			"pluginId": p.ID, "diag": "E_BUSY_UNDECLARED",
+			"method": c.Method, "inflightMs": durMs, "thresholdMs": threshold.Milliseconds(),
+		}, "插件 %s 在途调用 %s 持续 %dms 超阈值 %dms 且未声明 busy（§6.5-3）",
+			p.ID, c.Method, durMs, threshold.Milliseconds())
+		p.audit("E_BUSY_UNDECLARED", fmt.Sprintf("%s in-flight %dms", c.Method, durMs))
+		data, err := json.Marshal(map[string]any{
+			"pluginId": p.ID, "status": "busy_undeclared",
+			"method": c.Method, "inflightMs": durMs, "thresholdMs": threshold.Milliseconds(),
+		})
+		if err == nil && p.mgr.emit != nil {
+			p.mgr.emit(protocol.EventParams{
+				Source: "kernel", Type: protocol.EventPluginHealth, Data: data,
+			})
+		}
+	}
 }

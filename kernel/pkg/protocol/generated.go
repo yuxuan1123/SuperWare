@@ -255,6 +255,7 @@ const (
 	EventModelsHandoverStarted  = "models.handover.started"
 	EventModelsRelocate         = "models.relocate.*"
 	EventPluginDepsProgress     = "plugin.deps.progress"
+	EventPluginHealth           = "plugin.health"
 	EventPluginState            = "plugin.state"
 )
 
@@ -373,6 +374,7 @@ var EventMeta = map[string]EventInfo{
 	"models.handover.started":  {Name: "models.handover.started", Summary: "", Ref: "§5.7"},
 	"models.relocate.*":        {Name: "models.relocate.*", Summary: "", Ref: "§5.7"},
 	"plugin.deps.progress":     {Name: "plugin.deps.progress", Summary: "", Ref: "§5.7"},
+	"plugin.health":            {Name: "plugin.health", Summary: "", Ref: "§6.5-3"},
 	"plugin.state":             {Name: "plugin.state", Summary: "", Ref: "§5.7"},
 }
 

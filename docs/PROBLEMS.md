@@ -33,11 +33,16 @@
 - **影响**：插件作者心智负担；§5.5 的 home_dir/data_dir 语义无库化封装。
 - **修复计划**：M1 随 §11 生成 go/python/typescript 三端 SDK（generated.go 已备好方法/事件/类型元数据）。
 
-### P4 [M1] §6.5 规则 3：busy 合规巡检（E_BUSY_UNDECLARED）
+### P4 [已关闭 M1 E 段] §6.5 规则 3：busy 合规巡检（E_BUSY_UNDECLARED）
 - **M0 现状**：busy 包实现规则 1/2（sdk.busy 声明 → 宽限；超时强 ping → Kill + E_BUSY_TIMEOUT）；
   规则 3「未声明 busy 却持续占用调用线程」的合规巡检未实现。
-- **影响**：坏插件可绕过 busy 治理占满内核调用协程（M0 面 `plugin.call` 为每调用一 goroutine，超时兜底已有限制）。
-- **修复计划**：M1 实现 §6.5-3 巡检（调用时长统计 + 阈值告警 + E_BUSY_UNDECLARED）。
+- **修复落地**（commit `M1/E`）：`plugin.go` Call 入口维护 `inflightStart map[seq]inflightCall`（起始时间表）；
+  `busy.go` 新增 `busyScan`（heartbeatRound 内巡检）：在途调用持续 > `limits.request_timeout_ms/2`
+  且 busyUntil 零值（未声明 busy）→ JSONL warn `E_BUSY_UNDECLARED`（warn 级不杀）+ registry audit +
+  `plugin.health` 事件广播（busy_undeclared）；已声明 busy 的在途调用豁免。
+  单测 4 项（阈值 900ms/1100ms 边界、豁免、过滤表、审计落盘）；harness 对照用例
+  busy-undeclared-go / busy-declared-go（hello-go 新增 echo-slow / echo-slow-busy 模式，
+  manifest 加 `limits.request_timeout_ms: 2000`）。
 
 ### P5 [M2] §6.9 静态服务
 - **M0 现状**：内核不内嵌静态文件服务（宿主联调前无消费方）。

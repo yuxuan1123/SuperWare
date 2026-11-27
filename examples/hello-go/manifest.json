@@ -20,6 +20,9 @@
     }
   ],
   "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 2000
+  },
   "recycle": {
     "idle_recycle": false
   }

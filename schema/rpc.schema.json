@@ -926,6 +926,20 @@
       },
       "ref": "§5.7"
     },
+    "plugin.health": {
+      "data": {
+        "type": "object",
+        "required": ["pluginId", "status"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "status": { "type": "string", "description": "健康状态（如 busy_undeclared，§6.5-3）" },
+          "method": { "type": "string" },
+          "inflightMs": { "type": "integer" },
+          "thresholdMs": { "type": "integer" }
+        }
+      },
+      "ref": "§6.5-3"
+    },
     "models.handover.started": {
       "data": {
         "type": "object",

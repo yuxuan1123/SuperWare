@@ -15,6 +15,8 @@
 //	gatefile    握手后发 gate.file_read（读 OCT_PLUGIN_DATA/hello-data.txt），
 //	            结果经 event.emit 报告（gate-file-read-ok / gate-file-read-denied）；
 //	            供 M1 P4 权限引擎用例断言声明-授权分离（§13.2）
+//	echo-slow    echo 挂起 5s 且不声明 busy（→ E_BUSY_UNDECLARED 合规巡检，§6.5-3）
+//	echo-slow-busy  echo 挂起 5s 但先声明 busy（→ 豁免，巡检不告警，§6.5-3 对照）
 package main
 
 import (
@@ -75,6 +77,16 @@ func handshake(token string) {
 // serve 读循环：应答 ping/echo，shutdown 优雅退出（§5.6.2）。
 // respondPing 为 false 时仅读不应答 ping（busyexceed 模式用）。
 func serve(respondPing bool) {
+	serveSlow(respondPing, false)
+}
+
+// serveSlow 带慢 echo 开关的读循环（slowEcho：仅第一个 echo 挂起 5s，
+// §6.5-3 合规巡检靶子；后续 echo 正常，供存活断言）。
+func serveSlow(respondPing, slowEcho bool) {
+	slowRemaining := 0
+	if slowEcho {
+		slowRemaining = 1
+	}
 	for {
 		line, err := stdin.ReadBytes('\n')
 		if err != nil {
@@ -94,6 +106,10 @@ func serve(respondPing bool) {
 				Text string `json:"text"`
 			}
 			_ = json.Unmarshal(env.Params, &p)
+			if slowRemaining > 0 {
+				slowRemaining--
+				time.Sleep(5 * time.Second) // 长任务模拟（§6.5-3 巡检靶子）
+			}
 			respond(env.ID, map[string]any{"text": p.Text})
 		case "shutdown":
 			respond(env.ID, map[string]any{})
@@ -223,6 +239,18 @@ func main() {
 		}
 		handshake(token)
 		os.Exit(1)
+	case "echo-slow":
+		// §6.5-3 合规巡检靶子：长任务不声明 busy。
+		handshake(token)
+		serveSlow(true, true)
+	case "echo-slow-busy":
+		// §6.5-3 对照：先声明 busy 再长任务 → 豁免。
+		handshake(token)
+		send(map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "sdk.busy",
+			"params": map[string]any{"maxBusyMs": 10000},
+		})
+		serveSlow(true, true)
 	default: // normal
 		handshake(token)
 		serve(true)

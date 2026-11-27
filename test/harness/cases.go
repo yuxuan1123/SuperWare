@@ -89,6 +89,9 @@ var cases = []testCase{
 	depsPyCase(),
 	depsMissingPyCase(),
 	depsParallelCase(),
+	// ---- M1 E 段 P6 busy 合规巡检（§6.5-3 E_BUSY_UNDECLARED）----
+	busyUndeclaredCase(),
+	busyDeclaredCase(),
 }
 
 // normalCase：握手 → running 事件 → echo（数字 id，断言 result 回显）→
@@ -516,6 +519,112 @@ func depsParallelCase() testCase {
 			// 两者最终都 running。
 			if !hc.waitEventState("running", 2, 60*time.Second) {
 				t.Fatalf("两插件均未 running")
+			}
+		},
+	}
+}
+
+// busyUndeclaredCase：M1 P6 busy 合规巡检（§6.5-3）——echo 挂 5s 不声明
+// busy（manifest request_timeout_ms=2000 → 阈值 1s）→ 内核超时返回
+// E_TIMEOUT、巡检告警 E_BUSY_UNDECLARED（JSONL + audit + plugin.health），
+// 但 warn 级不杀进程：长任务完成后 echo 依旧可用。
+func busyUndeclaredCase() testCase {
+	return testCase{
+		name: "busy-undeclared-go",
+		lang: langGo,
+		mode: "echo-slow",
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			hc := inst.client
+			if !hc.waitEventState("running", 1, 15*time.Second) {
+				t.Fatalf("15s 内未收到 running 事件")
+			}
+			// ① 调用超时（request_timeout_ms=2000 < echo 挂 5s）→ E_TIMEOUT。
+			resp, err := hc.call(301, "plugin.call", map[string]any{
+				"pluginId": pluginID, "method": "echo", "params": map[string]any{"text": "slow"},
+			}, 10*time.Second)
+			if err != nil {
+				t.Fatalf("plugin.call: %v", err)
+			}
+			if resp.Error == nil || resp.Error.Code != -32001 {
+				t.Fatalf("慢调用应 E_TIMEOUT(-32001)，实际 %+v", resp.Error)
+			}
+			// ② 巡检告警：JSONL + audit + plugin.health（§6.5-3）。
+			if !waitJSONL(t, inst.root, 20*time.Second, "E_BUSY_UNDECLARED", "pluginId", pluginID, "") {
+				t.Fatalf("20s 内 JSONL 未出现 E_BUSY_UNDECLARED（§6.5-3）")
+			}
+			if _, ok := waitAudit(t, inst.root, pluginID, "E_BUSY_UNDECLARED", 20*time.Second); !ok {
+				t.Fatalf("registry 审计未出现 E_BUSY_UNDECLARED")
+			}
+			data, ok := waitEventData(t, hc, "plugin.health", 20*time.Second)
+			if !ok {
+				t.Fatalf("20s 内未收到 plugin.health 事件（busy_undeclared）")
+			}
+			var d struct {
+				Status string `json:"status"`
+			}
+			if json.Unmarshal(data, &d) != nil || d.Status != "busy_undeclared" {
+				t.Fatalf("plugin.health 内容不符: %s", data)
+			}
+			// ③ warn 级不杀：等慢调用完成（5s）后 echo 仍可用。
+			time.Sleep(4 * time.Second)
+			resp2, err := hc.call(302, "plugin.call", map[string]any{
+				"pluginId": pluginID, "method": "echo", "params": map[string]any{"text": "after"},
+			}, 10*time.Second)
+			if err != nil || resp2.Error != nil {
+				t.Fatalf("warn 巡检不得终止进程，二次 echo 失败: err=%v respErr=%+v", err, resp2.Error)
+			}
+			if _, err := hc.call(303, "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.stop: %v", err)
+			}
+		},
+	}
+}
+
+// busyDeclaredCase：M1 P6 对照（§6.5-3）——echo 挂 5s 但先声明 busy →
+// 巡检豁免：无 E_BUSY_UNDECLARED 告警（JSONL/audit/health 均无），
+// 进程存活。
+func busyDeclaredCase() testCase {
+	return testCase{
+		name: "busy-declared-go",
+		lang: langGo,
+		mode: "echo-slow-busy",
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			hc := inst.client
+			if !hc.waitEventState("running", 1, 15*time.Second) {
+				t.Fatalf("15s 内未收到 running 事件")
+			}
+			resp, err := hc.call(311, "plugin.call", map[string]any{
+				"pluginId": pluginID, "method": "echo", "params": map[string]any{"text": "slow"},
+			}, 10*time.Second)
+			if err != nil {
+				t.Fatalf("plugin.call: %v", err)
+			}
+			if resp.Error == nil || resp.Error.Code != -32001 {
+				t.Fatalf("慢调用应 E_TIMEOUT(-32001)，实际 %+v", resp.Error)
+			}
+			// 覆盖整个巡检窗口（慢调用 5s + 余量）后断言零告警。
+			time.Sleep(5 * time.Second)
+			if scanJSONL(inst.root, "E_BUSY_UNDECLARED", "", "", "") {
+				t.Fatalf("已声明 busy 必须豁免，JSONL 出现 E_BUSY_UNDECLARED")
+			}
+			if got := countEventType(hc, "plugin.health"); got != 0 {
+				t.Fatalf("已声明 busy 必须豁免，收到 %d 条 plugin.health 事件", got)
+			}
+			reg := readRegistry(t, inst.root)
+			for _, a := range reg.Plugins[pluginID].Audit {
+				if a.Evt == "E_BUSY_UNDECLARED" {
+					t.Fatalf("已声明 busy 必须豁免，审计出现 E_BUSY_UNDECLARED: %s", a.Detail)
+				}
+			}
+			// 进程存活且功能正常。
+			resp2, err := hc.call(312, "plugin.call", map[string]any{
+				"pluginId": pluginID, "method": "echo", "params": map[string]any{"text": "after"},
+			}, 10*time.Second)
+			if err != nil || resp2.Error != nil {
+				t.Fatalf("豁免路径进程不得终止，二次 echo 失败: err=%v respErr=%+v", err, resp2.Error)
+			}
+			if _, err := hc.call(313, "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.stop: %v", err)
 			}
 		},
 	}

@@ -107,14 +107,17 @@ I. harness/CI 扩展 + 验收自检
 
 | 文件 | 职责 |
 | --- | --- |
-| `kernel/internal/lifecycle/plugin.go`（改） | `Call` 入口维护在途表 `inflightStart map[seq]time.Time`（与现有 inflight 计数同生命周期）。 |
+| `kernel/internal/lifecycle/plugin.go`（改） | `Call` 入口维护在途表 `inflightStart map[seq]inflightCall`（与现有 inflight 计数同生命周期，含 `inflightOver` 阈值过滤）。 |
 | `kernel/internal/lifecycle/busy.go`（改） | 巡检（heartbeatRound 内）：在途调用持续 > `limits.request_timeout_ms/2` 且 `busyUntil` 零值（未声明 busy）→ JSONL warn 记 `E_BUSY_UNDECLARED`（warn 级**不杀**，§6.5-3）+ registry audit + `plugin.health` 事件广播（「插件健康」面板数据源；面板 UI 属 M2 宿主）。已声明 busy 的在途调用豁免。 |
+| `schema/rpc.schema.json`（改） | events 增 `plugin.health`（data: pluginId/status/method/inflightMs/thresholdMs）→ protogen 重新生成 `EventPluginHealth`。 |
+| `examples/hello-go/main.go`（改） | 新增 `echo-slow`（首 echo 挂 5s 不声明 busy）与 `echo-slow-busy`（先 sdk.busy 再慢）模式。 |
+| `examples/hello-go/manifest.json`（改） | `limits.request_timeout_ms: 2000`（巡检阈值 = 1s）。 |
 | `test/harness/cases.go`（改，I 段配套） | 用例：`echo-slow` 模式（插件 SDK 挂起 5s 不声明 busy，request_timeout_ms 设 2s → 阈值 1s）→ 断言 JSONL `E_BUSY_UNDECLARED` warn 出现且**进程不被杀**；对照：`echo-slow-busy` 模式（用 SDK busy 上下文）→ 断言无该 warn。 |
 
 ### 完成判据
 
-- [ ] 未声明 → warn 出现、进程存活；声明 → 无 warn（harness 对照 PASS）。
-- [ ] 阈值 = `request_timeout_ms/2` 精确生效（manifest 设 2s，1s 内完成调用不触发，单测）。
+- [x] 未声明 → warn 出现、进程存活；声明 → 无 warn（harness busy-undeclared-go / busy-declared-go 对照 PASS）。
+- [x] 阈值 = `request_timeout_ms/2` 精确生效（manifest 设 2s，1s 内完成调用不触发，单测 TestBusyScanThreshold）。
 
 ## 6. F 段：P7 RPC 参数 JSON Schema 校验（§5.6 MUST，P7 关闭）
 

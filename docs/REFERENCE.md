@@ -1,7 +1,7 @@
 # REFERENCE — 生成物（勿手改）
 
 > 由 `just gen`（tools/protogen）从 `schema/rpc.schema.json` + `schema/errors.json` 生成。
-> 协议版本：2　方法：62　事件：10　错误码：24（含无数字码诊断码 2）
+> 协议版本：2　方法：62　事件：11　错误码：24（含无数字码诊断码 2）
 
 ## 方法（§5.6 宿主→内核；§5.6.2 插件↔内核）
 
@@ -83,6 +83,7 @@
 | `models.handover.started` | capability, from?, phase, to? | §5.7 |
 | `models.relocate.*` | modelId, phase | §5.7 |
 | `plugin.deps.progress` | message?, percent, phase, pluginId | §5.7 |
+| `plugin.health` | inflightMs?, method?, pluginId, status, thresholdMs? | §6.5-3 |
 | `plugin.state` | busyUntil?, detail?, pluginId, state | §5.7 |
 
 ## 帧信封（§5.6.1；统一 jsonrpc:"2.0"，请求/响应有 id，通知/事件无 id）
