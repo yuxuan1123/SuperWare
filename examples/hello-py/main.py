@@ -9,6 +9,8 @@ import os
 import sys
 import time
 
+import charset_normalizer  # codeDeps 依赖（§8.3：安装缺失即 ImportError → 用例失败）
+
 # §5.2-5：第一行代码接管语言默认输出，显式 UTF-8（MUST NOT 依赖 PYTHONUTF8 等外部变量）
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")

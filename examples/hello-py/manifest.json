@@ -12,6 +12,11 @@
   },
   "tags": ["example", "m0"],
   "permissions": [],
+  "codeDeps": {
+    "runtime": { "language": "python", "version": ">=3.11" },
+    "deps": { "python": ["charset-normalizer>=2.0"] },
+    "lockfile": "start.lock"
+  },
   "functions": [
     {
       "name": "oct.hello-py.echo",

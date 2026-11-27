@@ -56,8 +56,9 @@ func New(cfg *config.Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("app: registry: %w", err)
 	}
-	// ⑤ runtime.New(root)（Provider 注册表 {python,node,noop}）
-	a.rt = runtime.New()
+	// ⑤ runtime.New(runtimeRoot, depsIndex)（Provider 注册表 {python,node,noop}；
+	// 缓存布局 §8.4，镜像源 §8.3）
+	a.rt = runtime.New(filepath.Join(cfg.Root, "runtime"), cfg.DepsIndex)
 	// ⑥ resources.NewManager()（§9）：tool runner 随 C 段 gate.spawn 注入
 	//（§13.2 内核代生纳入 Job 树）；model ensurer 随 M3 权重加载注入。
 	a.res = resources.NewManager(a.log, nil, nil)

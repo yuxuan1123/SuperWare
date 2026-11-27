@@ -37,7 +37,7 @@ func newGateFixture(t *testing.T) (*Plugin, *GateReader, *perms.Gate) {
 		t.Fatalf("perms.New: %v", err)
 	}
 	res := resources.NewManager(log, nil, nil)
-	mgr := &Manager{log: log, rt: rtx.New(), gate: gate, res: res}
+	mgr := &Manager{log: log, rt: rtx.New("", ""), gate: gate, res: res}
 	mf := Manifest{ID: "oct.test-gate", Type: "python", Entry: "main.py"}
 	p := NewPlugin(mf, t.TempDir(), mgr)
 	// 两对 pipe：session 读端（测试不喂数据）与响应写端分离，

@@ -74,7 +74,7 @@ func runCase(t *testing.T, c testCase) {
 		c.setup(t, root)
 	}
 	start := time.Now()
-	inst := startOctd(t, root, c.mode)
+	inst := startOctd(t, root, c.mode, c.envPatch)
 	t.Logf("cold-start %.0fms", float64(time.Since(start).Microseconds())/1000)
 
 	hc := inst.client

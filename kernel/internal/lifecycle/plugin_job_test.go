@@ -26,7 +26,7 @@ func TestSpawnAssignFailureAborts(t *testing.T) {
 		t.Fatalf("logx.New: %v", err)
 	}
 	defer log.Close()
-	mgr := &Manager{log: log, rt: rtx.New()}
+	mgr := &Manager{log: log, rt: rtx.New("", "")}
 	mf := Manifest{ID: "oct.test-inject", Type: "python", Entry: "main.py"}
 	p := NewPlugin(mf, t.TempDir(), mgr)
 

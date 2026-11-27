@@ -37,8 +37,9 @@ type Manager struct {
 	// emit 事件广播出口（ipc 注册回调）。
 	emit func(protocol.EventParams)
 
-	mu      sync.Mutex
-	plugins map[string]*Plugin
+	mu         sync.Mutex
+	plugins    map[string]*Plugin
+	installing map[string]bool // deps 后台安装中（防重复拉起，§8.3）
 }
 
 // NewManager 创建管理器（§6.1 ⑥⑦ 之后由 app 装配）。
@@ -46,14 +47,15 @@ func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
 	rt *runtime.Manager, res *resources.Manager, log *logx.Logger,
 	emit func(protocol.EventParams)) *Manager {
 	return &Manager{
-		root:    root,
-		reg:     reg,
-		gate:    gate,
-		rt:      rt,
-		res:     res,
-		log:     log,
-		emit:    emit,
-		plugins: map[string]*Plugin{},
+		root:       root,
+		reg:        reg,
+		gate:       gate,
+		rt:         rt,
+		res:        res,
+		log:        log,
+		emit:       emit,
+		plugins:    map[string]*Plugin{},
+		installing: map[string]bool{},
 	}
 }
 
@@ -109,7 +111,11 @@ func (m *Manager) RegisterAll() error {
 			rec := data.Plugins[id]
 			rec.Path = p.Dir
 			rec.Version = p.Manifest.Version
-			rec.DepsState = "ready"
+			if p.Manifest.HasCodeDeps() {
+				rec.DepsState = "missing" // §8.3 四态：未命中 → 首启后台安装
+			} else {
+				rec.DepsState = "ready"
+			}
 			rec.State = "registered"
 			rec.InstalledAt = time.Now()
 			data.Plugins[id] = rec
@@ -121,11 +127,15 @@ func (m *Manager) RegisterAll() error {
 // StartAll 按 load_mode 并行启动（§6.1 ⑩：always/prewarm 启动；lazy 首次调用拉起）。
 func (m *Manager) StartAll() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	plugins := make([]*Plugin, 0, len(m.plugins))
 	for _, p := range m.plugins {
+		plugins = append(plugins, p)
+	}
+	m.mu.Unlock()
+	for _, p := range plugins {
 		switch p.Manifest.LoadMode {
 		case "always", "prewarm", "":
-			p.fsm.Send(EvStart, EventArg{})
+			m.startPlugin(p)
 		case "lazy":
 			m.log.Infof("插件 %s lazy：首次调用拉起", p.ID)
 		case "disabled":
@@ -277,12 +287,129 @@ func (m *Manager) Start(id string) *errs.Error {
 	}
 	switch p.State() {
 	case StateRegistered, StateStopped, StateIdle:
-		p.fsm.Send(EvStart, EventArg{})
+		m.startPlugin(p)
 		return nil
 	case StateStarting, StateRunning, StateDraining:
 		return errs.PluginState(id, p.State().String())
 	}
 	return nil
+}
+
+// ---- 依赖编排（§8.3：spawn 前 Plan → 就绪检查 → 未就绪后台安装 → 装完自动转启动）----
+
+// rtView 构造 Provider 视图。
+func (p *Plugin) rtView() runtime.ManifestView {
+	return runtime.ManifestView{
+		Type:      p.Manifest.Type,
+		Entry:     p.Manifest.Entry,
+		Dir:       p.Dir,
+		CodeDeps:  p.Manifest.CodeDeps,
+		Root:      p.rt.RuntimeRoot(),
+		DepsIndex: p.rt.DepsIndex(),
+	}
+}
+
+// startPlugin 统一启动入口（StartAll/plugin.start）：codeDeps 插件先 Plan +
+// 就绪检查；未就绪置 preparing 并后台安装（不阻塞其他插件，§8.3 MUST）。
+func (m *Manager) startPlugin(p *Plugin) {
+	if !p.Manifest.HasCodeDeps() {
+		p.fsm.Send(EvStart, EventArg{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	plan, err := m.rt.Plan(ctx, p.rtView())
+	cancel()
+	if err != nil {
+		m.setDepsState(p.ID, "error") // §8.3 四态：解析失败即 error
+		p.fsm.Send(EvDepError, EventArg{Detail: err.Error()})
+		return
+	}
+	m.recordDepsPlan(p.ID, plan)
+	ctx, cancel = context.WithTimeout(context.Background(), 60*time.Second)
+	ready, err := m.rt.IsReady(ctx, p.rtView(), plan)
+	cancel()
+	if err != nil {
+		m.setDepsState(p.ID, "error")
+		p.fsm.Send(EvDepError, EventArg{Detail: err.Error()})
+		return
+	}
+	if ready {
+		m.setDepsState(p.ID, "ready")
+		p.fsm.Send(EvStart, EventArg{})
+		return
+	}
+	m.launchDepsInstall(p, plan)
+}
+
+// recordDepsPlan 把 jsonHash/lockHash/cacheDir 写入 registry（§8.2）。
+func (m *Manager) recordDepsPlan(id string, plan runtime.Plan) {
+	_ = m.reg.Mutate(func(data *registry.Data) error {
+		rec := data.Plugins[id]
+		rec.JSONHash = plan.JSONHash
+		rec.LockHash = plan.LockHash
+		rec.CacheDir = plan.CacheDir
+		data.Plugins[id] = rec
+		return nil
+	})
+}
+
+// setDepsState 更新 registry depsState（§8.3 四态 ready/missing/preparing/error）。
+func (m *Manager) setDepsState(id, state string) {
+	_ = m.reg.Mutate(func(data *registry.Data) error {
+		rec := data.Plugins[id]
+		rec.DepsState = state
+		data.Plugins[id] = rec
+		return nil
+	})
+}
+
+// launchDepsInstall 后台安装（§8.3 MUST 不阻塞其他插件）：置 preparing →
+// goroutine Install（progress 广播 plugin.deps.progress）→ 成功 ready + 自动
+// 转启动；失败 error + EvDepError（§8.3 重试后 disabled）。
+func (m *Manager) launchDepsInstall(p *Plugin, plan runtime.Plan) {
+	m.mu.Lock()
+	if m.installing[p.ID] {
+		m.mu.Unlock()
+		m.log.Infof("插件 %s 依赖安装已在进行，跳过重复拉起", p.ID)
+		return
+	}
+	m.installing[p.ID] = true
+	m.mu.Unlock()
+	m.setDepsState(p.ID, "preparing")
+	m.log.Infof("插件 %s 依赖未就绪（%s），后台安装（§8.3 不阻塞其他插件）", p.ID, plan.CacheDir)
+
+	go func() {
+		defer func() {
+			m.mu.Lock()
+			delete(m.installing, p.ID)
+			m.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		err := m.rt.Install(ctx, p.rtView(), plan, func(phase string, pct int) {
+			data, merr := json.Marshal(map[string]any{
+				"pluginId": p.ID, "phase": phase, "percent": pct,
+			})
+			if merr == nil && m.emit != nil {
+				m.emit(protocol.EventParams{
+					Source: p.ID, Type: "plugin.deps.progress", Data: data,
+				})
+			}
+		})
+		if err != nil {
+			m.setDepsState(p.ID, "error")
+			m.log.WarnFields(map[string]any{"pluginId": p.ID, "diag": "E_DEPENDENCY_ERROR"},
+				"插件 %s 依赖安装失败：%v", p.ID, err)
+			p.fsm.Send(EvDepError, EventArg{Detail: err.Error()})
+			return
+		}
+		m.setDepsState(p.ID, "ready")
+		m.log.Infof("插件 %s 依赖就绪，自动转启动（§8.3）", p.ID)
+		switch p.State() {
+		case StateRegistered, StateStopped, StateIdle:
+			p.fsm.Send(EvStart, EventArg{})
+		}
+	}()
 }
 
 // Stop 优雅停止（plugin.stop，§5.6；§6.7 关闭阶梯）。

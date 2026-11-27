@@ -15,10 +15,17 @@
   harness 新增 `spawntree-go`（插件 spawn cmd→ping 孙进程 → stop 后孙进程随 Job 消失）。
 - **遗留（G 段）**：kernel.stats 的 memBytes 需 Job 内存查询，随 P8 一并实现。
 
-### P2 [M1] §8.1 依赖 Provider（uv/pnpm）
-- **M0 现状**：`runtime` 包 Provider 仅定位解释器（python/node 从 PATH 查找），无 uv/pnpm 依赖安装。
-- **影响**：hello-py / hello-node 只用标准库；声明 `codeDeps` 的插件返回 `E_DEPS_MISSING`。
-- **修复计划**：M1 接入 §8.1 完整 Provider 协议（安装器探测、lock 文件、缓存目录）。
+### P2 [已解决：M1 D 段] §8.1 依赖 Provider（uv/pnpm）
+- **M1 现状**：`runtime` 包 Provider 全量——`uvProvider`（OCTRUN_UV→PATH 探测；`uv pip compile` 生成
+  start.lock；事务化 tmp→rename 安装、失败清理重试 3 次；幂等判据 venv 完整 + `uv pip check`；
+  解释器版本进缓存目录名 `py-<ver>-<lockHash8>`）与 `pnpmProvider`（复用 pnpm-lock.yaml、单文件
+  pnpm 下载兜底、`install --prod --ignore-scripts`、镜像源 `--registry` 注入）。lifecycle 接线：
+  spawn 前 Plan→就绪检查→未就绪置 preparing 后台安装（不阻塞其他插件）→装完自动转启动；
+  `plugin.deps.progress` 进度事件；四态 ready/missing/preparing/error 落 registry。
+- **验证**：runtime 单测 10 项（变化矩阵 4 格/事务化/缓存复用/半装补装/重试耗尽/镜像注入/下载兜底）；
+  harness `deps-py`（首装→ready→venv 布局→二次启动缓存复用）、`deps-missing-py`（PATH 污染→
+  E_DEPS_MISSING + depsState:error）、`deps-parallel`（慢安装不阻塞 noop 插件）。
+- **遗留（M2）**：打包流水线携带托管 CPython（`runtime/python/`）；octctl runtime gc（§8.4）。
 
 ### P3 [M1] §11 SDK 缺席
 - **M0 现状**：examples/hello-{go,py,node}（步骤 3 交付）将手写 NDJSON 协议客户端（每个约 30–60 行），

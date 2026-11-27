@@ -60,11 +60,12 @@ func (l lang) label() string {
 
 // testCase 是一个用例（表驱动）。
 type testCase struct {
-	name   string
-	lang   lang
-	mode   string                          // HELLO_MODE
-	setup  func(t *testing.T, root string) // startOctd 前装配（权限种子等）
-	assert func(t *testing.T, inst *octdInstance, pluginID string)
+	name     string
+	lang     lang
+	mode     string                          // HELLO_MODE
+	setup    func(t *testing.T, root string) // startOctd 前装配（权限种子等）
+	envPatch map[string]string               // startOctd 环境覆盖（PATH 污染模拟等）
+	assert   func(t *testing.T, inst *octdInstance, pluginID string)
 }
 
 var cases = []testCase{
@@ -84,6 +85,10 @@ var cases = []testCase{
 	// ---- M1 P4 权限引擎（§13.2 声明-授权分离，E_PERMISSION_DENIED）----
 	gateDeniedCase(),
 	gateOkCase(),
+	// ---- M1 D 段 P2 依赖 Provider（§8.1–8.3 e2e）----
+	depsPyCase(),
+	depsMissingPyCase(),
+	depsParallelCase(),
 }
 
 // normalCase：握手 → running 事件 → echo（数字 id，断言 result 回显）→
@@ -321,6 +326,213 @@ func waitEventData(t *testing.T, hc *hostClient, typ string, timeout time.Durati
 		time.Sleep(200 * time.Millisecond)
 	}
 	return nil, false
+}
+
+// countEventType 统计 seen 事件流中指定 type 的数量（§5.7）。
+func countEventType(hc *hostClient, typ string) int {
+	hc.seenMu.Lock()
+	defer hc.seenMu.Unlock()
+	n := 0
+	for _, e := range hc.seen {
+		var p struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(e.Params, &p) == nil && p.Type == typ {
+			n++
+		}
+	}
+	return n
+}
+
+// eventIndex 找事件流中首个匹配（type + data 字段）的下标。
+func eventIndex(hc *hostClient, typ string, match func(map[string]any) bool) int {
+	hc.seenMu.Lock()
+	defer hc.seenMu.Unlock()
+	for i, e := range hc.seen {
+		var p struct {
+			Type string         `json:"type"`
+			Data map[string]any `json:"data"`
+		}
+		if json.Unmarshal(e.Params, &p) == nil && p.Type == typ && (match == nil || match(p.Data)) {
+			return i
+		}
+	}
+	return -1
+}
+
+// depsPyCase：M1 P2 e2e 主路径（§8.3）——首次启动后台安装
+// （preparing→ready + 进度广播）→ venv 落 runtime/py-<ver>-<lockHash8>/ →
+// stop 后二次启动缓存复用（无再次安装）。
+func depsPyCase() testCase {
+	return testCase{
+		name: "deps-py",
+		lang: langPy,
+		mode: "normal",
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			hc := inst.client
+			// ① 首次启动：后台安装完成后自动转启动（§8.3 MUST）。
+			if !hc.waitEventState("running", 1, 90*time.Second) {
+				t.Fatalf("90s 内未收到 running（首次依赖安装 → 自动转启动失败？）")
+			}
+			// ② 进度广播 plugin.deps.progress（§8.3）。
+			if countEventType(hc, "plugin.deps.progress") == 0 {
+				t.Fatalf("未收到 plugin.deps.progress 事件")
+			}
+			// ③ registry：depsState=ready + cacheDir 模式 py-<ver>-<hash8>。
+			reg := readRegistry(t, inst.root)
+			rec := reg.Plugins[pluginID]
+			if rec.DepsState != "ready" {
+				t.Fatalf("depsState 应为 ready，实际 %q", rec.DepsState)
+			}
+			if !strings.HasPrefix(rec.CacheDir, "py-") || len(rec.CacheDir) < len("py-3.12-")+8 {
+				t.Fatalf("cacheDir 模式不符 py-<ver>-<lockHash8>: %q", rec.CacheDir)
+			}
+			// ④ venv 落 runtime/<cacheDir>/（§8.4 布局）。
+			venvPython := filepath.Join(inst.root, "runtime", rec.CacheDir, "Scripts", "python.exe")
+			if st, err := os.Stat(venvPython); err != nil || st.IsDir() {
+				t.Fatalf("venv 未落在 runtime/%s: %v", rec.CacheDir, err)
+			}
+			// ⑤ 业务验证：echo 经 venv 解释器跑通。
+			resp, err := hc.call(101, "plugin.call", map[string]any{
+				"pluginId": pluginID, "method": "echo", "params": map[string]any{"text": "deps-hello"},
+			}, 10*time.Second)
+			if err != nil || resp.Error != nil {
+				t.Fatalf("plugin.call echo: err=%v respErr=%+v", err, resp.Error)
+			}
+			// ⑥ 二次启动缓存复用：stop → 等 registry stopped → start，
+			// 无新增安装（无 progress 事件增量）。
+			if _, err := hc.call(102, "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.stop: %v", err)
+			}
+			// stop 响应 ≠ 停止完成：等 registry 状态落 stopped 再二次启动。
+			if !waitRegistryState(t, inst.root, pluginID, "stopped", 15*time.Second) {
+				t.Fatalf("15s 内 registry 未落 stopped")
+			}
+			progressBefore := countEventType(hc, "plugin.deps.progress")
+			if _, err := hc.call(103, "plugin.start", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.start: %v", err)
+			}
+			if !hc.waitEventState("running", 2, 30*time.Second) {
+				t.Fatalf("30s 内未收到第二次 running（缓存复用启动失败？）")
+			}
+			if got := countEventType(hc, "plugin.deps.progress"); got != progressBefore {
+				t.Fatalf("二次启动应缓存复用（无安装），progress 事件 %d → %d", progressBefore, got)
+			}
+		},
+	}
+}
+
+// depsMissingPyCase：M1 P2 无 uv 环境（PATH 污染模拟）→ E_DEPS_MISSING +
+// depsState:error（§8.3 重试后 disabled）。
+func depsMissingPyCase() testCase {
+	return testCase{
+		name: "deps-missing-py",
+		lang: langPy,
+		mode: "normal",
+		envPatch: map[string]string{
+			"PATH":      "", // runCase 替换为空目录（无 uv/python）
+			"OCTRUN_UV": "", // 显式清空（继承环境不可控）
+		},
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			if _, ok := waitAudit(t, inst.root, pluginID, "E_DEPENDENCY_ERROR", 60*time.Second); !ok {
+				t.Fatalf("60s 内未出现 E_DEPENDENCY_ERROR 审计（无 uv 环境应安装失败）")
+			}
+			reg := readRegistry(t, inst.root)
+			if reg.Plugins[pluginID].DepsState != "error" {
+				t.Fatalf("depsState 应为 error，实际 %q", reg.Plugins[pluginID].DepsState)
+			}
+			if inst.client.waitEventState("running", 1, 2*time.Second) {
+				t.Fatalf("依赖失败后不得进入 running")
+			}
+		},
+	}
+}
+
+// depsParallelCase：M1 P2 安装不阻塞其他插件（§8.3 MUST）——慢安装的
+// hello-py 与 noop 直跑的 hello-go 同 root，go 的 running 先于 py 依赖完成。
+func depsParallelCase() testCase {
+	return testCase{
+		name: "deps-parallel",
+		lang: langPy,
+		mode: "normal",
+		setup: func(t *testing.T, root string) {
+			t.Helper()
+			// 同 root 再装配 hello-go（noop Provider，无依赖面）。
+			dst := filepath.Join(root, "plugins", "oct.hello-go")
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for src, name := range map[string]string{
+				goExe: "oct.hello-go.exe",
+				filepath.Join(repoRoot, "examples", "hello-go", "manifest.json"): "manifest.json",
+			} {
+				b, err := os.ReadFile(src)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dst, name), b, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			hc := inst.client
+			// 先拉起 hello-py（触发后台安装），立即拉起 hello-go（noop 直跑）。
+			if _, err := hc.call(201, "plugin.start", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.start(py): %v", err)
+			}
+			if _, err := hc.call(202, "plugin.start", map[string]any{"pluginId": "oct.hello-go"}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.start(go): %v", err)
+			}
+			// go（noop）在 py 依赖安装完成前已 running。
+			goIdx := -1
+			pyDoneIdx := -1
+			deadline := time.Now().Add(90 * time.Second)
+			for time.Now().Before(deadline) {
+				if goIdx < 0 {
+					goIdx = eventIndex(hc, "plugin.state", func(d map[string]any) bool {
+						return d["pluginId"] == "oct.hello-go" && d["state"] == "running"
+					})
+				}
+				if pyDoneIdx < 0 {
+					pyDoneIdx = eventIndex(hc, "plugin.deps.progress", func(d map[string]any) bool {
+						return d["pluginId"] == pluginID && d["phase"] == "done"
+					})
+				}
+				if goIdx >= 0 && pyDoneIdx >= 0 {
+					break
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			if goIdx < 0 {
+				t.Fatalf("hello-go 未 running（noop 直跑不依赖安装）")
+			}
+			if pyDoneIdx < 0 {
+				t.Fatalf("hello-py 依赖安装未完成（done 事件缺失）")
+			}
+			if goIdx >= pyDoneIdx {
+				t.Fatalf("安装阻塞断言失败：go running 事件（#%d）应在 py 依赖完成（#%d）之前", goIdx, pyDoneIdx)
+			}
+			// 两者最终都 running。
+			if !hc.waitEventState("running", 2, 60*time.Second) {
+				t.Fatalf("两插件均未 running")
+			}
+		},
+	}
+}
+
+// waitRegistryState 轮询 registry 中插件状态（§6.8 最近状态缓存）。
+func waitRegistryState(t *testing.T, root, pluginID, state string, timeout time.Duration) bool {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		d := readRegistry(t, root)
+		if d.Plugins[pluginID].State == state {
+			return true
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return false
 }
 
 // contaminateCase：§5.2-8 握手前 stdout 打印非 JSON → E_STDOUT_CONTAMINATED

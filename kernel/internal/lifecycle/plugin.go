@@ -297,11 +297,15 @@ func (p *Plugin) OnExit() {}
 // ---- 进程管理 ----
 
 // spawn 派生插件进程（§5.5 环境变量注入 + §5.2-4 污染变量清除 + §7.1 形态判定）。
+// codeDeps 插件经 Provider Plan/Resolve 出 venv/node_modules 启动规格（§8.3）。
 func (p *Plugin) spawn() error {
 	spec, err := p.rt.Resolve(context.Background(), runtime.ManifestView{
-		Type:     p.Manifest.Type,
-		Entry:    p.Manifest.Entry,
-		CodeDeps: false, // M0 不支持依赖安装
+		Type:      p.Manifest.Type,
+		Entry:     p.Manifest.Entry,
+		Dir:       p.Dir,
+		CodeDeps:  p.Manifest.CodeDeps,
+		Root:      p.rt.RuntimeRoot(),
+		DepsIndex: p.rt.DepsIndex(),
 	})
 	if err != nil {
 		return err
@@ -315,8 +319,11 @@ func (p *Plugin) spawn() error {
 	}
 	cmd := exec.Command(cmdPath, spec.Args...)
 	cmd.Dir = p.Dir
-	// §5.5 内核注入清单 + §5.2-4 污染变量清除。
-	cmd.Env = injectEnv(os.Environ(), p)
+	// §5.5 内核注入清单 + §5.2-4 污染变量清除；Provider 隔离环境（VIRTUAL_ENV/
+	// PATH 前缀，§8.3）追加在后（exec 去重以后者胜）。
+	env := injectEnv(os.Environ(), p)
+	env = append(env, spec.Env...)
+	cmd.Env = env
 	// §6.6 Windows 严格序第一步：CREATE_SUSPENDED（Unix：Setpgid）。
 	sysAttrs := &syscall.SysProcAttr{}
 	jobobj.PrepareAttrs(sysAttrs)

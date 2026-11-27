@@ -204,8 +204,11 @@ func (hc *hostClient) waitEventState(state string, wantCount int, timeout time.D
 
 type registryDoc struct {
 	Plugins map[string]struct {
-		State string `json:"state"`
-		Audit []struct {
+		State     string `json:"state"`
+		DepsState string `json:"depsState"`
+		CacheDir  string `json:"cacheDir"`
+		JSONHash  string `json:"jsonHash"`
+		Audit     []struct {
 			Evt    string `json:"evt"`
 			Detail string `json:"detail"`
 		} `json:"audit"`
@@ -351,10 +354,30 @@ type octdInstance struct {
 }
 
 // startOctd 起一个 octd 实例（HELLO_MODE 经环境继承给插件进程，§5.5 不拦截未知变量）。
-func startOctd(t *testing.T, root, mode string) *octdInstance {
+// envPatch 覆盖 octd 继承环境（值为 "" 的 PATH 键替换为空目录，模拟无工具环境）。
+func startOctd(t *testing.T, root, mode string, envPatch ...map[string]string) *octdInstance {
 	t.Helper()
 	cmd := exec.Command(octdExe, "--root", root)
-	cmd.Env = append(os.Environ(), "HELLO_MODE="+mode)
+	env := append(os.Environ(), "HELLO_MODE="+mode)
+	if len(envPatch) > 0 {
+		for k, v := range envPatch[0] {
+			if k == "PATH" && v == "" {
+				v = t.TempDir() // 空目录：无 uv/python/pnpm
+			}
+			replaced := false
+			for i, kv := range env {
+				if strings.HasPrefix(kv, k+"=") {
+					env[i] = k + "=" + v
+					replaced = true
+					break
+				}
+			}
+			if !replaced {
+				env = append(env, k+"="+v)
+			}
+		}
+	}
+	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -448,6 +471,9 @@ func assemblePlugin(t *testing.T, root string, l lang) string {
 		cp(goExe, "oct.hello-go.exe")
 	case langPy:
 		cp(filepath.Join(repoRoot, "examples", "hello-py", "main.py"), "main.py")
+		// §8.3 依赖面：requirements.txt + 预生成 start.lock（离线优先 §15.1）。
+		cp(filepath.Join(repoRoot, "examples", "hello-py", "requirements.txt"), "requirements.txt")
+		cp(filepath.Join(repoRoot, "examples", "hello-py", "start.lock"), "start.lock")
 	case langNode:
 		cp(filepath.Join(repoRoot, "examples", "hello-node", "main.js"), "main.js")
 	}

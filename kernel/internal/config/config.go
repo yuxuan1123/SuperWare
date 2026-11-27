@@ -23,6 +23,7 @@ type Config struct {
 	Root        string // 项目根（plugins/、state/、resources/ 均位于其下）
 	Portable    bool   // 便携模式（§15.3）
 	ShowVersion bool
+	DepsIndex   string // §8.3 deps.index 镜像源；M1 经环境变量 OCT_DEPS_INDEX 注入（文档外扩展，宿主设置项随 M2）
 }
 
 // Parse 解析命令行参数并规范化 Root 为绝对路径。
@@ -39,6 +40,7 @@ func Parse(args []string) (*Config, error) {
 	if cfg.ShowVersion {
 		return cfg, nil
 	}
+	cfg.DepsIndex = os.Getenv("OCT_DEPS_INDEX") // §8.3 镜像源（M1 经环境变量）
 	// root 默认：exe 的上一级（打包布局 install/bin/octd.exe → install/ 为 root，
 	// resources/ 位于 root 下）。开发态 go run 的 exe 在临时目录，必须显式 --root。
 	if cfg.Root == "" {

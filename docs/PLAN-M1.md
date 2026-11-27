@@ -94,12 +94,12 @@ I. harness/CI 扩展 + 验收自检
 
 ### 完成判据
 
-- [ ] hello-py 声明依赖 → 首次 spawn：`depsState preparing → ready`，venv 落在 `runtime/py-3.1x-<lockHash8>/`，进度事件广播。
-- [ ] 二次启动（同 root）：缓存复用，JSONL 无第二次 `uv pip install` 记录。
-- [ ] 变化矩阵 4 格单测全过；半装 venv 判未就绪补装（§17-6 场景单测）。
-- [ ] 无 uv 环境 → `E_DEPS_MISSING` + 插件 `depsState:error`（harness 用 PATH 污染模拟）。
-- [ ] `deps.index` 镜像配置对所有安装路径生效（单测注入假 index 验证参数传递）。
-- [ ] 安装不阻塞其他插件（harness：慢安装插件 + 同 root 另一插件正常 spawn 握手）。
+- [x] hello-py 声明依赖 → 首次 spawn：`depsState preparing → ready`，venv 落在 `runtime/py-3.1x-<lockHash8>/`，进度事件广播（harness deps-py）。
+- [x] 二次启动（同 root）：缓存复用，无第二次安装（deps-py：stop→start 无新增 progress 事件）。
+- [x] 变化矩阵 4 格单测全过；半装 venv 判未就绪补装（§17-6 场景单测）。
+- [x] 无 uv 环境 → `E_DEPS_MISSING` + 插件 `depsState:error`（harness deps-missing-py 用 PATH 污染模拟）。
+- [x] `deps.index` 镜像配置对所有安装路径生效（单测注入假 index 验证参数传递）。
+- [x] 安装不阻塞其他插件（harness deps-parallel：慢安装插件 + 同 root noop 插件正常 spawn 握手）。
 
 ## 5. E 段：P6 busy 合规巡检（§6.5-3，P4 关闭）
 

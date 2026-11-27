@@ -31,6 +31,8 @@ type Manifest struct {
 		Entry string `json:"entry"`
 	} `json:"profiles"`
 
+	CodeDeps json.RawMessage `json:"codeDeps"` // §8.2：jsonHash 只覆盖本子树
+
 	Heartbeat struct {
 		IntervalMs int64 `json:"interval_ms"`
 		TimeoutMs  int64 `json:"timeout_ms"`
@@ -103,6 +105,11 @@ func (m *Manifest) RequestTimeoutMs() int64 {
 		return m.Limits.RequestTimeoutMs
 	}
 	return 30000
+}
+
+// HasCodeDeps 是否声明代码依赖（§8.1）。
+func (m *Manifest) HasCodeDeps() bool {
+	return len(m.CodeDeps) > 0 && string(m.CodeDeps) != "null"
 }
 
 // LoadManifest 读取并解析插件 manifest.json（宽松解析；schema 校验由 validate 完成）。
