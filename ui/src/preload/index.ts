@@ -26,6 +26,24 @@ const octHost = {
     toggleMaximize: (): Promise<void> => ipcRenderer.invoke('win:toggle-maximize'),
     close: (): Promise<void> => ipcRenderer.invoke('win:close'),
   },
+  // iframe 桥（§12.3 方式 1）：渲染层是透明管道，主进程 frame.ts 做
+  // sessionId/白名单/审计校验。hello 回执含会话子 token（frame.ts 签发），
+  // 渲染层只透传不解析。
+  frame: {
+    open: (pluginId: string): Promise<{
+      sessionId: string
+      src: string
+      whitelist: string[]
+      origin: string
+      allowSameOrigin: boolean
+    }> => ipcRenderer.invoke('frame:open', { pluginId }),
+    hello: (sessionId: string): Promise<unknown> =>
+      ipcRenderer.invoke('frame:hello', { sessionId }),
+    rpc: (sessionId: string, method: string, params?: unknown): Promise<unknown> =>
+      ipcRenderer.invoke('frame:rpc', { sessionId, method, params }),
+    close: (sessionId: string): Promise<void> =>
+      ipcRenderer.invoke('frame:close', { sessionId }),
+  },
 }
 
 export type OctHostApi = typeof octHost

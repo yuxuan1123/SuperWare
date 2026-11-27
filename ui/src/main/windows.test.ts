@@ -31,9 +31,9 @@ describe('§12.2 窗口安全工厂', () => {
     expect(SECURE_PREFS.preload).toMatch(/preload[\\/]index\.js$/)
   })
 
-  it('CSP 字符串精确匹配 §12.2', () => {
+  it('CSP 字符串匹配（§12.2 原串 + frame-src 增补，矛盾待裁决见 windows.ts 注释）', () => {
     expect(CSP).toBe(
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src ws://127.0.0.1:*",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src ws://127.0.0.1:*; frame-src http://127.0.0.1:*",
     )
   })
 })

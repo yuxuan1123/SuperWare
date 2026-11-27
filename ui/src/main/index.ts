@@ -4,7 +4,9 @@
 // （§2.3/HANDOFF §3：不进 jobobj，宿主与插件 Job 无交集）。
 import { app } from 'electron'
 import { join } from 'node:path'
+import { initAudit } from './audit'
 import { registerBridge, forwardKernelEvents } from './bridge'
+import { FrameRegistry } from './frame'
 import { KernelClient } from './kernel'
 import { createWindow } from './windows'
 
@@ -33,7 +35,8 @@ function resolveRoot(): string {
 const SMOKE = process.argv.includes('--smoke')
 
 async function main(): Promise<void> {
-  const kernel = new KernelClient({ octdPath: resolveOctdPath(), root: resolveRoot() })
+  const root = resolveRoot()
+  const kernel = new KernelClient({ octdPath: resolveOctdPath(), root })
   try {
     await kernel.start()
   } catch (err) {
@@ -41,8 +44,11 @@ async function main(): Promise<void> {
     app.exit(1)
     return
   }
+  // iframe 桥：会话表（子 token 仅 frame.ts 签发）+ 审计（§14.1 host-audit.jsonl）。
+  const frames = new FrameRegistry(root, () => (kernel.port === null ? null : `http://127.0.0.1:${kernel.port}`))
+  const audit = initAudit(root)
   const win = createWindow()
-  registerBridge(kernel, () => (win.isDestroyed() ? null : win))
+  registerBridge(kernel, () => (win.isDestroyed() ? null : win), { kernel, frames, audit })
   forwardKernelEvents(kernel, () => (win.isDestroyed() ? null : win))
   win.webContents.on('did-finish-load', () => {
     win.webContents.send('kernel:event', {
@@ -53,7 +59,7 @@ async function main(): Promise<void> {
   })
   if (SMOKE) {
     const { runSmoke } = await import('./smoke')
-    const ok = await runSmoke(win, kernel)
+    const ok = await runSmoke(win, kernel, { root, demoPluginReady: true })
     kernel.stop()
     app.exit(ok ? 0 : 1)
   }

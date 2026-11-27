@@ -23,12 +23,16 @@ export const SECURE_PREFS: WebPreferences = {
 }
 
 /**
- * §12.2 CSP 统一注入（精确匹配文档字符串）。
+ * §12.2 CSP 统一注入。
  * connect-src ws://127.0.0.1:*：Chromium 对 ws scheme 的端口通配支持有限，
  * 冒烟（--smoke）实测若被拦，则显式补 http://127.0.0.1:* 双 scheme。
+ * frame-src http://127.0.0.1:*：**文档矛盾待裁决（规则 4）**——§12.2 原串
+ * 未含 frame-src，回落 default-src 'self' 拦截 §12.3 插件页 iframe
+ * （实测 ERR_BLOCKED_BY_CSP）；多 CSP 头为交集语义不可绕过，只能增补本
+ * 指令。已在 PROBLEMS.md 登记，用户裁决是否回写文档正文。
  */
 export const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src ws://127.0.0.1:*"
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src ws://127.0.0.1:*; frame-src http://127.0.0.1:*"
 
 export interface CreateWindowOpts {
   /** 附加 webPreferences（webview guest 白名单等，C 段用；不允许覆盖五项开关）。 */

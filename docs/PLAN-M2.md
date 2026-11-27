@@ -128,9 +128,21 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 
 ### 完成判据
 
-- [ ] `pnpm -C ui test` 绿（frame.test + 既有 windows/kernel.test）；`sdk/js-frame` 的 `node oct-frame.test.js` 仍 7 项过（H 段 CI 兜底）。
-- [ ] 本机冒烟：demo iframe 页（临时 fixture，不进仓库）经桥调用 `plugin.list` 成功且只返回白名单内方法；未声明方法调用被拒（`E_PERMISSION_DENIED` 级错误透传）；`state/logs/host-audit.jsonl` 出现对应审计行。
-- [ ] 三 token 分置 review：内核 WS token 仅 kernel.ts 内存持有；OCT_CHANNEL_TOKEN 仅内核 spawn 注入；会话子 token 仅 frame.ts 签发（H 段 CI 静态检查落地）。
+- [x] `pnpm -C ui test` 绿（frame.test + 既有 windows/kernel.test）；`sdk/js-frame` 的 `node oct-frame.test.js` 仍 7 项过（H 段 CI 兜底）。
+- [x] 本机冒烟：demo iframe 页（临时 fixture，不进仓库）经桥调用 `plugin.list` 成功且只返回白名单内方法；未声明方法调用被拒（`E_PERMISSION_DENIED` 级错误透传）；`state/logs/host-audit.jsonl` 出现对应审计行。
+- [x] 三 token 分置 review：内核 WS token 仅 kernel.ts 内存持有；OCT_CHANNEL_TOKEN 仅内核 spawn 注入；会话子 token 仅 frame.ts 签发（H 段 CI 静态检查落地）。
+
+**C 段实测记录（2026-11-27）**：
+
+1. vitest 21 项全过（frame.test 6 + kernel.test 13 + windows.test 2）；oct-frame 7 项单测回归过（SDK 改 sandbox 兼容后）。
+2. 冒烟（oct.demo 临时 fixture：manifest `ui.bridgeMethods:["plugin.list"]` + ui/index.html 内联 oct-frame）：
+   - 桥四型帧全链路：`frame-msgs=[hello, rpc, rpc, smoke-result]`；`listOk=true`（白名单放行）、`denied=true`（kernel.stats 未声明 → 主进程 -32005 E_PERMISSION_DENIED 透传）。
+   - 审计：`host-audit.jsonl` 两行（plugin.list ok + kernel.stats denied）。
+   - 冒烟后 fixture 已删（不入库）。
+3. **SDK 修复（oct-frame.js，M1 遗留缺陷）**：sandbox 无 allow-same-origin 的 iframe 是 opaque origin，访问 `window.parent.addEventListener` 被浏览器拦截（实测报错）；connect/Client 改「监听挂自身 window、发送用 parent.postMessage」，单测 7 项语义不变全过。
+4. **CSP 与 iframe 内嵌矛盾（待用户裁决）**：§12.2 CSP 原串无 frame-src，回落 default-src 'self' 拦 iframe（ERR_BLOCKED_BY_CSP 实测）；多 CSP 响应头为交集语义不可绕过；已增补 `frame-src http://127.0.0.1:*`（windows.ts + 快照测试 + PROBLEMS.md 登记）。
+5. **manifest.ui.bridgeMethods（文档外扩展）**：§7.2/§12.3 未定义方法白名单承载字段，C 段定案：`ui.bridgeMethods: string[]`（默认 [] 全禁；规则与 oct-frame compileWhitelist 一致），已入 schema + `just gen` 同步嵌入副本；宿主经只读 manifest.json 获取（内核 plugin.list 无 manifest 面，文档外扩展）。
+6. 回程 postMessage targetOrigin：无 allow-same-origin 的 iframe（opaque origin）只能指定 `'*'`；声明 allow-same-origin 的用精确 origin（frame-bridge wire 内分派）。
 
 ---
 

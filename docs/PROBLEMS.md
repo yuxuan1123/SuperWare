@@ -104,6 +104,7 @@
 | gate.net 放行粒度 | `lifecycle/gates.go` | `gate.net_request` 以 network 位为执行闸（§13.2）；net/profile 细粒度放行规则随 M2+ 细化（文档外扩展）。 |
 | go 形态 entry 绝对路径 | `lifecycle/plugin.go` | Windows `exec.Command` 相对名只搜 PATH 不搜 `cmd.Dir`，spawn 时拼 `Dir/entry` 绝对路径（§7.1 开发态流程落地细节）。 |
 | 宿主 CSP dev 豁免 | `ui/src/main/windows.ts` | §12.2 CSP 经 onHeadersReceived 仅对生产加载（file://）注入；dev 模式（Vite dev server）不注入——HMR 的 `ws://localhost:*` 与 `connect-src ws://127.0.0.1:*` 冲突。冒烟/验收在 build 产物执行，CSP 行为与生产一致（B 段实测）。 |
+| CSP 与 iframe 内嵌矛盾（**待用户裁决**） | `ui/src/main/windows.ts` | §12.2 CSP 原串未含 frame-src，回落 default-src 'self' 拦截 §12.3 插件页 iframe（实测 `ERR_BLOCKED_BY_CSP`）；多 CSP 响应头为交集语义，无法用第二头放行。M2 C 段执行已增补 `frame-src http://127.0.0.1:*`（最小可逆改动，windows.test 快照同步）。**是否回写 §12.2 正文待用户裁决。** |
 | 宿主冒烟探针 | `ui/src/main/smoke.ts` | `--smoke` 模式：主窗加载后注入 WS/fetch 探测脚本 + console CSP violation 采集，验证「CSP 生效且不拦 WS」。B 段起随 build 产物运行（`electron out/main/index.js --smoke`），文档未规定冒烟载体，自设计。 |
 
 ## 3. M0 方法面（按已批准计划）

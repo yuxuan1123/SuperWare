@@ -54,9 +54,13 @@
 
   /**
    * Client：桥客户端。rpc 按 id 匹配响应；on/off 订阅事件。
+   * host = 发送目标（window.parent 或测试注入的 mock）；
+   * listen = 消息监听对象（浏览器 sandbox iframe 为 opaque origin，
+   * 不得访问 parent 的 addEventListener，监听一律挂自身 window）。
    */
-  function Client(host, origin, token, scope) {
+  function Client(host, listen, origin, token, scope) {
     this.host = host;
+    this.listen = listen;
     this.origin = origin;
     this.token = token || "";
     this.scope = scope || {};
@@ -67,8 +71,8 @@
     this._onMsg = function (ev) {
       self._handle(ev && ev.data ? ev.data : ev);
     };
-    if (host && typeof host.addEventListener === "function") {
-      host.addEventListener("message", this._onMsg);
+    if (listen && typeof listen.addEventListener === "function") {
+      listen.addEventListener("message", this._onMsg);
     }
   }
 
@@ -138,8 +142,8 @@
     return this;
   };
   Client.prototype.close = function () {
-    if (this.host && typeof this.host.removeEventListener === "function") {
-      this.host.removeEventListener("message", this._onMsg);
+    if (this.listen && typeof this.listen.removeEventListener === "function") {
+      this.listen.removeEventListener("message", this._onMsg);
     }
   };
 
@@ -154,11 +158,15 @@
 
   /**
    * connect：等待宿主 oct.hello（含会话子 token），建立 Client。
-   * opts: {host, origin, helloTimeoutMs}
+   * opts: {host, listen, origin, helloTimeoutMs}
+   * 浏览器 sandbox iframe（opaque origin）：host=window.parent（仅发消息），
+   * listen=window（收消息）；不得跨 origin 访问 parent 属性。
    */
   function connect(opts) {
     opts = opts || {};
-    var host = opts.host || (typeof window !== "undefined" ? window.parent : null);
+    var hasWindow = typeof window !== "undefined";
+    var host = opts.host || (hasWindow ? window.parent : null);
+    var listen = opts.listen || opts.host || (hasWindow ? window : null);
     var origin = opts.origin || "*";
     var timeout = opts.helloTimeoutMs || 5000;
     return new Promise(function (resolve, reject) {
@@ -174,17 +182,17 @@
         var msg = ev && ev.data ? ev.data : ev;
         if (!msg || msg.t !== "hello" || !msg.token) return;
         cleanup();
-        var c = new Client(host, origin, msg.token, msg.scope);
+        var c = new Client(host, listen, origin, msg.token, msg.scope);
         resolve(c);
       };
       function cleanup() {
         clearTimeout(timer);
-        if (typeof host.removeEventListener === "function") {
-          host.removeEventListener("message", onMsg);
+        if (listen && typeof listen.removeEventListener === "function") {
+          listen.removeEventListener("message", onMsg);
         }
       }
-      if (typeof host.addEventListener === "function") {
-        host.addEventListener("message", onMsg);
+      if (listen && typeof listen.addEventListener === "function") {
+        listen.addEventListener("message", onMsg);
       }
       if (typeof host.postMessage === "function") {
         host.postMessage({ t: "hello" }, origin);
