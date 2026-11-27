@@ -8,6 +8,13 @@ import { registerBridge, forwardKernelEvents } from './bridge'
 import { KernelClient } from './kernel'
 import { createWindow } from './windows'
 
+// 开发态：electron 运行时缓存/用户数据迁 D 盘（用户规则禁 C 盘；
+// 打包态 userData 保留默认——§4.3 数据目录由内核 root 承载）。
+// setPath 必须在 app ready 之前（顶层执行即满足）。
+if (!app.isPackaged) {
+  app.setPath('userData', 'D:\\language\\octplugin\\userdata')
+}
+
 /** 开发态 octd 产物（B 段冒烟前 go build -o build/kernel/octd.exe ./kernel/cmd/octd）。 */
 function resolveOctdPath(): string {
   if (process.env['OCT_OCTD_PATH']) return process.env['OCT_OCTD_PATH']

@@ -164,6 +164,9 @@ export class KernelClient extends EventEmitter {
     ws.addEventListener('open', () => {
       this.reconnectAttempt = 0
       // §5.4：连接后首帧必须 kernel.hello（唯一事件广播目标，§2.4）。
+      // hello 是单向帧（§5.4 无响应）：不置 authed——authed 的 ack 条件是
+      // 后续 resync 成功或收到内核事件/任意帧（hello 被拒 = 内核断连，
+      // authed 保持 false，UI 不会误报已连接）。
       ws.send(
         JSON.stringify({
           jsonrpc: '2.0',
@@ -172,18 +175,18 @@ export class KernelClient extends EventEmitter {
           params: { client: 'octplugin-host', token: this.auth!.token },
         }),
       )
-      this.authed = true
-      this.emit('connected')
-      // §2.2 宿主恢复行：重连后重放状态。
+      // §2.2 宿主恢复行：重连后重放状态；resync 成功即 hello 被内核接受的
+      // 强信号（请求走通了同一条已认证连接）。
       void this.resync()
     })
     ws.addEventListener('message', (ev) => {
       this.handleMessage(String(ev.data))
     })
     ws.addEventListener('close', () => {
+      const wasAuthed = this.authed
       this.authed = false
       if (!this.stopped) {
-        this.emit('disconnected')
+        if (wasAuthed) this.emit('disconnected')
         this.scheduleReconnect()
       }
     })
@@ -199,6 +202,11 @@ export class KernelClient extends EventEmitter {
         this.rpc('plugin.list'),
         this.rpc('kernel.stats'),
       ])
+      // resync 成功 = hello 已被内核接受（ack 语义，见 connect.open）。
+      if (!this.authed) {
+        this.authed = true
+        this.emit('connected')
+      }
       this.emit('state-resync', { plugins, stats })
     } catch {
       /* 状态重放失败不致命：下次广播事件会刷新 */
@@ -215,6 +223,11 @@ export class KernelClient extends EventEmitter {
     }
     if (frame.method === 'event') {
       const p = frame.params as KernelEvent
+      // 事件帧只发给已认证的宿主连接（§2.4）——收到即 hello 被接受的 ack。
+      if (!this.authed) {
+        this.authed = true
+        this.emit('connected')
+      }
       this.emit('event', p)
       return
     }
@@ -229,7 +242,9 @@ export class KernelClient extends EventEmitter {
 
   /** rpc 封装：JSON-RPC id 自增、超时、错误码透传（§2.2 宿主恢复行/§5.6）。 */
   rpc(method: string, params?: unknown, timeoutMs?: number): Promise<unknown> {
-    if (!this.connected) return Promise.reject({ code: -32_009, message: '内核未连接' } as RpcError)
+    if (!this.ws || this.ws.readyState !== 1) {
+      return Promise.reject({ code: -32_009, message: '内核未连接' } as RpcError)
+    }
     const id = this.nextId++
     const timeout = timeoutMs ?? this.deps.rpcTimeoutMs ?? 10_000
     return new Promise<unknown>((resolve, reject) => {

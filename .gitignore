@@ -55,6 +55,7 @@ secrets.json
 *.log
 *.tmp
 *.tmp-*
+*.tsbuildinfo
 .DS_Store
 Thumbs.db
 

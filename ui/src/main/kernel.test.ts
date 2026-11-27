@@ -134,6 +134,45 @@ describe('重连退避（§2.2 宿主恢复行）', () => {
     expect(ws2.sent[0]).toContain('kernel.hello') // 重连后重发握手
     client.stop()
   })
+  it('hello 被拒（内核断连）→ authed 不置位、connected 不 emit（ack 语义）', async () => {
+    const { client, child } = makeClient()
+    const startP = client.start()
+    child.stdout.write(AUTH_LINE + '\n')
+    await startP
+    const ws = FakeWS.instances[0]!
+    const connectedSpy = vi.fn()
+    client.on('connected', connectedSpy)
+    ws.emit('open') // 发 hello + resync 请求
+    expect(ws.sent[0]).toContain('kernel.hello')
+    // hello 被内核拒绝：断连（无任何响应/事件）。
+    ws.emit('close')
+    expect(client.connected).toBe(false)
+    expect(connectedSpy).not.toHaveBeenCalled()
+    client.stop()
+  })
+
+  it('resync 成功后 authed 置位 + connected emit（hello ack 正向）', async () => {
+    const { client, child } = makeClient()
+    const startP = client.start()
+    child.stdout.write(AUTH_LINE + '\n')
+    await startP
+    const ws = FakeWS.instances[0]!
+    const connectedSpy = vi.fn()
+    client.on('connected', connectedSpy)
+    ws.emit('open')
+    expect(client.connected).toBe(false) // hello 单向，无 ack 前不算已连接
+    // 回 resync 的两个请求。
+    for (const s of ws.sent.filter((x) => x.includes('"id"') && !x.includes('kernel.hello'))) {
+      const f = JSON.parse(s)
+      ws.emit('message', {
+        data: JSON.stringify({ jsonrpc: '2.0', id: f.id, result: f.method === 'plugin.list' ? [] : {} }),
+      })
+    }
+    await new Promise((r) => setTimeout(r, 0)) // resync 的 await Promise.all 微任务
+    expect(client.connected).toBe(true)
+    expect(connectedSpy).toHaveBeenCalled()
+    client.stop()
+  })
 })
 
 describe('token 不落盘（§2.4/PLAN-M2 B 段）', () => {
