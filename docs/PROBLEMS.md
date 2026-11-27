@@ -1,17 +1,19 @@
-# PROBLEMS.md — 已知问题 / 降级 / 环境事实（M0）
+# PROBLEMS.md — 已知问题 / 降级 / 环境事实（M0 → M1）
 
-> 记录范围：M0 里程碑内无法满足文档条款的降级处置、文档外扩展、环境限制。
+> 记录范围：里程碑内无法满足文档条款的降级处置、文档外扩展、环境限制。
 > 每个条目绑定状态：M0 已知 → M1+ 修复优先级。
 > 规则依据：项目规则 3「遵循文档硬约束」+ 规则 2「验收自检」；降级必须先记录后合入。
 
-## 1. 降级处置（文档条款 → M0 占位实现）
+## 1. 降级处置（文档条款 → 占位实现）
 
-### P1 [M1 第一优先级] §6.6 Job Object（进程树回收）
+### P1 [已解决：M1 A 段] §6.6 Job Object（进程树回收）
 - **文档要求**：插件进程关入 Windows Job Object，`KillOnJobClose` 保证宿主崩溃时插件树整体回收。
-- **M0 现状**：`plugin.go` 用 `cmd.Process.Kill()` 仅杀直系进程（§6.7 阶梯关闭兜底同）。
-- **影响**：插件 spawn 出的孙进程在异常路径下可能残留。
-- **harness 约束（已落实）**：坏帧矩阵断言**不得**依赖进程树回收语义（不把错误行为固化进测试）。
-- **修复计划**：M1 第一优先级，实现 `jobobject` 封装 + 全部 spawn 路径接入。
+- **M1 现状**：`kernel/internal/jobobj` 落地严格序 `CREATE_SUSPENDED → Assign → (mem 上限) → NtResumeProcess`；
+  无条件建 Job + `KILL_ON_JOB_CLOSE`；任一步失败中止启动不裸跑；`waitLoop` 进程退出后关句柄兜底清树；
+  Unix 分支 `Setpgid + kill(-pgid)`。`lifecycle.spawn/kill` 全量接入，`Process.Kill` 占位已移除。
+- **验证**：jobobj 单测 6 项（严格序通路/Close 兜底杀树/Terminate 杀树/内存上限/无效句柄/Assign 注入）；
+  harness 新增 `spawntree-go`（插件 spawn cmd→ping 孙进程 → stop 后孙进程随 Job 消失）。
+- **遗留（G 段）**：kernel.stats 的 memBytes 需 Job 内存查询，随 P8 一并实现。
 
 ### P2 [M1] §8.1 依赖 Provider（uv/pnpm）
 - **M0 现状**：`runtime` 包 Provider 仅定位解释器（python/node 从 PATH 查找），无 uv/pnpm 依赖安装。
@@ -42,6 +44,9 @@
 
 | 扩展 | 位置 | 说明 |
 | --- | --- | --- |
+| jobobj.OpenProc | `jobobj/job_windows.go` | Go runtime 私持 CreateProcess 句柄（`os.Process` 无导出 Handle），内核按 pid 自开句柄（PROCESS_SET_QUOTA\|PROCESS_TERMINATE\|PROCESS_SUSPEND_RESUME），用毕即关。 |
+| CloseHandle 退出码事实 | `jobobj/job_windows_test.go` | `KILL_ON_JOB_CLOSE`（关句柄兜底）杀进程的退出码为 0（`cmd.Wait` 返回 nil）；测试断言用「限时退出」而非退出码。 |
+| 内存上限验证载体 | `jobobj/job_windows_test.go` | `go test` 二进制在 Job 内存限制下会挂起（runtime 与 Job commit 限制交互异常），内存上限单测改用 python 子进程（malloc 失败 → MemoryError）。 |
 | FSM 修饰字段通道 | `lifecycle/fsm.go` | `EvBusyDeclared`/`EvActivity` 不触发状态转移、仅更新修饰字段（§6.2 只列 11 行转移），作为内部事件走 stEvCh。 |
 | FSM 补充转移 | `lifecycle/fsm.go` | `stopped + EvStart` 重试通道（失败后直接重拉）、`stopped + EvExit` 忽略重复退出、`draining + EvExit` 进程主动退出（在途为 0 → EvDrainDone，§6.7 关闭阶梯闭环）；均已单测/坏帧矩阵覆盖。 |
 | apply 顺序 | `lifecycle/fsm.go` | 状态机先迁移状态再执行动作：动作内读 `State()` 必须反映转移后状态（否则 `plugin.state` 事件永远滞后一个状态，harness 实测捕获）。 |
@@ -64,7 +69,8 @@
 | `just` 未安装 | 本机 | justfile 已写好；本机验证用等价 go 命令；安装 `winget install Casey.Just` 后可原样执行。 |
 | `gcc` 未安装 | 本机 | `go test -race` 不可跑（`-race requires cgo`）；本机用 `go vet ./... && go build ./... && go test ./...` 代替。 |
 | `go test -race` | CI | 自托管 runner 需装 mingw 后才能开 race 检测；当前 workflow 未启用 `-race`。 |
-| `proxy.golang.org` 卡顿 | 本机 | 拉取 `qri-io/jsonschema` 等依赖必须 `GOPROXY=https://goproxy.cn,direct`。 |
+| `proxy.golang.org` 卡顿 | 本机 | 拉取依赖必须 `GOPROXY=https://goproxy.cn,direct`。 |
+| Go 模块缓存位置 | 本机 | 用户规则：编程工具/依赖一律落 `D:\language`（`GOMODCACHE=D:\language\gomodcache`）；go 命令须带该环境变量（shell 不跨调用保持）。 |
 | 设计文档未入库 | 仓库 | 《新项目设计.md》与 `老架构1.0/` 维持 untracked（用户未要求纳入版本控制）。 |
 
 ## 5. perf 记录（§2.5，M0 验收）

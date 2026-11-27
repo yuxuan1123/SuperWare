@@ -4,8 +4,8 @@
 //   - root/state/registry.json 审计（§6.8 唯一真源）
 //   - root/state/logs/*.jsonl 结构化日志（§6.1 ②）
 //
-// 硬约束（用户确认）：断言不得依赖进程树回收语义（Job Object 属 M1 降级，
-// 见 docs/PROBLEMS.md P1）。
+// M1 起（A 段，Job Object 落地）可断言进程树回收语义（§6.6；
+// docs/PROBLEMS.md P1 已关闭，spawntree-go 用例）。
 //
 // 装配/客户端/断言辅助在 harness.go（非测试文件，可被 go build 覆盖）；
 // 本文件只含测试入口（TestMain + 矩阵驱动）。

@@ -57,6 +57,7 @@ type Manifest struct {
 	Limits struct {
 		RequestTimeoutMs int64 `json:"request_timeout_ms"`
 		StdoutLineBytes  int64 `json:"stdout_line_bytes"`
+		MemBytes         int64 `json:"mem_bytes"` // >0 叠加 Job 内存上限（§6.6/§7.3）
 	} `json:"limits"`
 
 	Defaults struct {

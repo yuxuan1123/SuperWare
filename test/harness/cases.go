@@ -1,12 +1,16 @@
 // cases.go：坏帧矩阵唯一真源（§14.2 五项 + 正例对照 + 用户确认的
-// echo/crash 扩展）。矩阵 = 7 模式 × 3 语言 = 21 用例 + T7 RPC 路由正例（go）。
+// echo/crash 扩展 + M1 P1 进程树回收）。矩阵 = 7 模式 × 3 语言 = 21 用例
+// + T7 RPC 路由正例（go）+ spawn-tree 进程树回收（go）。
 // 断言只依赖：宿主连接（响应/事件）、registry.json 审计、JSONL 结构化日志；
-// 不依赖进程树回收语义（docs/PROBLEMS.md P1）。
+// 进程树回收语义自 M1 A 段（Job Object，§6.6）落地后可断言（docs/PROBLEMS.md P1 已关闭）。
 package harness
 
 import (
 	"encoding/json"
 	"fmt"
+	"os/exec"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -72,6 +76,8 @@ var cases = []testCase{
 	crashCase(langGo), crashCase(langPy), crashCase(langNode),
 	// ---- T7 RPC 路由独立正例（字符串 id 字节级回显 + 中文回显，用户确认项）----
 	t7EchoCase(),
+	// ---- M1 P1 进程树回收（§6.6 Job Object，Windows only）----
+	spawnTreeCase(),
 }
 
 // normalCase：握手 → running 事件 → echo（数字 id，断言 result 回显）→
@@ -150,6 +156,60 @@ func t7EchoCase() testCase {
 			}
 		},
 	}
+}
+
+// spawnTreeCase：M1 P1 进程树回收（§6.6）——插件 spawn 孙进程（cmd.exe→ping.exe，
+// stdout 由插件引走防污染），plugin.stop 后断言孙进程随 Job 回收
+// （PING.EXE 计数回到基线）。Windows only。
+func spawnTreeCase() testCase {
+	return testCase{
+		name: "spawntree-go",
+		lang: langGo,
+		mode: "spawntree",
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			if runtime.GOOS != "windows" {
+				t.Skip("进程树回收断言依赖 Windows Job Object（§6.6）")
+			}
+			hc := inst.client
+			base := pingCount(t)
+			if !hc.waitEventState("running", 1, 15*time.Second) {
+				t.Fatalf("15s 内未收到 running 事件")
+			}
+			// 孙进程（ping.exe）已随插件派生出现。
+			waitPingCond(t, func(c int) bool { return c > base }, 15*time.Second)
+			if _, err := hc.call("st", "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.stop: %v", err)
+			}
+			if _, ok := waitAudit(t, inst.root, pluginID, "stopped", 15*time.Second); !ok {
+				t.Fatalf("15s 内未出现 stopped 审计")
+			}
+			// §6.6：插件退出后 Job 句柄关闭（KILL_ON_JOB_CLOSE 兜底）→ 孙进程消失。
+			waitPingCond(t, func(c int) bool { return c <= base }, 15*time.Second)
+		},
+	}
+}
+
+// pingCount 统计系统内 PING.EXE 进程数（孙进程回收断言）。
+func pingCount(t *testing.T) int {
+	t.Helper()
+	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq PING.EXE", "/NH", "/FO", "CSV").Output()
+	if err != nil {
+		t.Fatalf("tasklist: %v", err)
+	}
+	return strings.Count(string(out), "PING.EXE")
+}
+
+// waitPingCond 轮询等待 ping 计数满足条件。
+func waitPingCond(t *testing.T, cond func(int) bool, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond(pingCount(t)) {
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	t.Fatalf("%v 内 ping 计数未达预期（当前 %d）", timeout, pingCount(t))
 }
 
 // contaminateCase：§5.2-8 握手前 stdout 打印非 JSON → E_STDOUT_CONTAMINATED

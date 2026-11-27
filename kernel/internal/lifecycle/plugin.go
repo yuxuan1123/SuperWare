@@ -14,8 +14,10 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
+	"superware/kernel/internal/jobobj"
 	"superware/kernel/internal/registry"
 	"superware/kernel/internal/runtime"
 	"superware/kernel/internal/transport"
@@ -38,6 +40,7 @@ type Plugin struct {
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
+	job     *jobobj.Job // §6.6 Job 句柄（内核持有至进程退出）
 	session *transport.Session
 	token   string // 本次 spawn 的握手 token
 
@@ -199,7 +202,7 @@ func (p *Plugin) OnDrainDone() {
 	p.audit("stopped", "graceful")
 }
 
-// OnKillTree：宽限期耗尽强制回收（§6.2；§6.6 Job 全量属 M1，见 PROBLEMS.md）。
+// OnKillTree：宽限期耗尽强制回收（§6.2；§6.6 Job 全树回收）。
 func (p *Plugin) OnKillTree() {
 	p.mgr.log.Warnf("插件 %s 宽限期耗尽，强制回收", p.ID)
 	p.kill()
@@ -310,6 +313,10 @@ func (p *Plugin) spawn() error {
 	cmd.Dir = p.Dir
 	// §5.5 内核注入清单 + §5.2-4 污染变量清除。
 	cmd.Env = injectEnv(os.Environ(), p)
+	// §6.6 Windows 严格序第一步：CREATE_SUSPENDED（Unix：Setpgid）。
+	sysAttrs := &syscall.SysProcAttr{}
+	jobobj.PrepareAttrs(sysAttrs)
+	cmd.SysProcAttr = sysAttrs
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("lifecycle: stdout 管道: %w", err)
@@ -321,17 +328,54 @@ func (p *Plugin) spawn() error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("lifecycle: 启动 %s: %w", p.ID, err)
 	}
+	// §6.6 严格序（Windows）：无条件建 Job → Assign → (mem 上限) → Resume。
+	// 任一步失败 MUST 中止启动、清理挂起进程，不得降级裸跑
+	// （先 Start 后 Assign 存在孙子进程逃逸窗口）。
+	proc, releaseProc, err := jobobj.OpenProc(cmd.Process.Pid)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return fmt.Errorf("lifecycle: 打开进程句柄失败（中止启动，不得裸跑）: %w", err)
+	}
+	defer releaseProc()
+	job, err := jobobj.New()
+	if err != nil {
+		_ = jobobj.KillProc(proc)
+		_ = cmd.Wait()
+		return fmt.Errorf("lifecycle: Job 创建失败（中止启动，不得裸跑）: %w", err)
+	}
+	if err := job.Assign(proc); err != nil {
+		_ = jobobj.KillProc(proc)
+		_ = cmd.Wait()
+		job.Close()
+		return fmt.Errorf("lifecycle: Job Assign 失败（中止启动，不得裸跑）: %w", err)
+	}
+	if mb := p.Manifest.Limits.MemBytes; mb > 0 {
+		if err := job.SetMemLimit(mb); err != nil {
+			_ = jobobj.KillProc(proc)
+			_ = cmd.Wait()
+			job.Close()
+			return fmt.Errorf("lifecycle: Job 内存上限失败（中止启动，不得裸跑）: %w", err)
+		}
+	}
+	if err := jobobj.Resume(proc); err != nil {
+		_ = jobobj.KillProc(proc)
+		_ = cmd.Wait()
+		job.Close()
+		return fmt.Errorf("lifecycle: Resume 失败（中止启动，不得裸跑）: %w", err)
+	}
 	sess := transport.NewSession(p.ID, p.token, stdout, stdin, p)
 	sess.SetMaxLine(zeroDefault(p.Manifest.Limits.StdoutLineBytes, protocol.DefaultMaxLineBytes))
 	sess.Start()
 	p.mu.Lock()
 	p.cmd = cmd
+	p.job = job
 	p.session = sess
 	p.reject.Store(false)
 	p.inflight.Store(0)
 	p.mu.Unlock()
 	go p.waitLoop(cmd)
-	p.mgr.log.Infof("插件 %s 已 spawn（type=%s entry=%s）", p.ID, p.Manifest.Type, p.Manifest.Entry)
+	p.mgr.log.Infof("插件 %s 已 spawn（type=%s entry=%s，Job 已纳管）", p.ID, p.Manifest.Type, p.Manifest.Entry)
 	return nil
 }
 
@@ -371,8 +415,16 @@ func injectEnv(base []string, p *Plugin) []string {
 }
 
 // waitLoop 等进程退出并投递权威 EvExit（§6.6 MUST：谁派生谁回收，必须 Wait）。
+// 进程退出后关闭 Job 句柄：KILL_ON_JOB_CLOSE 兜底清除残留子孙进程（§6.6）。
 func (p *Plugin) waitLoop(cmd *exec.Cmd) {
 	err := cmd.Wait()
+	p.mu.Lock()
+	job := p.job
+	p.job = nil
+	p.mu.Unlock()
+	if job != nil {
+		job.Close()
+	}
 	code := -1
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -384,11 +436,17 @@ func (p *Plugin) waitLoop(cmd *exec.Cmd) {
 	p.fsm.Send(EvExit, EventArg{Detail: fmt.Sprintf("exit code %d", code)})
 }
 
-// kill 终止进程（§6.6 M0 降级：Process.Kill 占位；Job Object 属 M1，见 PROBLEMS.md）。
+// kill 终止插件进程树（§6.6：Job Terminate 全树回收；job 未建时退化
+// Process.Kill 保底——正常 spawn 路径不会发生）。
 func (p *Plugin) kill() {
 	p.mu.Lock()
 	cmd := p.cmd
+	job := p.job
 	p.mu.Unlock()
+	if job != nil {
+		job.Terminate()
+		return
+	}
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
 	}

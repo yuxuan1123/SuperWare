@@ -1,8 +1,10 @@
 module superware
 
-go 1.24
+go 1.26.0
 
 require (
-	github.com/qri-io/jsonpointer v0.1.1 // indirect
-	github.com/qri-io/jsonschema v0.2.1 // indirect
+	github.com/qri-io/jsonschema v0.2.1
+	golang.org/x/sys v0.50.0
 )
+
+require github.com/qri-io/jsonpointer v0.1.1 // indirect

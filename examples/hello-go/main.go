@@ -10,6 +10,8 @@
 //	silent      不发首帧（→ E_HANDSHAKE_TIMEOUT 被终止）
 //	busyexceed  握手后声明 busy 1500ms，之后不回 ping（→ 强 ping 无响应被 Kill）
 //	crash       握手后 exit(1)；重启后（data 目录 marker）转 normal（→ 验证退避重启）
+//	spawntree   握手后 spawn 孙进程（cmd.exe→ping.exe，stdout 引走防污染）；
+//	            供 M1 P1 进程树回收用例断言 Job 全树回收（§6.6）
 package main
 
 import (
@@ -17,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -132,6 +135,18 @@ func main() {
 			"params": map[string]any{"maxBusyMs": 1500},
 		})
 		serve(false)
+	case "spawntree":
+		// M1 P1 进程树回收用例：spawn 子进程 cmd.exe（其再派孙进程 ping.exe）。
+		// stdout/stderr 必须引走——否则 ping 的周期性输出会污染协议流
+		//（→ 误判 E_STDOUT_CONTAMINATED）。
+		handshake(token)
+		null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+		if err == nil {
+			child := exec.Command("cmd", "/c", "ping", "-t", "127.0.0.1")
+			child.Stdout, child.Stderr, child.Stdin = null, null, null
+			_ = child.Start()
+		}
+		serve(true)
 	case "crash":
 		// 第一次启动：握手成功后 exit(1)（§6.4 非白名单退出码 → 退避重启）。
 		// 重启后（marker 存在）转 normal：二次握手成功证明 evExit→backoff 路径。
