@@ -8,11 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -65,7 +63,7 @@ type eventData struct {
 
 type hostClient struct {
 	t        *testing.T
-	conn     net.Conn
+	tr       hostTransport // M2 A 段：传输抽象（默认 WS；TCP 回归对照）
 	mu       sync.Mutex
 	inflight map[string]chan envelope
 	events   chan envelope
@@ -74,24 +72,23 @@ type hostClient struct {
 	seen     []envelope
 }
 
-func newHostClient(t *testing.T, conn net.Conn) *hostClient {
+func newHostClient(t *testing.T, tr hostTransport) *hostClient {
 	hc := &hostClient{
 		t:        t,
-		conn:     conn,
+		tr:       tr,
 		inflight: map[string]chan envelope{},
 		events:   make(chan envelope, 256),
 		closed:   make(chan struct{}),
 	}
 	go hc.readLoop()
 	go hc.collect()
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { tr.Close() })
 	return hc
 }
 
 func (hc *hostClient) readLoop() {
-	br := bufio.NewReaderSize(hc.conn, 64*1024)
 	for {
-		line, err := br.ReadBytes('\n')
+		line, err := hc.tr.ReadFrame()
 		if err != nil {
 			close(hc.closed)
 			return
@@ -153,7 +150,7 @@ func (hc *hostClient) call(id any, method string, params any, timeout time.Durat
 		delete(hc.inflight, key)
 		hc.mu.Unlock()
 	}()
-	if _, err := hc.conn.Write(append(b, '\n')); err != nil {
+	if err := hc.tr.WriteFrame(b); err != nil {
 		return envelope{}, err
 	}
 	select {
@@ -172,8 +169,7 @@ func (hc *hostClient) notify(method string, params any) error {
 	if err != nil {
 		return err
 	}
-	_, err = hc.conn.Write(append(b, '\n'))
-	return err
+	return hc.tr.WriteFrame(b)
 }
 
 // waitEventState 等待第 n 个 plugin.state=state 事件（§5.7 事件帧）。
@@ -355,6 +351,7 @@ type octdInstance struct {
 
 // startOctd 起一个 octd 实例（HELLO_MODE 经环境继承给插件进程，§5.5 不拦截未知变量）。
 // envPatch 覆盖 octd 继承环境（值为 "" 的 PATH 键替换为空目录，模拟无工具环境）。
+// M2 A 段起宿主信道为 WS（/ws + token 查询参数）。
 func startOctd(t *testing.T, root, mode string, envPatch ...map[string]string) *octdInstance {
 	t.Helper()
 	cmd := exec.Command(octdExe, "--root", root)
@@ -434,11 +431,9 @@ func startOctd(t *testing.T, root, mode string, envPatch ...map[string]string) *
 	if len(auth.Auth.Token) != 64 {
 		t.Fatalf("内核 token 应为 64 hex，got %d", len(auth.Auth.Token))
 	}
-	conn, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(auth.Auth.Port)))
-	if err != nil {
-		t.Fatalf("连接 octd: %v", err)
-	}
-	hc := newHostClient(t, conn)
+	// M2 A 段：WS 传输（/ws + token 查询参数）。
+	tr := dialHostWS(t, auth.Auth.Port, auth.Auth.Token)
+	hc := newHostClient(t, tr)
 	// §5.4：首帧 kernel.hello（单向，无响应）。
 	if err := hc.notify("kernel.hello", map[string]any{
 		"client": "octplugin-host", "token": auth.Auth.Token,

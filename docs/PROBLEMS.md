@@ -58,9 +58,29 @@
   busy-undeclared-go / busy-declared-go（hello-go 新增 echo-slow / echo-slow-busy 模式，
   manifest 加 `limits.request_timeout_ms: 2000`）。
 
-### P5 [M2] §6.9 静态服务
+### P5 [已解决：M2 A 段] §6.9 静态服务
 - **M0 现状**：内核不内嵌静态文件服务（宿主联调前无消费方）。
-- **修复计划**：随 M2 宿主（资源目录、前端 shell）落地。
+- **M2 落地（commit `M2/A`）**：`kernel/internal/ipc/static.go`——与 WS 同端口：
+  `/res/*` → `resources/`、`/plugin/<id>/*` → `plugins/<id>/ui/`（disabled 插件占位页，
+  不隐式启动进程）、`/favicon.ico` → logo；目录穿越防护（`safeJoin` Clean + 前缀校验）；
+  MIME 表。单测（static_test.go：穿越矩阵/路由/占位页）+ harness 端到端
+  `TestStaticHTTP`（真 octd 端口三路径 + 404）。
+
+### P7 [已解决：M2 A 段后独立 commit] spawntree/jobobj 夹具自包含未完成
+- **现状**：M2-prep-1 已把进程枚举换成原生（tasklist → `kernel/pkg/processes`），但夹具的
+  **孙进程派生链仍依赖 System32 外部命令**：`examples/hello-go/main.go` `spawnTreeChild` 与
+  `kernel/internal/jobobj/job_windows_test.go` `TestHelperProc("tree")` 均用
+  `cmd.exe /c ping -t 127.0.0.1` 造孙进程；harness `spawntree-go` 与 jobobj 测试断言
+  PING.EXE 进程计数。精简 PATH / 精简系统（无 cmd/ping）下夹具不可用，测试自包含目标未完全达成。
+- **修复落地**：孙进程改用**测试二进制自身派生**（零外部命令）——
+  - jobobj：`TestHelperProc("tree")` 改 `exec.Command(os.Args[0], "-test.run=TestHelperProc")` +
+    `JOB_TEST_HELPER=grandchild`（新分支 sleep 60s）；断言计数改测试二进制名
+    （`processes.Count(filepath.Base(os.Args[0]))`，基线含自身，spawn 后 +1、Close/Terminate 后回落）。
+  - hello-go：`spawnTreeChild` 改派生自身（`os.Executable()` + `--spawn-tree-child` 参数，子再派生
+    自身 `--spawn-tree-grandchild`，孙 sleep 60s；stdout/stderr 引 os.DevNull 防污染不变）；
+    harness `spawntree-go` 断言计数改 OCT.HELLO-GO.EXE。
+  - 独立小 commit（A 段 WS 改动之外，问题与 commit 绑定）。验证：jobobj race 测试 +
+    harness spawntree-go（WS 信道下）全过。
 
 ### P6 [已回写文档] just 目标命名
 - `test-contract`（坏帧矩阵 harness）与 `dev-build`（本地插件构建）原为计划自定名；
@@ -78,7 +98,7 @@
 | apply 顺序 | `lifecycle/fsm.go` | 状态机先迁移状态再执行动作：动作内读 `State()` 必须反映转移后状态（否则 `plugin.state` 事件永远滞后一个状态，harness 实测捕获）。 |
 | ManifestView / ExecSpec | `lifecycle/manifest.go`、`runtime/provider.go` | manifest 运行时视图与执行规格结构（§7.2/§7.1 无代码级定义）。 |
 | transport.Sink | `transport/session.go` | 插件会话回调定名 `OnSessionHandshake`（避免与 `fsm.Handler.OnHandshake` 同名冲突）。 |
-| ipc 裸 TCP NDJSON | `ipc/server.go` | M0 宿主信道用裸 TCP NDJSON（一行一帧）；WS upgrade 随 M2（文档 §5.4 未强制 M0 传输形态）。 |
+| ipc 宿主信道 WS 化 | `ipc/server.go`、`ipc/transport.go`、`ipc/ws.go` | M0 裸 TCP NDJSON 已随 M2 A 段替换：同一随机端口 `http.Server` 承载 `/ws`（token 查询参数 → gorilla/websocket 升级，text message = 一行 JSON）与 §6.9 静态服务；auth 行与 kernel.hello 语义不变。**M0 纯 TCP 直连客户端不可再连**（NDJSON 首行被 http.Server 判非法请求断连），无向后兼容。`/ws` 端点路径与 token 查询参数为文档未指定细节（文档外扩展）。 |
 | kernel.stats 已实现 | `ipc/server.go`、`lifecycle/manager.go` | §5.6 方法表含 kernel.stats，M1 G 段落地：`{plugins,running,crashes24h,memBytes}`（running=StateRunning 计数；crashes24h=registry 审计 24h 窗口 crashed/E_* 计数；memBytes=Job 峰值内存聚合，Unix 备用路径恒 0）。 |
 | gate 采集本体 | `lifecycle/gates.go` | `gate.capture_screen`/`gate.capture_audio` M1 只做 Check screen/mic + `-32601`（§13.2 接线），OS 采集动作本体随 M2 宿主（采集进程在宿主侧）落地。 |
 | gate.net 放行粒度 | `lifecycle/gates.go` | `gate.net_request` 以 network 位为执行闸（§13.2）；net/profile 细粒度放行规则随 M2+ 细化（文档外扩展）。 |

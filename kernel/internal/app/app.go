@@ -67,7 +67,7 @@ func New(cfg *config.Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("app: token: %w", err)
 	}
-	a.ipc = ipc.New(token, nil, a.log)
+	a.ipc = ipc.New(token, cfg.Root, nil, a.log)
 	if err := a.ipc.Listen(); err != nil {
 		return nil, err
 	}

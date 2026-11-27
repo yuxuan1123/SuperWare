@@ -4,15 +4,15 @@ package app
 // 用最小 go 形态插件 fixture（脚本式 stdin/stdout）验证运行时闭环。
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 
 	"superware/kernel/internal/config"
 	"superware/kernel/pkg/protocol"
@@ -48,10 +48,8 @@ func TestAppAssembleAndShutdown(t *testing.T) {
 	}
 }
 
-// TestAuthLineAndHostHello 端到端验证 §5.4：读 auth 行 → 连接 → kernel.hello
-// → kernel.ping → 断连后内核继续存活。
-// 通过重定向 stdout 捕获 auth 行成本高；改为直接测试 ipc 服务面（见 ipc 包级
-// 测试或 harness）。此处只验证装配不崩、日志轮转与 registry 结构。
+// TestAppNoPluginsAuthLine 端到端验证 §5.4：装配 → RegisterAll → auth 行
+// → WS 连接（/ws + token 查询参数，M2 A 段）→ kernel.hello → kernel.ping。
 func TestAppNoPluginsAuthLine(t *testing.T) {
 	root := t.TempDir()
 	cfg := &config.Config{Root: root}
@@ -84,27 +82,27 @@ func TestAppNoPluginsAuthLine(t *testing.T) {
 	if len(parsed.Auth.Token) != 64 {
 		t.Fatalf("内核 token 应为 32 字节 hex（64 字符），got %d", len(parsed.Auth.Token))
 	}
-	// 连接 + kernel.hello + kernel.ping 闭环。
-	conn, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", itoa(parsed.Auth.Port)))
-	if err != nil {
-		t.Fatalf("连接失败: %v", err)
-	}
-	defer conn.Close()
 	go a.ipc.Serve(context.Background())
+	// WS 连接（M2 A 段：/ws + token 查询参数）。
+	u := fmt.Sprintf("ws://127.0.0.1:%d/ws?token=%s", parsed.Auth.Port, parsed.Auth.Token)
+	ws, _, err := websocket.DefaultDialer.Dial(u, nil)
+	if err != nil {
+		t.Fatalf("WS 连接失败: %v", err)
+	}
+	defer ws.Close()
 	hello, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "kernel.hello",
 		"params": map[string]any{"client": "octplugin-host", "token": parsed.Auth.Token},
 	})
-	if _, err := conn.Write(append(hello, '\n')); err != nil {
+	if err := ws.WriteMessage(websocket.TextMessage, hello); err != nil {
 		t.Fatal(err)
 	}
-	r := bufio.NewReader(conn)
 	ping, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "kernel.ping"})
-	if _, err := conn.Write(append(ping, '\n')); err != nil {
+	if err := ws.WriteMessage(websocket.TextMessage, ping); err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-	line2, err := r.ReadBytes('\n')
+	_ = ws.SetReadDeadline(time.Now().Add(3 * time.Second))
+	_, line2, err := ws.ReadMessage()
 	if err != nil {
 		t.Fatalf("读响应失败: %v", err)
 	}
@@ -115,8 +113,4 @@ func TestAppNoPluginsAuthLine(t *testing.T) {
 	if string(resp.ID) != "2" || string(resp.Result) != `{"pong":true}` {
 		t.Fatalf("kernel.ping 响应 = id:%s result:%s", resp.ID, resp.Result)
 	}
-}
-
-func itoa(n int) string {
-	return fmt.Sprint(n)
 }

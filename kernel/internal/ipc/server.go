@@ -1,19 +1,18 @@
 // Package ipc 实现 §5.4 内核启动与宿主连接：auth 行（内核 stdout 唯一输出）、
 // 127.0.0.1:0 随机端口、kernel.hello 首帧校验、M0 方法面分发、事件广播。
 //
-// 文档外扩展：M0 用裸 TCP NDJSON（一行一帧）；WS upgrade 与静态服务（§6.9）
-// 随 M2 宿主联调落地（见 docs/PROBLEMS.md）。M0 方法面：kernel.ping /
-// kernel.version / plugin.list / plugin.start / plugin.stop / plugin.call；
-// 其余方法统一 -32601（§5.8）。路由层参数 JSON Schema 校验（§5.6 MUST）M1 接入
-// schema 校验器补全，M0 对已实现方法做手工必填校验（见 PROBLEMS.md）。
+// M2 A 段：宿主信道切回 WS（§3.6 ADR-3）——同一随机端口上 http.Server 承载
+// /ws（token 查询参数 → 升级 → 会话）与 §6.9 静态服务（/res/*、/plugin/<id>/*、
+// /favicon.ico）。帧语义（一行 JSON = 一条消息）不变；传输形态见 transport.go。
+// 路由层参数 JSON Schema 校验（§5.6 MUST）M1 F 段接入。
 package ipc
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"sync"
 	"time"
 
@@ -28,28 +27,31 @@ import (
 // helloTimeout 是宿主 kernel.hello 首帧超时（§5.4：宿主 60s 超时；内核侧同步约束）。
 const helloTimeout = 60 * time.Second
 
-// Server 是宿主连接服务（§5.4）。
+// Server 是宿主连接服务（§5.4；M2 A 段起 WS + 静态服务同端口）。
 type Server struct {
 	token string
+	root  string // 内核根目录（§6.9 静态服务基路径）
 	mgr   *lifecycle.Manager
 	log   *logx.Logger
 
 	ln   net.Listener
 	port int
+	http *http.Server
 
 	evCh chan protocol.EventParams // 事件广播队列
 
 	hostMu   sync.Mutex
-	hostConn net.Conn // 事件广播目标（宿主唯一，§5.4）
+	hostConn frameConn // 事件广播目标（宿主唯一，§5.4）
 	hostSet  bool
 
 	writeMu sync.Mutex
 }
 
-// New 创建服务。
-func New(token string, mgr *lifecycle.Manager, log *logx.Logger) *Server {
+// New 创建服务。root 用于 §6.9 静态服务（resources/ 与 plugins/<id>/ui/ 基路径）。
+func New(token, root string, mgr *lifecycle.Manager, log *logx.Logger) *Server {
 	return &Server{
 		token: token,
+		root:  root,
 		mgr:   mgr,
 		log:   log,
 		evCh:  make(chan protocol.EventParams, 256),
@@ -89,21 +91,20 @@ func (s *Server) Broadcast(ep protocol.EventParams) {
 	}
 }
 
-// Serve 运行 accept 循环与广播循环（阻塞至 ctx 取消）。
+// Serve 运行 HTTP 服务（/ws 升级 + §6.9 静态服务）与广播循环（阻塞至 ctx 取消）。
 func (s *Server) Serve(ctx context.Context) {
 	go s.broadcastLoop(ctx)
-	for {
-		conn, err := s.ln.Accept()
-		if err != nil {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-				s.log.Warnf("ipc: accept: %v", err)
-				continue
-			}
-		}
-		go s.handleConn(ctx, conn)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ws", s.wsHandler)
+	mux.HandleFunc("/", s.staticHandler)
+	s.http = &http.Server{Handler: mux}
+	go func() {
+		<-ctx.Done()
+		_ = s.http.Close() // 立即断连（内核退出不再接受请求）
+	}()
+	// http.Server.Serve 复用已建 ln：端口不变（随机端口 MUST NOT 账本，§5.4）。
+	if err := s.http.Serve(s.ln); err != nil && err != http.ErrServerClosed {
+		s.log.Warnf("ipc: serve: %v", err)
 	}
 }
 
@@ -138,11 +139,10 @@ func (s *Server) broadcastLoop(ctx context.Context) {
 }
 
 // handleConn 处理一条宿主连接（§5.4：首帧必须 kernel.hello）。
-func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
+func (s *Server) handleConn(ctx context.Context, conn frameConn) {
 	defer conn.Close()
-	r := bufio.NewReader(conn)
 	_ = conn.SetReadDeadline(time.Now().Add(helloTimeout))
-	line, err := protocol.ReadLine(r, protocol.DefaultMaxLineBytes)
+	line, err := conn.ReadFrame()
 	if err != nil {
 		s.log.Warnf("ipc: 首帧读取失败: %v", err)
 		return
@@ -162,7 +162,7 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 	// 请求循环：仅宿主连接可调用 host-to-kernel 方法（§5.6）。
 	for {
 		_ = conn.SetReadDeadline(time.Time{}) // 长连接
-		line, err := protocol.ReadLine(r, protocol.DefaultMaxLineBytes)
+		line, err := conn.ReadFrame()
 		if err != nil {
 			return // EOF：宿主断开
 		}
@@ -200,7 +200,7 @@ func (s *Server) checkHello(env *protocol.Envelope) bool {
 }
 
 // dispatch 分发一个请求（M0 方法面，§5.6）。
-func (s *Server) dispatch(conn net.Conn, env *protocol.Envelope) {
+func (s *Server) dispatch(conn frameConn, env *protocol.Envelope) {
 	resp, e := s.route(env)
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -280,14 +280,14 @@ func respondOK(id json.RawMessage, result any) *protocol.Response {
 }
 
 // setHost/clearHost 维护宿主唯一广播目标（§5.4：宿主唯一；新连接顶替旧连接）。
-func (s *Server) setHost(conn net.Conn) {
+func (s *Server) setHost(conn frameConn) {
 	s.hostMu.Lock()
 	defer s.hostMu.Unlock()
 	s.hostConn = conn
 	s.hostSet = true
 }
 
-func (s *Server) clearHost(conn net.Conn) {
+func (s *Server) clearHost(conn frameConn) {
 	s.hostMu.Lock()
 	defer s.hostMu.Unlock()
 	if s.hostConn == conn {

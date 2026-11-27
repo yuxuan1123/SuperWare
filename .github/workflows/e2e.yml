@@ -66,6 +66,7 @@ jobs:
           just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
 
       # §14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例 + M1 各段用例
+      # + M2 A 段静态服务/坏 token 用例（宿主信道 WS，§3.6）
       # （缺 python/uv/node 时对应语言用例 SKIP 并标红，CI runner 必须预装）
       - name: Contract harness (bad-frame matrix)
         run: just test-contract
