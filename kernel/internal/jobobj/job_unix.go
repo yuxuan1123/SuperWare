@@ -68,3 +68,7 @@ func (j *Job) Close() {
 	j.closed = true
 	j.pgid = -1
 }
+
+// QueryMemory Unix 无 Job 内存统计语义（§6.6 备用路径无 Job 句柄），
+// 返回 0 + nil（文档外扩展：stats.memBytes 在 Unix 下恒 0）。
+func (j *Job) QueryMemory() (int64, error) { return 0, nil }

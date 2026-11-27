@@ -510,6 +510,24 @@ func (p *Plugin) emitState() {
 	})
 }
 
+// MemBytes 返回插件进程树峰值内存（§5.6 kernel.stats.memBytes 数据源；
+// Job 未建/查询失败时 0——Unix 备用路径无 Job 内存语义，文档外扩展）。
+func (p *Plugin) MemBytes() int64 {
+	p.mu.Lock()
+	job := p.job
+	p.mu.Unlock()
+	if job == nil {
+		return 0
+	}
+	n, err := job.QueryMemory()
+	if err != nil {
+		p.mgr.log.WarnFields(map[string]any{"pluginId": p.ID},
+			"查询插件 %s Job 内存失败: %v", p.ID, err)
+		return 0
+	}
+	return n
+}
+
 // audit 追加状态变更审计（§6.8：时间 + 原因，保留 20 条）。
 func (p *Plugin) audit(evt, detail string) {
 	p.mgr.reg.Mutate(func(d *registry.Data) error {

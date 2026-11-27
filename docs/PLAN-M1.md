@@ -149,15 +149,18 @@ I. harness/CI 扩展 + 验收自检
 
 | 文件 | 职责 |
 | --- | --- |
-| `kernel/internal/lifecycle/manager.go`（改） | `Stats() kernelStats`：plugins（登记数）、running（fsm 状态计数）、crashes24h（registry audit 24h 窗口内 `crashed`/`E_*` 终止类条目计数）、memBytes（running 插件 Job 内存查询聚合——依赖 A 段 `QueryProcessMemory`；无 Job 数据时 0 并注记）。 |
-| `kernel/internal/jobobj/job.go`（改） | 增 `QueryProcessMemory(pid)`（Job 统计查询）。 |
+| `kernel/internal/lifecycle/manager.go`（改） | `Stats() KernelStats`：plugins（登记数）、running（fsm StateRunning 计数）、crashes24h（registry audit 24h 窗口内 `crashed`/`E_*` 终止类条目计数）、memBytes（running 插件 Job 内存查询聚合——依赖 A 段 Job；无 Job 数据时 0 并注记）；`within24h` 窗口判定。 |
+| `kernel/internal/jobobj/job_windows.go` / `job_unix.go`（改） | `(j *Job) QueryMemory()`：Windows 经 QueryInformationJobObject 读 PeakJobMemoryUsed；Unix 备用路径恒 0（文档外扩展）。 |
+| `kernel/internal/lifecycle/plugin.go`（改） | `MemBytes()`（Job 峰值内存读取，Job 未建/查询失败时 0）。 |
 | `kernel/internal/ipc/server.go`（改） | route `kernel.stats` → `{plugins,running,crashes24h,memBytes}`（§5.6 表响应要点）。 |
-| `schema/rpc.schema.json`（改） | `kernel.stats` result 定义（F 段一并）。 |
+| `schema/rpc.schema.json` | `kernel.stats` result 定义 M0 已存在（F 段核对无需改动）。 |
+| `kernel/internal/lifecycle/stats_test.go`（新） | within24h 边界单测 + Stats 汇总口径单测。 |
+| `test/harness/`（改，I 段配套） | stats-go 用例 + TestKernelStatsEmpty（空 root）；crashCase 内加 crashes24h ≥ 1 断言。 |
 
 ### 完成判据
 
-- [ ] harness T8 用例：空 root → `{plugins:0,running:0,...}`；hello-go 启动后 → `plugins:1,running:1`；crash 用例后 crashed24h ≥ 1；memBytes > 0（Job 查询真实值）。
-- [ ] 单测：24h 窗口边界（23h59m 计入、24h1m 不计）。
+- [x] harness T8 用例：空 root → `{plugins:0,running:0,...}`（TestKernelStatsEmpty）；hello-go 启动后 → `plugins:1,running:1`（stats-go）；crash 用例后 crashed24h ≥ 1（crashCase 内断言）；memBytes > 0（Job 查询真实值，stats-go PASS）。
+- [x] 单测：24h 窗口边界（23h59m 计入、24h1m 不计，TestWithin24h）；Stats 汇总口径（TestStatsAggregate：crashed/E_* 24h 窗口计数，25h 前与普通条目不计）。
 
 ## 8. H 段：P5 三端 SDK + iframe 桥 + hello×3 迁移（§11，P3 关闭）
 

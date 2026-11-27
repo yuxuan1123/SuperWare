@@ -94,6 +94,8 @@ var cases = []testCase{
 	busyDeclaredCase(),
 	// ---- M1 F 段 P7 RPC 参数 JSON Schema 校验（§5.6 MUST，-32602）----
 	invalidParamsCase(),
+	// ---- M1 G 段 P8 kernel.stats（§5.6 表）----
+	statsCase(),
 }
 
 // normalCase：握手 → running 事件 → echo（数字 id，断言 result 回显）→
@@ -680,6 +682,49 @@ func invalidParamsCase() testCase {
 	}
 }
 
+// statsCase：M1 P8 kernel.stats（§5.6 表）——hello-go running 后
+// {plugins:1,running:1,memBytes>0}（memBytes 来自 Job 峰值内存查询，A 段）。
+// 空 root 的 {0,0} 断言在 harness_test.go TestKernelStatsEmpty；
+// crashed24h ≥ 1 断言并入 crash 用例（crashCase）。
+func statsCase() testCase {
+	return testCase{
+		name: "stats-go",
+		lang: langGo,
+		mode: "normal",
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			hc := inst.client
+			if !hc.waitEventState("running", 1, 15*time.Second) {
+				t.Fatalf("15s 内未收到 running 事件")
+			}
+			resp, err := hc.call(501, "kernel.stats", map[string]any{}, 10*time.Second)
+			if err != nil {
+				t.Fatalf("kernel.stats: %v", err)
+			}
+			if resp.Error != nil {
+				t.Fatalf("kernel.stats 返回错误: %+v", resp.Error)
+			}
+			var st struct {
+				Plugins    int   `json:"plugins"`
+				Running    int   `json:"running"`
+				Crashes24h int   `json:"crashes24h"`
+				MemBytes   int64 `json:"memBytes"`
+			}
+			if err := json.Unmarshal(resp.Result, &st); err != nil {
+				t.Fatalf("stats result 解析: %v", err)
+			}
+			if st.Plugins != 1 || st.Running != 1 {
+				t.Fatalf("stats 应 {plugins:1,running:1}，实际 %+v", st)
+			}
+			if st.MemBytes <= 0 {
+				t.Fatalf("memBytes 应 >0（Job 峰值内存查询），实际 %d", st.MemBytes)
+			}
+			if _, err := hc.call(502, "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.stop: %v", err)
+			}
+		},
+	}
+}
+
 // waitRegistryState 轮询 registry 中插件状态（§6.8 最近状态缓存）。
 func waitRegistryState(t *testing.T, root, pluginID, state string, timeout time.Duration) bool {
 	t.Helper()
@@ -812,6 +857,16 @@ func crashCase(l lang) testCase {
 			// crashed 审计 + 退出码 1（§6.4 非白名单退出码）。
 			if !waitAuditDetail(t, inst.root, pluginID, "crashed", "exit code 1", 15*time.Second) {
 				t.Fatalf("15s 内审计未出现 crashed/exit code 1")
+			}
+			// kernel.stats：crashes24h ≥ 1（§5.6 表，M1 P8）。
+			resp, err := hc.call(10, "kernel.stats", map[string]any{}, 10*time.Second)
+			if err == nil && resp.Error == nil {
+				var st struct {
+					Crashes24h int `json:"crashes24h"`
+				}
+				if json.Unmarshal(resp.Result, &st) == nil && st.Crashes24h < 1 {
+					t.Fatalf("crashed 审计后 crashes24h 应 ≥ 1，实际 %d", st.Crashes24h)
+				}
 			}
 			// §6.4 退避重启 → 二次握手成功（marker 已写 → normal 行为）。
 			if !hc.waitEventState("running", 2, 30*time.Second) {

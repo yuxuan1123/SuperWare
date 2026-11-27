@@ -12,6 +12,7 @@
 package harness
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -83,4 +84,31 @@ func runCase(t *testing.T, c testCase) {
 		t.Fatalf("plugin.start: %v", err)
 	}
 	c.assert(t, inst, pluginID)
+}
+
+// TestKernelStatsEmpty 空 root 的 kernel.stats（§5.6 表，M1 P8）：
+// 无插件目录 → {plugins:0,running:0}。
+func TestKernelStatsEmpty(t *testing.T) {
+	root := t.TempDir()
+	inst := startOctd(t, root, "normal", nil)
+	hc := inst.client
+	resp, err := hc.call(1, "kernel.stats", map[string]any{}, 10*time.Second)
+	if err != nil {
+		t.Fatalf("kernel.stats: %v", err)
+	}
+	if resp.Error != nil {
+		t.Fatalf("kernel.stats 返回错误: %+v", resp.Error)
+	}
+	var st struct {
+		Plugins    int   `json:"plugins"`
+		Running    int   `json:"running"`
+		Crashes24h int   `json:"crashes24h"`
+		MemBytes   int64 `json:"memBytes"`
+	}
+	if err := json.Unmarshal(resp.Result, &st); err != nil {
+		t.Fatalf("stats result 解析: %v", err)
+	}
+	if st.Plugins != 0 || st.Running != 0 {
+		t.Fatalf("空 root 应 {plugins:0,running:0}，实际 %+v", st)
+	}
 }

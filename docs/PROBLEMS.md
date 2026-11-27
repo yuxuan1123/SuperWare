@@ -13,7 +13,8 @@
   Unix 分支 `Setpgid + kill(-pgid)`。`lifecycle.spawn/kill` 全量接入，`Process.Kill` 占位已移除。
 - **验证**：jobobj 单测 6 项（严格序通路/Close 兜底杀树/Terminate 杀树/内存上限/无效句柄/Assign 注入）；
   harness 新增 `spawntree-go`（插件 spawn cmd→ping 孙进程 → stop 后孙进程随 Job 消失）。
-- **遗留（G 段）**：kernel.stats 的 memBytes 需 Job 内存查询，随 P8 一并实现。
+- **遗留（已解决：M1 G 段）**：kernel.stats 的 memBytes 经 `Job.QueryMemory`
+  （QueryInformationJobObject 峰值内存）实现，harness stats-go 断言 memBytes > 0。
 
 ### P2 [已解决：M1 D 段] §8.1 依赖 Provider（uv/pnpm）
 - **M1 现状**：`runtime` 包 Provider 全量——`uvProvider`（OCTRUN_UV→PATH 探测；`uv pip compile` 生成
@@ -65,7 +66,7 @@
 | ManifestView / ExecSpec | `lifecycle/manifest.go`、`runtime/provider.go` | manifest 运行时视图与执行规格结构（§7.2/§7.1 无代码级定义）。 |
 | transport.Sink | `transport/session.go` | 插件会话回调定名 `OnSessionHandshake`（避免与 `fsm.Handler.OnHandshake` 同名冲突）。 |
 | ipc 裸 TCP NDJSON | `ipc/server.go` | M0 宿主信道用裸 TCP NDJSON（一行一帧）；WS upgrade 随 M2（文档 §5.4 未强制 M0 传输形态）。 |
-| kernel.stats 未实现 | `ipc/server.go` | §5.6 方法表含 kernel.stats，M0 面按计划仅 ping/version/list/start/stop/call；stats 随 M1 统计系统。 |
+| kernel.stats 已实现 | `ipc/server.go`、`lifecycle/manager.go` | §5.6 方法表含 kernel.stats，M1 G 段落地：`{plugins,running,crashes24h,memBytes}`（running=StateRunning 计数；crashes24h=registry 审计 24h 窗口 crashed/E_* 计数；memBytes=Job 峰值内存聚合，Unix 备用路径恒 0）。 |
 | gate 采集本体 | `lifecycle/gates.go` | `gate.capture_screen`/`gate.capture_audio` M1 只做 Check screen/mic + `-32601`（§13.2 接线），OS 采集动作本体随 M2 宿主（采集进程在宿主侧）落地。 |
 | gate.net 放行粒度 | `lifecycle/gates.go` | `gate.net_request` 以 network 位为执行闸（§13.2）；net/profile 细粒度放行规则随 M2+ 细化（文档外扩展）。 |
 | go 形态 entry 绝对路径 | `lifecycle/plugin.go` | Windows `exec.Command` 相对名只搜 PATH 不搜 `cmd.Dir`，spawn 时拼 `Dir/entry` 绝对路径（§7.1 开发态流程落地细节）。 |

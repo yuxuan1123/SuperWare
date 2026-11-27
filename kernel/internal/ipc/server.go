@@ -221,6 +221,10 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 	switch env.Method {
 	case "kernel.ping":
 		return respondOK(env.ID, map[string]bool{"pong": true}), nil
+	case "kernel.stats":
+		// §5.6 表：{plugins,running,crashes24h,memBytes}（M1 G 段 P8）。
+		st := s.mgr.Stats()
+		return respondOK(env.ID, st), nil
 	case "kernel.version":
 		return respondOK(env.ID, map[string]any{
 			"version":         config.SemVer(), // §4.5 单源

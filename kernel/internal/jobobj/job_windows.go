@@ -133,3 +133,22 @@ func (j *Job) Close() {
 	_ = windows.CloseHandle(j.handle)
 	j.handle = 0
 }
+
+// QueryMemory 查询 Job 峰值内存（PeakJobMemoryUsed，字节；§5.6
+// kernel.stats.memBytes 数据源，M1 G 段）。
+func (j *Job) QueryMemory() (int64, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.closed || j.handle == 0 {
+		return 0, fmt.Errorf("jobobj: Job 已关闭")
+	}
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	var retlen uint32
+	if err := windows.QueryInformationJobObject(
+		j.handle, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), &retlen,
+	); err != nil {
+		return 0, fmt.Errorf("jobobj: QueryInformationJobObject: %w", err)
+	}
+	return int64(info.PeakJobMemoryUsed), nil
+}
