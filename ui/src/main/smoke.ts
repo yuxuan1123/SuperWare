@@ -83,7 +83,7 @@ export async function runSmoke(
         });
         // 走真实 UI 链路：侧栏点击 oct.demo → PluginHost → openFrame + wire。
         for (let i = 0; i < 20; i++) {
-          const btn = [...document.querySelectorAll('button')].find(
+          const btn = [...document.querySelectorAll('.plugin-card')].find(
             (b) => (b.textContent || '').includes('Oct Demo'),
           );
           if (btn) { btn.click(); return 'CLICKED'; }

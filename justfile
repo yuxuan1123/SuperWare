@@ -13,6 +13,11 @@ default:
 # 从 schema/ 单源重新生成协议产物（幂等；生成物勿手改，CI 以 git diff --exit-code 校验一致）
 gen:
     go run ./tools/protogen all
+    go run ./tools/tokengen all
+
+# 设计令牌一致性检查（§12.8 单源：tokens.ts/plugin.css 与 ui-tokens.json 比对，CI 用）
+ui-check-tokens:
+    go run ./tools/tokengen check
 
 # 全套构建门禁（§4.4）：vet + 编译 + race 测试
 # 注意：本机缺 gcc 时 -race 不可跑，CI 自托管 runner 需预装 mingw（见 docs/PROBLEMS.md）

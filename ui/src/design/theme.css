@@ -1,0 +1,320 @@
+/* theme.css：宿主样式（§12.9 窗口 chrome 与全局布局 + §12.10 C 表业务组件类）。
+ * 令牌纪律（§12.6 U1）：本文件只引用 §12.8 令牌（-- 前缀 CSS 变量），
+ * 禁止散写色值字面量（H 段 uicheck 全仓扫描）。
+ * 组件类（A/B 表）在 ui/resources/theme/plugin.css（tokengen 生成，宿主插件同源）。
+ */
+@import '../../resources/theme/plugin.css';
+
+/* ---- 全局（§12.7 国风墨水：宣纸底 + 墨字 + 衬线栈） ---- */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  font-family: var(--font-serif);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- §12.9 窗口 chrome 与全局布局 ---- */
+.app-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.titlebar {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: 0 var(--sp-12);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-2);
+  -webkit-app-region: drag;
+  flex-shrink: 0;
+}
+.titlebar-logo {
+  font-size: var(--fs-16);
+  line-height: 1;
+}
+.titlebar-title {
+  letter-spacing: var(--ls-2);
+  font-size: var(--fs-14);
+  color: var(--ink-soft);
+}
+.titlebar-ctrls {
+  margin-left: auto;
+  display: flex;
+  -webkit-app-region: no-drag;
+}
+.titlebar-btn {
+  width: 40px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: filter var(--motion-trans);
+}
+.titlebar-btn:hover {
+  filter: brightness(var(--motion-bright));
+  background: var(--paper-2);
+}
+/* 关闭 hover 转朱砂（§12.9）。 */
+.titlebar-btn.is-close:hover {
+  background: var(--cinnabar);
+  color: var(--paper);
+}
+.app-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+/* 侧栏 200px（§12.9）：搜索 + 分组（F 段 tags 分组）+ 插件项 + 设置入口。 */
+.sidebar {
+  width: 200px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--line);
+  background: var(--paper-2);
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-search {
+  padding: var(--sp-10) var(--sp-12) var(--sp-8);
+}
+.sidebar-list {
+  flex: 1;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: var(--sp-8);
+}
+.sidebar-foot {
+  border-top: 1px solid var(--line);
+  padding: var(--sp-8) var(--sp-12);
+}
+.sidebar-foot button {
+  width: 100%;
+}
+
+/* 内容区（§12.9）：背景 --paper，四周留白 20px（Panel）。 */
+.content {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.content-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 状态栏 24px（§12.9）：内核状态点 · 插件状态摘要 · 版本。 */
+.statusbar {
+  height: 24px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: 0 var(--sp-12);
+  font-size: var(--fs-12);
+  color: var(--ink-soft);
+  background: var(--paper-2);
+}
+.statusbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+}
+.statusbar-center {
+  flex: 1;
+  text-align: center;
+}
+.statusbar-right {
+  color: var(--ink-faint);
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--rd-999);
+  display: inline-block;
+}
+.status-dot.is-healthy {
+  background: var(--celadon);
+}
+.status-dot.is-error {
+  background: var(--cinnabar);
+}
+
+/* ---- §12.10 C 表业务组件类（宿主专用） ---- */
+
+/* PluginCard：侧栏项（icon 32 + 名称 + 状态点；悬停展开操作）。 */
+.plugin-card {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-8) var(--sp-10);
+  border-radius: var(--rd-10);
+  cursor: pointer;
+}
+.plugin-card:hover {
+  background: var(--paper-2);
+  filter: brightness(var(--motion-bright));
+}
+.plugin-card.is-active {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.plugin-card-icon {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-16);
+  color: var(--ink-soft);
+}
+.plugin-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plugin-actions {
+  display: none;
+  gap: var(--sp-4);
+}
+.plugin-card:hover .plugin-actions {
+  display: flex;
+}
+
+/* SettingsSection：设置面板骨架（§12.4 A–L 全部由它拼装）。 */
+.sett {
+  padding: var(--sp-16) 0;
+}
+.sett-head {
+  font-size: var(--fs-16);
+  letter-spacing: var(--ls-3);
+  color: var(--ink);
+  margin: 0 0 var(--sp-12);
+}
+.sett-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-12);
+  padding: var(--sp-10) 0;
+  border-bottom: 1px solid var(--line);
+}
+.sett-name {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.sett-title {
+  font-size: var(--fs-14);
+  color: var(--ink);
+}
+.sett-desc {
+  font-size: var(--fs-12);
+  color: var(--ink-faint);
+}
+.sett-btn {
+  display: flex;
+  gap: var(--sp-8);
+}
+
+/* HotkeyEditor：冲突标红（E_HOTKEY_CONFLICT 文案，§12.5）。 */
+.hotkey-editor {
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: var(--rd-9);
+  padding: var(--sp-8) var(--sp-10);
+  font-size: var(--fs-14);
+  color: var(--ink);
+  cursor: text;
+  outline: none;
+}
+.hotkey-editor:focus {
+  border-color: var(--gold);
+}
+.hotkey-editor.is-conflict {
+  border-color: var(--cinnabar);
+  color: var(--cinnabar);
+}
+
+/* PaletteItem：命令面板项。 */
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-10);
+  padding: var(--sp-10) var(--sp-12);
+  border-radius: var(--rd-10);
+  cursor: pointer;
+}
+.palette-item:hover {
+  background: var(--paper-2);
+}
+.palette-icon {
+  color: var(--ink-soft);
+  font-size: var(--fs-16);
+}
+.palette-command {
+  color: var(--ink);
+}
+.palette-plugin {
+  color: var(--ink-faint);
+  font-size: var(--fs-12);
+}
+.palette-shortcut {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--rd-7);
+  padding: var(--sp-4) var(--sp-8);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--ink-soft);
+}
+
+/* OverlayFrame：overlay 窗骨架（透明 + 置顶 + 穿透策略 + 相位，§12.3 方式 3）。 */
+.overlay-frame {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.overlay-frame.phase-ready {
+  pointer-events: auto;
+}
+.overlay-frame.phase-closing {
+  opacity: 0;
+  transition: opacity var(--motion-trans);
+}
+
+/* 欢迎页（home 面板占位）。 */
+.welcome {
+  padding: var(--sp-20);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+}
+.welcome-title {
+  font-size: var(--fs-20);
+  letter-spacing: var(--ls-3);
+  margin: 0;
+  color: var(--ink);
+}
+.welcome-text {
+  color: var(--ink-soft);
+  margin: 0;
+}

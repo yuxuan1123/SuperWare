@@ -170,10 +170,18 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 
 ### 完成判据
 
-- [ ] `just gen` 幂等：重跑后 `git diff --exit-code` 干净。
-- [ ] `pnpm -C ui test` 组件测试全绿（14+3+6 组件）；三禁令在组件代码注释出现（`grep` 可查）。
-- [ ] 色值散写检测（H 段 CI）：`ui/src/**` 无 `#hex`/`rgba(` 字面量（tokens 文件除外）。
-- [ ] `plugin.css` 与 `tokens.ts` 令牌一致（生成器比对，H 段 CI）。
+- [x] `just gen` 幂等：重跑后 `git diff --exit-code` 干净。
+- [x] `pnpm -C ui test` 组件测试全绿（14+4+6 组件）；三禁令在组件代码注释出现（`grep` 可查）。
+- [x] 色值散写检测（H 段 CI 全仓版；D 段先行版已落 `components/design.test.ts`）：组件 `.tsx` 无 `#hex`/`rgba(` 字面量（tokens 白名单外）。
+- [x] `plugin.css` 与 `tokens.ts` 令牌一致（同一生成器 tokengen 产出 + `just ui-check-tokens` 比对；H 段 CI 接线）。
+
+**D 段实测记录（2026-11-27）**：
+
+1. `schema/ui-tokens.json` 三层（用户裁决方案）：primitive 单值阶组（字号 5/字距 3/间距 7/圆角 6/动效 5 + 字体两串）→ semantic 明暗双值 14 枚（§12.8 全表双向校验）→ component A 基元 14 + B 布局 4（§12.10 变体/状态全枚举，值以 `--token` 引用；C 表 6 组件只引用不建层，其类在 `ui/src/design/theme.css`）。
+2. `tools/tokengen/main.go`：加载→校验（semantic 全表双向一致、component 引用存在性缺失即失败、component 层禁色值字面量）→ 双产物 `ui/src/design/tokens.ts` + `ui/resources/theme/plugin.css`（同一生成器，无时间戳、字母/数值序稳定）。`just gen` 重跑 `git diff --exit-code` 干净（实测）；`just ui-check-tokens` = 生成后比对。单测 6 项（缺引用/色值/缺枚/多枚/幂等+var 引用/字体映射）。
+3. 组件库 24 文件（§12.10 一组件一文件）：base 14 + layout 4 + app 6，`components/index.ts` 统一出口（三禁令注释在 Button/Card/CodeBlock 与 index.ts）。vitest 50 项全过（含组件 25 项：变体渲染/禁用态/loading/error/3s Toast/300ms Tooltip/Esc Dialog/归一化/冲突标红 + design.test 散写 grep）。typecheck 0 error。
+4. 就近映射（用户约束①，已登记 PROBLEMS.md）：Toast 四态 info→ink-soft/success→celadon/warn→cinnabar-soft/error→cinnabar；ProgressBar 条纹 gold/paper 交替；Dialog 遮罩 = --ink 独立层 + opacity 0.32；Tag 状态点 currentColor 随变体。**无新色值**。
+5. App.tsx 去散写样式：布局骨架（§12.9 titlebar/sidebar/statusbar）与 C 表类全走 theme.css（零色值字面量），侧栏换 PluginCard、状态栏换 StatusBar、欢迎页 EmptyState。vitest include 补 `.test.tsx`（原只收 `.ts`，组件测试未被收集——已修）。
 
 ---
 

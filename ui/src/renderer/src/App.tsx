@@ -1,13 +1,16 @@
-// App.tsx：B 段最小渲染 + C 段 iframe 承载（§12.9 布局骨架占位；
-// F 段补全主窗 chrome 与 PluginCard）。
-// 侧栏：插件列表（plugin.list 镜像）→ 点击选中 → 内容区懒加载 iframe。
+// App.tsx：主窗布局（§12.9 titlebar/sidebar/content/statusbar）由 theme.css 类
+// 与组件库拼装（§12.6 U2 组件即契约）；内容区承载插件 iframe（C 段）。
+// F 段接线：titlebar 窗口控制（win-proxy min/max/close）、无边框窗口、
+// 侧栏 tags 分组、命令面板。所有样式经令牌，禁散写色值（§12.6 U1）。
 import { useEffect, useState } from 'react'
 import { openFrame, makeEventForwarder } from './frame-bridge'
 import { useKernelStore } from './store/kernel'
+import { PluginCard, StatusBar, EmptyState } from './components'
 
 interface PluginSummary {
   id?: string
   name?: string
+  state?: string
 }
 
 /** FrameMount：把 frame-bridge 创建的 iframe 挂进 React 树（ref 回调挂载，
@@ -16,7 +19,7 @@ function FrameMount({ iframe }: { iframe: HTMLIFrameElement }): React.JSX.Elemen
   const ref = (el: HTMLDivElement | null): void => {
     if (el && el.childElementCount === 0) el.appendChild(iframe)
   }
-  return <div ref={ref} style={{ height: '100%' }} />
+  return <div ref={ref} className="content-host" />
 }
 
 /** PluginHost：选中插件 → 懒加载 iframe（§12.3 方式 1；首次展开才设 src）。 */
@@ -57,9 +60,24 @@ function PluginHost({ pluginId }: { pluginId: string }): React.JSX.Element {
     }
   }, [pluginId])
 
-  if (failed) return <p style={{ color: '#b6453c' }}>插件 UI 加载失败</p>
-  if (!opened) return <p style={{ color: '#9a8f80' }}>加载插件 UI…</p>
+  if (failed) return <p className="welcome-text">插件 UI 加载失败</p>
+  if (!opened) return <p className="welcome-text">加载插件 UI…</p>
   return <FrameMount iframe={opened.iframe} />
+}
+
+/** 侧栏项状态点：映射 plugin.state → Tag 变体（§12.10 Tag 语义）。 */
+function stateToTag(state?: string): 'on' | 'off' | 'done' | 'warn' {
+  switch (state) {
+    case 'running':
+      return 'on'
+    case 'stopped':
+      return 'off'
+    case 'crashed':
+    case 'error':
+      return 'warn'
+    default:
+      return 'off'
+  }
 }
 
 export default function App(): React.JSX.Element {
@@ -70,78 +88,66 @@ export default function App(): React.JSX.Element {
   useEffect(() => useKernelStore.getState().init(), [])
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
-      <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-        <aside
-          style={{
-            width: 200,
-            borderRight: '1px solid #e3dcd2',
-            padding: 12,
-            background: '#faf7f2',
-            overflow: 'auto',
-          }}
-        >
-          <h3 style={{ margin: '0 0 12px' }}>插件（{plugins.length}）</h3>
-          {plugins.length === 0 && (
-            <p style={{ color: '#9a8f80', fontSize: 13 }}>暂无插件（F 段：tags 分组 + PluginCard）</p>
-          )}
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+    <div className="app-frame">
+      <header className="titlebar">
+        <span className="titlebar-logo" aria-hidden="true">
+          ◇
+        </span>
+        <span className="titlebar-title">SuperWare</span>
+        <div className="titlebar-ctrls">
+          <button type="button" className="titlebar-btn" aria-label="最小化">
+            ─
+          </button>
+          <button type="button" className="titlebar-btn" aria-label="最大化">
+            □
+          </button>
+          <button type="button" className="titlebar-btn is-close" aria-label="关闭">
+            ×
+          </button>
+        </div>
+      </header>
+      <div className="app-body">
+        <aside className="sidebar">
+          <div className="sidebar-search">
+            <input className="field-input" placeholder="搜索插件（F 段）" disabled />
+          </div>
+          <ul className="sidebar-list">
             {plugins.map((p) => (
-              <li key={p.id}>
-                <button
-                  onClick={() => setActiveId(p.id ?? null)}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '6px 10px',
-                    border: 'none',
-                    borderRadius: 6,
-                    cursor: 'pointer',
-                    background: activeId === p.id ? '#e8e0d2' : 'transparent',
-                  }}
-                >
-                  {p.name ?? p.id}
-                </button>
+              <li key={p.id} style={{ listStyle: 'none' }}>
+                <PluginCard
+                  name={p.name ?? p.id ?? ''}
+                  status={stateToTag(p.state)}
+                  active={activeId === p.id}
+                  onSelect={() => setActiveId(p.id ?? null)}
+                />
               </li>
             ))}
           </ul>
+          <div className="sidebar-foot">
+            <button type="button" className="btn btn-ghost">
+              设置（E 段）
+            </button>
+          </div>
         </aside>
-        <main style={{ flex: 1, padding: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <main className="content">
           {activeId ? (
             <PluginHost pluginId={activeId} />
           ) : (
-            <div style={{ padding: 8 }}>
-              <h2 style={{ margin: 0 }}>SuperWare 宿主</h2>
-              <p style={{ color: '#6d6457' }}>
-                选中左侧插件打开其 UI（E 段：设置面板；F 段：命令面板）
-              </p>
+            <div className="welcome">
+              <h2 className="welcome-title">SuperWare 宿主</h2>
+              <EmptyState
+                icon={<span aria-hidden="true">◇</span>}
+                message="选中左侧插件打开其 UI（E 段：设置面板；F 段：命令面板）"
+              />
             </div>
           )}
         </main>
       </div>
-      <footer
-        style={{
-          height: 24,
-          borderTop: '1px solid #e3dcd2',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '0 12px',
-          fontSize: 12,
-          background: '#faf7f2',
-        }}
-      >
-        <span
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: '50%',
-            background: connected ? '#2f7d68' : '#b6453c',
-          }}
-        />
-        <span>{connected ? `内核已连接 :${port ?? '?'}` : '内核未连接（重连中…）'}</span>
-        <span style={{ marginLeft: 'auto', color: '#9a8f80' }}>octplugin-host 2.0.0</span>
-      </footer>
+      <StatusBar
+        kernelHealthy={connected}
+        pluginSummary={connected ? `内核已连接 :${port ?? '?'}` : '内核未连接（重连中…）'}
+        version="octplugin-host 2.0.0"
+      />
     </div>
   )
 }

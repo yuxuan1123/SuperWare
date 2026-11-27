@@ -106,6 +106,9 @@
 | 宿主 CSP dev 豁免 | `ui/src/main/windows.ts` | §12.2 CSP 经 onHeadersReceived 仅对生产加载（file://）注入；dev 模式（Vite dev server）不注入——HMR 的 `ws://localhost:*` 与 `connect-src ws://127.0.0.1:*` 冲突。冒烟/验收在 build 产物执行，CSP 行为与生产一致（B 段实测）。 |
 | CSP 与 iframe 内嵌矛盾（**已裁决：回写 §12.2**） | `ui/src/main/windows.ts` | §12.2 CSP 原串未含 frame-src，回落 default-src 'self' 拦截 §12.3 插件页 iframe（实测 `ERR_BLOCKED_BY_CSP`）；多 CSP 响应头为交集语义，无法用第二头放行。M2 C 段执行已增补 `frame-src http://127.0.0.1:*`（windows.test 快照同步）。已裁决：回写 §12.2 正文。 |
 | 宿主冒烟探针 | `ui/src/main/smoke.ts` | `--smoke` 模式：主窗加载后注入 WS/fetch 探测脚本 + console CSP violation 采集，验证「CSP 生效且不拦 WS」。B 段起随 build 产物运行（`electron out/main/index.js --smoke`），文档未规定冒烟载体，自设计。 |
+| D 段组件就近映射（§12.10 无精确色值处，M2 D 段定案） | `schema/ui-tokens.json` | 按用户约束「只用 §12.8 已有语义色就近落」：Toast 四态 info→--ink-soft / success→--celadon / warn→--cinnabar-soft / error→--cinnabar（warn 与 Tag.warn=朱砂同系浅色区分）；ProgressBar 确定填充→--celadon、不确定条纹→--gold/--paper 交替；Dialog 遮罩→--ink 独立层 + opacity 0.32；Tag 状态点→currentColor 随变体。 |
+| D 段无令牌数值字面量 | `schema/ui-tokens.json` | §12.8 动效阶只含 .18s/.06s：Spinner 旋转 .8s、不确定条纹 1s、Tooltip 300ms（JS 侧）、Dialog 遮罩 opacity 0.32、minWidth 320px 等为组件规格字面量（非色值，散写检测只查色值/字号）。 |
+| shadow 暗色值 | `schema/ui-tokens.json` | §12.8 表「--shadow 暗：同参数加深」未给精确值，就近取 `0 10px 30px -18px rgba(0,0,0,.55)`（同参数、色加深）。 |
 
 ## 3. M0 方法面（按已批准计划）
 
