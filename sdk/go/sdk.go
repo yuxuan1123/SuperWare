@@ -1,0 +1,454 @@
+// Package sdk 是 SuperWare 官方 Go 插件 SDK（§11.4）。
+//
+// 约定（§11.1 MUST）：
+//  1. 首行接管 stdout（Main 内部处理；插件不得自行写 stdout）
+//  2. ping/shutdown 走快路径（读循环内直接应答，不投 worker）
+//  3. 业务 handler 投独立 goroutine（长任务不阻塞读循环）
+//  4. 写操作加锁串行化（多 goroutine 并发输出无半帧，§5.2-9）
+//  5. 测试钩子经 MainOpts 注入（生产插件不感知，§14.2 坏帧矩阵）
+package sdk
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Handler 是插件业务方法实现（经 <functions[].method> 路由，§5.6.2）。
+// 返回 error 时 SDK 回插件错误帧（code 走 errs 语义，见 Error 结构）。
+type Handler func(params json.RawMessage, ch *Channel) (any, error)
+
+// Error 是插件回给内核的错误（对应 JSON-RPC error 对象）。
+type Error struct {
+	Code    int        `json:"code"`
+	Message string     `json:"message"`
+	Data    *ErrorData `json:"data,omitempty"`
+}
+
+// ErrorData 是错误附加数据（diag 为诊断码）。
+type ErrorData struct {
+	Diag string `json:"diag"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// MainOpts 是 Main 的可选项（测试钩子为主，生产插件通常零值）。
+type MainOpts struct {
+	// Silent：不发握手首帧（内核 E_HANDSHAKE_TIMEOUT，§14.2 silent 模式）。
+	Silent bool
+	// Contaminate：握手前向 stdout 写一行非 JSON（§14.2 contaminate 模式）。
+	Contaminate string
+	// Oversize：握手前写 9MB 超长行（§14.2 oversize 模式）。
+	Oversize bool
+	// WrongToken：握手 token 用 48 个 '0'（§14.2 wrongtoken 模式）。
+	WrongToken bool
+	// DisablePing：ping 不应答（§14.2 busyexceed 模式配合使用）。
+	DisablePing bool
+	// CrashAfterHandshake：握手成功后 os.Exit(1)（§14.2 crash 模式）。
+	CrashAfterHandshake bool
+	// OnReady：握手成功后、读循环前回调（业务初始化：gate 请求、
+	// busy 声明、spawn 等）。
+	OnReady func(ch *Channel)
+}
+
+// envelope 是协议信封（解析侧）。
+type envelope struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+	Result  json.RawMessage `json:"result"`
+	Error   *struct {
+		Code    int             `json:"code"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
+	} `json:"error"`
+}
+
+// runner 是 SDK 运行时（Main/Run 共享）。
+type runner struct {
+	handlers map[string]Handler
+	opts     MainOpts
+	ch       *Channel
+
+	in    io.Reader // 读循环输入（默认 os.Stdin；测试注入）
+	outMu sync.Mutex
+	out   io.Writer // 协议输出（默认 os.Stdout；测试注入）
+
+	seq atomic.Int64
+}
+
+// Channel 是插件侧的通信句柄（§11.4）。
+type Channel struct {
+	r  *runner
+	ch chan *envelope // 响应投递队列（按 seq 对应）
+}
+
+// Main 启动 SDK 主循环（§11.4）：接管 stdout、握手、读循环、
+// ping/shutdown 快路径、业务 handler 投 worker。阻塞至退出。
+func Main(handlers map[string]Handler, opts MainOpts) {
+	// §11.1-1：Go 侧第一行把标准 log 改道 stderr（stdout 专属协议流）。
+	log.SetOutput(os.Stderr)
+	runWithHandlers(handlers, opts)
+}
+
+// Run 启动型插件入口（无 handler 注册，纯业务主循环，§11.4）。
+func Run(ctx context.Context, pluginDir string, main func(*Channel)) {
+	_ = ctx
+	_ = pluginDir
+	r := newRunner(nil, MainOpts{})
+	r.handshake()
+	done := make(chan struct{})
+	go func() {
+		r.readLoop()
+		close(done)
+	}()
+	if main != nil {
+		main(r.ch)
+	}
+	<-done
+}
+
+// newRunner 构造运行时（读循环/发送器/响应队列装配）。
+func newRunner(handlers map[string]Handler, opts MainOpts) *runner {
+	r := &runner{
+		handlers: handlers,
+		opts:     opts,
+		in:       os.Stdin,
+		out:      os.Stdout,
+	}
+	ch := &Channel{ch: make(chan *envelope, 64)}
+	ch.r = r
+	r.ch = ch
+	return r
+}
+
+// runWithHandlers 是统一主循环：测试钩子 → 握手 → OnReady → 读循环。
+func runWithHandlers(handlers map[string]Handler, opts MainOpts) {
+	r := newRunner(handlers, opts)
+
+	// 测试钩子（§14.2）：坏帧注入必须在握手之前。
+	if opts.Contaminate != "" {
+		fmt.Fprintln(os.Stdout, opts.Contaminate)
+	}
+	if opts.Oversize {
+		os.Stdout.Write(make([]byte, 9*1024*1024))
+		os.Stdout.Write([]byte("\n"))
+	}
+	if !opts.Silent {
+		r.handshake()
+	}
+	if opts.CrashAfterHandshake {
+		os.Exit(1)
+	}
+	// 读循环先行：OnReady 里的 gate 请求/busy 声明需要读循环收取响应。
+	done := make(chan struct{})
+	go func() {
+		r.readLoop()
+		close(done)
+	}()
+	if opts.OnReady != nil {
+		opts.OnReady(r.ch)
+	}
+	<-done
+}
+
+// handshake 发送 §5.3 握手帧（token 来自 OCT_CHANNEL_TOKEN）。
+func (r *runner) handshake() {
+	token := os.Getenv("OCT_CHANNEL_TOKEN")
+	if r.opts.WrongToken {
+		token = strings.Repeat("0", 48)
+	}
+	r.send(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "$/handshake",
+		"params": map[string]any{
+			"protocolVersion": 2,
+			"token":           token,
+			"capabilities":    []string{},
+		},
+	})
+}
+
+// readLoop 读 stdin 循环：ping/shutdown 快路径直接应答，
+// 业务方法投 worker goroutine（§11.1-2/3）；响应帧投递等待队列。
+func (r *runner) readLoop() {
+	in := bufio.NewReader(r.in)
+	for {
+		line, err := in.ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		var env envelope
+		if json.Unmarshal(line, &env) != nil {
+			continue
+		}
+		if env.Method == "" {
+			// 响应/错误帧（§5.1：有 id 无 method）→ 投递等待队列。
+			select {
+			case r.ch.ch <- &env:
+			default:
+				// 队列满：无等待方，丢弃（串行调用模型下不出现）。
+			}
+			continue
+		}
+		switch env.Method {
+		case "ping":
+			if !r.opts.DisablePing {
+				r.respond(env.ID, map[string]any{"pong": true})
+			}
+		case "shutdown":
+			r.respond(env.ID, map[string]any{})
+			return
+		default:
+			h := r.handlers[env.Method]
+			if h == nil {
+				r.respondErr(env.ID, -32601, "method not found: "+env.Method)
+				continue
+			}
+			// 业务 handler 投 worker（长任务不阻塞读循环，§11.1-3）。
+			go func(env envelope) {
+				res, err := h(env.Params, r.ch)
+				if err != nil {
+					var ee *Error
+					if errors.As(err, &ee) {
+						r.respondErr(env.ID, ee.Code, ee.Message)
+						return
+					}
+					r.respondErr(env.ID, -32603, err.Error())
+					return
+				}
+				r.respond(env.ID, res)
+			}(env)
+		}
+	}
+}
+
+// send 写一行 JSON（§5.1 NDJSON；写锁串行化，§11.1-4/§5.2-9）。
+func (r *runner) send(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	r.outMu.Lock()
+	defer r.outMu.Unlock()
+	_, err = r.out.Write(append(b, '\n'))
+	return err
+}
+
+// respond 成功帧（§5.1：id 原样回显）。
+func (r *runner) respond(id json.RawMessage, result any) {
+	_ = r.send(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+// respondErr 错误帧。
+func (r *runner) respondErr(id json.RawMessage, code int, msg string) {
+	_ = r.send(map[string]any{
+		"jsonrpc": "2.0", "id": id,
+		"error": map[string]any{"code": code, "message": msg},
+	})
+}
+
+// waitFor 等待指定 id 的响应（丢弃不匹配的——单线程业务场景安全）。
+func (ch *Channel) waitFor(ctx context.Context, id int64) (*envelope, error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case env := <-ch.ch:
+			if string(env.ID) == fmt.Sprintf(`%d`, id) {
+				return env, nil
+			}
+			// 其他 id 的响应：丢弃（多路并发调用场景由上层按序消费；
+			// 文档外扩展：SDK 面向单线程调用模型，§11 示例均为串行）。
+		}
+	}
+}
+
+// Call 跨插件调用 registry.call（§11.4）。
+func (ch *Channel) Call(ctx context.Context, target string, params any) (any, error) {
+	r := ch.r
+	id := r.seq.Add(1)
+	if err := r.send(map[string]any{
+		"jsonrpc": "2.0", "id": id, "method": "registry.call",
+		"params": map[string]any{"name": target, "params": params},
+	}); err != nil {
+		return nil, err
+	}
+	env, err := ch.waitFor(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if env.Error != nil {
+		return nil, &Error{Code: env.Error.Code, Message: env.Error.Message}
+	}
+	var out any
+	if err := json.Unmarshal(env.Result, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Emit 广播自定义事件（event.emit，§5.7）。
+func (ch *Channel) Emit(event string, data any) error {
+	r := ch.r
+	id := r.seq.Add(1)
+	if err := r.send(map[string]any{
+		"jsonrpc": "2.0", "id": id, "method": "event.emit",
+		"params": map[string]any{"type": event, "data": data},
+	}); err != nil {
+		return err
+	}
+	_, err := ch.waitFor(context.Background(), id)
+	return err
+}
+
+// Busy 声明 busy（sdk.busy，§6.5）；返回 release 用于退出 busy。
+func (ch *Channel) Busy(ctx context.Context, max time.Duration) (release func(), err error) {
+	r := ch.r
+	id := r.seq.Add(1)
+	if err := r.send(map[string]any{
+		"jsonrpc": "2.0", "id": id, "method": "sdk.busy",
+		"params": map[string]any{"maxBusyMs": max.Milliseconds()},
+	}); err != nil {
+		return nil, err
+	}
+	if _, err := ch.waitFor(ctx, id); err != nil {
+		return nil, err
+	}
+	var released atomic.Bool
+	return func() {
+		if released.Swap(true) {
+			return
+		}
+		rid := r.seq.Add(1)
+		_ = r.send(map[string]any{
+			"jsonrpc": "2.0", "id": rid, "method": "sdk.busy",
+			"params": map[string]any{"maxBusyMs": 0},
+		})
+		_, _ = ch.waitFor(ctx, rid)
+	}, nil
+}
+
+// HomeDir 返回 OCT_PLUGIN_HOME（只读插件目录，§5.5）。
+func (ch *Channel) HomeDir() string { return envOr("OCT_PLUGIN_HOME", ".") }
+
+// DataDir 返回 OCT_PLUGIN_DATA（可写数据目录，§5.5）。
+func (ch *Channel) DataDir() string { return envOr("OCT_PLUGIN_DATA", ".") }
+
+// CacheDir 返回 OCT_PLUGIN_CACHE（缓存目录，§5.5；未注入时回退 data/cache）。
+func (ch *Channel) CacheDir() string {
+	if v := os.Getenv("OCT_PLUGIN_CACHE"); v != "" {
+		return v
+	}
+	return filepath.Join(ch.DataDir(), "cache")
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+// Gate 返回内核 gate 客户端（§13.2 权限接线）。
+func (ch *Channel) Gate() *GateClient { return &GateClient{ch: ch} }
+
+// GateClient 是 gate.* 的客户端封装（§11.4）。
+type GateClient struct{ ch *Channel }
+
+// ReadFile 读文件（gate.file_read，§13.2 强制 Check file_read）。
+func (g *GateClient) ReadFile(ctx context.Context, path string) (content string, err error) {
+	res, e := g.request(ctx, "gate.file_read", map[string]any{"path": path})
+	if e != nil {
+		return "", e
+	}
+	var out struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(res, &out); err != nil {
+		return "", err
+	}
+	return out.Content, nil
+}
+
+// WriteFile 写文件（gate.file_write，§13.2 强制 Check file_write）。
+func (g *GateClient) WriteFile(ctx context.Context, path, content string) error {
+	_, err := g.request(ctx, "gate.file_write", map[string]any{"path": path, "content": content})
+	return err
+}
+
+// FileExists 判存在（gate.file_exists，§13.2 同样 Check file_read）。
+func (g *GateClient) FileExists(ctx context.Context, path string) (bool, error) {
+	res, err := g.request(ctx, "gate.file_exists", map[string]any{"path": path})
+	if err != nil {
+		return false, err
+	}
+	var out struct {
+		Exists bool `json:"exists"`
+	}
+	if err := json.Unmarshal(res, &out); err != nil {
+		return false, err
+	}
+	return out.Exists, nil
+}
+
+// Exec 执行命令（gate.execute_command，§13.2 不经 shell）。
+func (g *GateClient) Exec(ctx context.Context, argv []string, timeoutMs int64) (any, error) {
+	params := map[string]any{"argv": argv}
+	if timeoutMs > 0 {
+		params["timeoutMs"] = timeoutMs
+	}
+	return g.request(ctx, "gate.execute_command", params)
+}
+
+// NetRequest 联网（gate.net_request，§13.2 唯一联网通道）。
+func (g *GateClient) NetRequest(ctx context.Context, params map[string]any) (any, error) {
+	return g.request(ctx, "gate.net_request", params)
+}
+
+// ModelEnsure 确保模型就绪（gate.model_ensure，§13.2）。
+func (g *GateClient) ModelEnsure(ctx context.Context, params map[string]any) (any, error) {
+	return g.request(ctx, "gate.model_ensure", params)
+}
+
+// Spawn 派生子进程（gate.spawn，§13.2 进程由内核代生纳入 Job 树）。
+func (g *GateClient) Spawn(ctx context.Context, params map[string]any) (any, error) {
+	return g.request(ctx, "gate.spawn", params)
+}
+
+// request 发 gate 请求并返回 result；error 帧转 *Error。
+func (g *GateClient) request(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	r := g.ch.r
+	id := r.seq.Add(1)
+	if err := r.send(map[string]any{
+		"jsonrpc": "2.0", "id": id, "method": method, "params": params,
+	}); err != nil {
+		return nil, err
+	}
+	env, err := g.ch.waitFor(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if env.Error != nil {
+		var diag string
+		var ed struct {
+			Diag string `json:"diag"`
+		}
+		if json.Unmarshal(env.Error.Data, &ed) == nil {
+			diag = ed.Diag
+		}
+		return nil, &Error{Code: env.Error.Code, Message: env.Error.Message, Data: &ErrorData{Diag: diag}}
+	}
+	return env.Result, nil
+}

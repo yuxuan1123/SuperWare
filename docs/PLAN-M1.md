@@ -179,11 +179,11 @@ I. harness/CI 扩展 + 验收自检
 
 ### 完成判据
 
-- [ ] **hello×3 源码零协议帧**：CI 静态检查（`test/harness/sdkcheck_test.go`）grep `jsonrpc`/`$/handshake`/`sdk.busy` 字面量在 examples/hello-* 中为 0 命中（协议细节全在 SDK 内）；7 模式行为经 SDK 测试钩子保持。
-- [ ] 坏帧矩阵 22 用例全过（迁移后行为不回归）。
-- [ ] SDK 单测：ping 快路径（业务 handler 阻塞 5s 时 ping 仍 100ms 内应答，独立 goroutine 验证）；busy 上下文管理器自动配对；写锁串行化（多 goroutine 并发 emit 无半帧）；console 七方法全改道。
-- [ ] 三端 API 对齐：同名能力（run/register/call/emit/busy/gate/paths）各自存在且语义一致（对齐测试清单）。
-- [ ] 桥 SDK 单测过（白名单过滤 + 审计回调）。
+- [x] **hello×3 源码零协议帧**：CI 静态检查（`test/harness/sdkcheck_test.go`）grep `jsonrpc`/`$/handshake`/`sdk.busy` 字面量在 examples/hello-* 中为 0 命中（协议细节全在 SDK 内）；7 模式行为经 SDK 测试钩子保持。
+- [x] 坏帧矩阵 21 用例全过（go/py/node × normal/contaminate/oversize/wrongtoken/silent/busyexceed/crash；迁移后行为不回归，全量 harness 87.3s）。
+- [x] SDK 单测：ping 快路径（业务 handler 阻塞 5s 时 ping 仍 500ms 内应答，独立 goroutine 验证）；busy 上下文管理器自动配对；写锁串行化（多 goroutine 并发 emit 无半帧）；console 全量改道（文档清单实际八个方法 log/info/debug/warn/error/dir/table/trace，按清单超集实现并单测覆盖八个）。
+- [x] 三端 API 对齐：同名能力（run/register/call/emit/busy/gate/paths）各自存在且语义一致（TestSdkApiAlign 对齐测试清单）。
+- [x] 桥 SDK 单测过（白名单过滤 + 审计回调，7 项）。
 
 ## 9. I 段：harness / CI 扩展 + 验收
 

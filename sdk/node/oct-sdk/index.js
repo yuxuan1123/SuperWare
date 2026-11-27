@@ -1,0 +1,280 @@
+// oct-sdk：SuperWare 官方 Node 插件 SDK（§11.3）。
+//
+// 约定（§11.1 MUST）：
+//  1. 模块加载即接管 stdout（console 七方法全量重写 stderr，§11.3）
+//  2. 探活/关闭走读循环快路径，业务 handler 不阻塞读循环
+//  3. 写操作加锁串行化（§5.2-9）
+//  4. busy 经 busy(maxMs, fn) 封装（§6.5-4 禁止手工配对）
+//  5. 测试钩子经 runOpts 注入（生产插件不感知，§14.2 坏帧矩阵）
+//
+// 用法：
+//   const oct = require("./oct-sdk");
+//   oct.register("echo", (params, channel) => ({ text: params.text }));
+//   oct.run({}, (channel, args) => {});
+"use strict";
+
+const readline = require("readline");
+
+// §11.1-1：模块加载即接管 stdout——console 七方法全量重写 stderr
+// （只改 log 会漏 info/debug，§11.3/§17-3）。
+["log", "info", "debug", "warn", "error", "dir", "table", "trace"].forEach(
+  (m) => (console[m] = (...args) =>
+    process.stderr.write(
+      args.map((a) =>
+        typeof a === "string" ? a : safeStringify(a)
+      ).join(" ") + "\n"
+    ))
+);
+
+function safeStringify(v) {
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
+// ---- 协议发送（写锁串行化）----
+
+const outLock = new (require("events").EventEmitter)();
+let outBusy = false;
+let outQueue = [];
+
+function send(obj) {
+  outQueue.push(JSON.stringify(obj) + "\n");
+  flush();
+}
+
+function flush() {
+  if (outBusy) return;
+  const line = outQueue.shift();
+  if (line === undefined) return;
+  outBusy = true;
+  process.stdout.write(line, () => {
+    outBusy = false;
+    flush();
+  });
+}
+
+let seq = 0;
+function nextId() {
+  seq += 1;
+  return seq;
+}
+
+// ---- 运行时 ----
+
+const handlers = new Map();
+const pending = new Map(); // id -> {resolve, reject}
+
+class SDKError extends Error {
+  constructor(code, message, diag) {
+    super(message);
+    this.code = code;
+    this.diag = diag || "";
+  }
+}
+
+function deliver(env) {
+  const waiter = pending.get(String(env.id));
+  if (!waiter) return;
+  pending.delete(String(env.id));
+  if (env.error) {
+    const diag = (env.error.data && env.error.data.diag) || "";
+    waiter.reject(new SDKError(env.error.code, env.error.message, diag));
+  } else {
+    waiter.resolve(env.result);
+  }
+}
+
+function request(method, params, timeoutMs) {
+  const id = nextId();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(String(id));
+      reject(new Error(`${method} 响应超时`));
+    }, timeoutMs || 30000);
+    pending.set(String(id), {
+      resolve: (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      reject: (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    });
+    send({ jsonrpc: "2.0", id, method, params });
+  });
+}
+
+function respond(id, result) {
+  send({ jsonrpc: "2.0", id, result });
+}
+
+function respondErr(id, code, message) {
+  send({ jsonrpc: "2.0", id, error: { code, message } });
+}
+
+// ---- Channel / Gate ----
+
+class GateClient {
+  constructor(channel) {
+    this._ch = channel;
+  }
+  readFile(path, timeoutMs) {
+    return request("gate.file_read", { path }, timeoutMs).then((r) => (r || {}).content || "");
+  }
+  writeFile(path, content, timeoutMs) {
+    return request("gate.file_write", { path, content }, timeoutMs);
+  }
+  fileExists(path, timeoutMs) {
+    return request("gate.file_exists", { path }, timeoutMs).then((r) => Boolean((r || {}).exists));
+  }
+  exec(argv, timeoutMs) {
+    const params = { argv };
+    if (timeoutMs > 0) params.timeoutMs = timeoutMs;
+    return request("gate.execute_command", params);
+  }
+  modelEnsure(params, timeoutMs) {
+    return request("gate.model_ensure", params, timeoutMs || 60000);
+  }
+  netRequest(params, timeoutMs) {
+    return request("gate.net_request", params, timeoutMs);
+  }
+  spawn(params, timeoutMs) {
+    return request("gate.spawn", params, timeoutMs);
+  }
+}
+
+class Channel {
+  constructor() {
+    this.gate = new GateClient(this);
+  }
+  call(target, params, timeoutMs) {
+    return request("registry.call", { name: target, params }, timeoutMs);
+  }
+  emit(event, data, timeoutMs) {
+    return request("event.emit", { type: event, data: data || {} }, timeoutMs);
+  }
+  busy(maxMs, timeoutMs) {
+    return request("sdk.busy", { maxBusyMs: maxMs }, timeoutMs);
+  }
+  homeDir() {
+    return process.env.OCT_PLUGIN_HOME || ".";
+  }
+  dataDir() {
+    return process.env.OCT_PLUGIN_DATA || ".";
+  }
+  cacheDir() {
+    return process.env.OCT_PLUGIN_CACHE ||
+      require("path").join(this.dataDir(), "cache");
+  }
+}
+
+const channel = new Channel();
+
+// ---- 公开 API ----
+
+function register(method, fn) {
+  handlers.set(method, fn);
+  return fn;
+}
+
+// runOpts：测试钩子（§14.2）。生产插件不传。
+function run(runOpts, main) {
+  const opts = runOpts || {};
+  // 坏帧注入必须在握手之前。
+  if (opts.contaminate) {
+    process.stdout.write(opts.contaminate + "\n");
+  }
+  if (opts.oversize) {
+    process.stdout.write("x".repeat(9 * 1024 * 1024) + "\n");
+  }
+  if (!opts.silent) {
+    const token = opts.wrongToken
+      ? "0".repeat(48)
+      : process.env.OCT_CHANNEL_TOKEN || "";
+    send({
+      jsonrpc: "2.0",
+      method: "$/handshake",
+      params: { protocolVersion: 2, token, capabilities: [] },
+    });
+  }
+  if (opts.crashAfterHandshake) {
+    process.exit(1);
+  }
+  if (opts.onReady) {
+    Promise.resolve(opts.onReady(channel)).catch((e) =>
+      console.error("onReady:", e && e.message)
+    );
+  }
+  if (main) {
+    Promise.resolve(main(channel, process.argv.slice(2))).catch((e) =>
+      console.error("main:", e && e.message)
+    );
+  }
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on("line", (line) => {
+    let env;
+    try {
+      env = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (!env.method) {
+      deliver(env);
+      return;
+    }
+    switch (env.method) {
+      case "ping":
+        // 快路径：直接应答，不被业务 handler 阻塞（§11.1-2）。
+        if (!opts.disablePing) respond(env.id, { pong: true });
+        break;
+      case "shutdown":
+        respond(env.id, {});
+        process.exit(0);
+        break;
+      default: {
+        const fn = handlers.get(env.method);
+        if (!fn) {
+          respondErr(env.id, -32601, "method not found: " + env.method);
+          break;
+        }
+        // 业务 handler 异步执行（§11.1-3：长任务不阻塞读循环）。
+        Promise.resolve(fn(env.params || {}, channel))
+          .then((result) => respond(env.id, result))
+          .catch((e) => {
+            if (e instanceof SDKError) {
+              respondErr(env.id, e.code, e.message);
+            } else {
+              respondErr(env.id, -32603, String(e && e.message));
+            }
+          });
+      }
+    }
+  });
+}
+
+// busy(maxMs, fn)：执行 fn 前声明忙碌，结束后清零（§6.5-4 自动配对）。
+async function busy(maxMs, fn) {
+  await channel.busy(maxMs);
+  try {
+    return await fn();
+  } finally {
+    await channel.busy(0);
+  }
+}
+
+module.exports = {
+  run,
+  register,
+  busy,
+  channel,
+  Channel,
+  GateClient,
+  SDKError,
+  homeDir: () => process.env.OCT_PLUGIN_HOME || ".",
+  dataDir: () => process.env.OCT_PLUGIN_DATA || ".",
+  cacheDir: () => channel.cacheDir(),
+};

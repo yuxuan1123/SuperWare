@@ -1,0 +1,327 @@
+"""oct_sdk：SuperWare 官方 Python 插件 SDK（§11.2）。
+
+约定（§11.1 MUST）：
+  1. 导入即接管 stdout（win32 显式 utf-8 reconfigure，§5.2-5）
+  2. 探活/关闭走读循环快路径，业务 handler 投独立线程
+  3. 写操作加锁串行化（多线程输出无半帧，§5.2-9）
+  4. busy 用上下文管理器（§6.5-4 禁止手工 enter/exit）
+  5. 测试钩子经 RunOpts 注入（生产插件不感知，§14.2 坏帧矩阵）
+
+用法：:
+
+    from oct_sdk import register, run, busy, home_dir, data_dir
+
+    @register("convert")
+    def convert(params, ctx):
+        with busy(max_ms=60000):
+            out = ctx.call("oct.other.do_x", {"k": 1})
+            ctx.emit("progress", {"p": 50})
+            txt = ctx.gate.read_file("/path")
+        return {"ok": True}
+
+    def main(channel, args):
+        pass  # 启动型主逻辑
+
+    run(main)
+"""
+
+import json
+import os
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Optional
+
+# §11.1-1：导入即接管语言默认输出，显式 UTF-8（MUST NOT 依赖外部变量）。
+try:
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except (AttributeError, ValueError):
+    pass  # 无 reconfigure（Python < 3.7）或流不可重配置时降级
+
+__all__ = [
+    "run", "register", "busy", "home_dir", "data_dir", "cache_dir",
+    "Channel", "GateClient", "RunOpts", "SDKError",
+]
+
+_out_lock = threading.Lock()
+_seq = 0
+_seq_lock = threading.Lock()
+_handlers: Dict[str, Callable] = {}
+_current: Optional["Channel"] = None
+
+
+class SDKError(Exception):
+    """插件侧错误（回 JSON-RPC error 帧；diag 为诊断码）。"""
+
+    def __init__(self, code: int, message: str, diag: str = ""):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.diag = diag
+
+
+@dataclass
+class RunOpts:
+    """run() 的可选项（测试钩子为主，生产插件通常零值，§14.2）。"""
+
+    silent: bool = False                    # 不发握手首帧（E_HANDSHAKE_TIMEOUT）
+    contaminate: str = ""                   # 握手前 stdout 写一行非 JSON
+    oversize: bool = False                  # 握手前写 9MB 超长行
+    wrong_token: bool = False               # 握手 token 用 48 个 '0'
+    disable_ping: bool = False              # 探活不应答（busyexceed 模式）
+    crash_after_handshake: bool = False     # 握手后 exit(1)
+    on_ready: Optional[Callable[["Channel"], None]] = None  # 握手后回调
+
+
+def _next_id() -> int:
+    global _seq
+    with _seq_lock:
+        _seq += 1
+        return _seq
+
+
+def _send(obj: Any) -> None:
+    """写一行 JSON（§5.1 NDJSON；写锁串行化，§11.1-4）。"""
+    line = json.dumps(obj, ensure_ascii=False) + "\n"
+    with _out_lock:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+
+
+class _Runner:
+    """SDK 运行时：发送/响应路由/读循环。"""
+
+    def __init__(self, opts: RunOpts):
+        self.opts = opts
+        self.channel = Channel(self)
+        self.pending: Dict[str, tuple] = {}
+        self.pending_lock = threading.Lock()
+
+    def respond(self, id_, result: Any) -> None:
+        _send({"jsonrpc": "2.0", "id": id_, "result": result})
+
+    def respond_err(self, id_, code: int, message: str) -> None:
+        _send({"jsonrpc": "2.0", "id": id_,
+               "error": {"code": code, "message": message}})
+
+    def request(self, method: str, params: Any, timeout_s: float):
+        """发请求并同步等响应（id 匹配投递）。"""
+        rid = _next_id()
+        ev = threading.Event()
+        holder: Dict[str, Any] = {}
+        with self.pending_lock:
+            self.pending[str(rid)] = (ev, holder)
+        _send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        if not ev.wait(timeout_s):
+            with self.pending_lock:
+                self.pending.pop(str(rid), None)
+            raise TimeoutError(method)
+        env = holder.get("env", {})
+        if "error" in env:
+            err = env["error"]
+            data = err.get("data") or {}
+            raise SDKError(err.get("code", -1), err.get("message", ""),
+                           data.get("diag", ""))
+        return env.get("result")
+
+    def deliver(self, env: Dict[str, Any]) -> None:
+        rid = str(env.get("id"))
+        with self.pending_lock:
+            waiter = self.pending.pop(rid, None)
+        if waiter is not None:
+            ev, holder = waiter
+            holder["env"] = env
+            ev.set()
+
+    def read_loop(self) -> None:
+        """读 stdin 循环：探活/关闭快路径直接应答（§11.1-2），
+        业务方法投独立线程（§11.1-3）。"""
+        for line in sys.stdin:
+            try:
+                env = json.loads(line)
+            except Exception:
+                continue
+            method = env.get("method")
+            if not method:
+                self.deliver(env)
+                continue
+            if method == "ping":
+                if not self.opts.disable_ping:
+                    self.respond(env.get("id"), {"pong": True})
+            elif method == "shutdown":
+                self.respond(env.get("id"), {})
+                return
+            else:
+                handler = _handlers.get(method)
+                if handler is None:
+                    self.respond_err(env.get("id"), -32601,
+                                     "method not found: " + method)
+                    continue
+                threading.Thread(
+                    target=self._invoke, args=(handler, env), daemon=True,
+                ).start()
+
+    def _invoke(self, handler: Callable, env: Dict[str, Any]) -> None:
+        try:
+            result = handler(env.get("params") or {}, self.channel)
+            self.respond(env.get("id"), result)
+        except SDKError as e:
+            self.respond_err(env.get("id"), e.code, e.message)
+        except Exception as e:  # 业务异常兜底 -32603
+            self.respond_err(env.get("id"), -32603, str(e))
+
+
+class Channel:
+    """插件通信句柄（§11.2：call/emit/busy/gate/paths）。"""
+
+    def __init__(self, runner: _Runner):
+        self._runner = runner
+        self.gate = GateClient(self)
+
+    def call(self, target: str, params: Any = None, timeout_s: float = 30):
+        """跨插件调用 registry.call（§11.2）。"""
+        return self._runner.request(
+            "registry.call", {"name": target, "params": params}, timeout_s)
+
+    def emit(self, event: str, data: Any = None, timeout_s: float = 30) -> None:
+        """广播自定义事件 event.emit（§5.7）。"""
+        self._runner.request(
+            "event.emit", {"type": event, "data": data or {}}, timeout_s)
+
+    def busy(self, max_ms: int, timeout_s: float = 30) -> None:
+        """声明忙碌（sdk.busy，§6.5；声明后不自动退出，
+        退出用 busy() 上下文管理器或再次 busy(0)）。"""
+        self._runner.request("sdk.busy", {"maxBusyMs": max_ms}, timeout_s)
+
+    def home_dir(self) -> str:
+        return os.environ.get("OCT_PLUGIN_HOME") or "."
+
+    def data_dir(self) -> str:
+        return os.environ.get("OCT_PLUGIN_DATA") or "."
+
+    def cache_dir(self) -> str:
+        return os.environ.get("OCT_PLUGIN_CACHE") or os.path.join(
+            self.data_dir(), "cache")
+
+
+class GateClient:
+    """gate.* 客户端（§13.2 权限接线，内核强制 Check）。"""
+
+    def __init__(self, channel: Channel):
+        self._ch = channel
+
+    def read_file(self, path: str, timeout_s: float = 30) -> str:
+        res = self._ch._runner.request("gate.file_read", {"path": path}, timeout_s)
+        return (res or {}).get("content", "")
+
+    def write_file(self, path: str, content: str, timeout_s: float = 30):
+        return self._ch._runner.request(
+            "gate.file_write", {"path": path, "content": content}, timeout_s)
+
+    def file_exists(self, path: str, timeout_s: float = 30) -> bool:
+        res = self._ch._runner.request("gate.file_exists", {"path": path}, timeout_s)
+        return bool((res or {}).get("exists"))
+
+    def exec(self, argv: list, timeout_ms: int = 15000, timeout_s: float = 30):
+        params: Dict[str, Any] = {"argv": argv}
+        if timeout_ms > 0:
+            params["timeoutMs"] = timeout_ms
+        return self._ch._runner.request("gate.execute_command", params, timeout_s)
+
+    def model_ensure(self, params: dict, timeout_s: float = 60):
+        return self._ch._runner.request("gate.model_ensure", params, timeout_s)
+
+    def net_request(self, params: dict, timeout_s: float = 30):
+        return self._ch._runner.request("gate.net_request", params, timeout_s)
+
+    def spawn(self, params: dict, timeout_s: float = 30):
+        return self._ch._runner.request("gate.spawn", params, timeout_s)
+
+
+class _BusyContext:
+    """busy 上下文管理器（§6.5-4：配对进出，禁止手工 enter/exit）。"""
+
+    def __init__(self, channel: Channel, max_ms: int):
+        self._ch = channel
+        self._max = max_ms
+
+    def __enter__(self):
+        self._ch.busy(self._max)
+        return self
+
+    def __exit__(self, *exc):
+        self._ch.busy(0)
+        return False
+
+
+def busy(max_ms: int) -> _BusyContext:
+    """模块级 busy 上下文管理器（§11.2）：进入声明、退出清零。"""
+    if _current is None:
+        raise RuntimeError("busy() 必须在 run() 之后使用")
+    return _BusyContext(_current, max_ms)
+
+
+def register(method: str) -> Callable:
+    """注册业务方法（经 <functions[].method> 路由，§5.6.2）。"""
+    def deco(fn: Callable) -> Callable:
+        _handlers[method] = fn
+        return fn
+    return deco
+
+
+def run(main: Optional[Callable[["Channel", Any], None]] = None,
+        args: Any = None, opts: Optional[RunOpts] = None) -> None:
+    """启动 SDK 主循环（§11.2）：接管 stdout、握手、读循环、
+    探活快路径、业务 handler 投线程。阻塞至关闭请求。"""
+    global _current
+    opts = opts or RunOpts()
+
+    # 测试钩子（§14.2）：坏帧注入必须在握手之前。
+    if opts.contaminate:
+        sys.stdout.write(opts.contaminate + "\n")
+        sys.stdout.flush()
+    if opts.oversize:
+        sys.stdout.buffer.write(b"x" * (9 * 1024 * 1024) + b"\n")
+        sys.stdout.buffer.flush()
+
+    r = _Runner(opts)
+    _current = r.channel
+    if not opts.silent:
+        token = "0" * 48 if opts.wrong_token else os.environ.get(
+            "OCT_CHANNEL_TOKEN", "")
+        _send({
+            "jsonrpc": "2.0",
+            "method": "$/handshake",
+            "params": {
+                "protocolVersion": 2,
+                "token": token,
+                "capabilities": [],
+            },
+        })
+    if opts.crash_after_handshake:
+        sys.exit(1)
+    if opts.on_ready is not None:
+        opts.on_ready(r.channel)
+    if main is not None:
+        main(r.channel, args)
+    r.read_loop()
+
+
+# ---- 路径访问器（§5.5 注入清单；模块级函数形态，§11.2）----
+
+def home_dir() -> str:
+    """只读插件目录 OCT_PLUGIN_HOME（§5.5）。"""
+    return os.environ.get("OCT_PLUGIN_HOME") or "."
+
+
+def data_dir() -> str:
+    """可写数据目录 OCT_PLUGIN_DATA（§5.5）。"""
+    return os.environ.get("OCT_PLUGIN_DATA") or "."
+
+
+def cache_dir() -> str:
+    """缓存目录 OCT_PLUGIN_CACHE；未注入回退 data/cache（§5.5）。"""
+    return os.environ.get("OCT_PLUGIN_CACHE") or os.path.join(data_dir(), "cache")

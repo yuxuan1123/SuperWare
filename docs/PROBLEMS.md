@@ -28,11 +28,24 @@
   E_DEPS_MISSING + depsState:error）、`deps-parallel`（慢安装不阻塞 noop 插件）。
 - **遗留（M2）**：打包流水线携带托管 CPython（`runtime/python/`）；octctl runtime gc（§8.4）。
 
-### P3 [M1] §11 SDK 缺席
-- **M0 现状**：examples/hello-{go,py,node}（步骤 3 交付）将手写 NDJSON 协议客户端（每个约 30–60 行），
+### P3 [已解决：M1 H 段] §11 SDK 缺席
+- **M0 现状**：examples/hello-{go,py,node}（步骤 3 交付）手写 NDJSON 协议客户端（每个约 30–60 行），
   不提供官方 SDK；插件侧 `echo` 方法手工组帧/解析帧。
-- **影响**：插件作者心智负担；§5.5 的 home_dir/data_dir 语义无库化封装。
-- **修复计划**：M1 随 §11 生成 go/python/typescript 三端 SDK（generated.go 已备好方法/事件/类型元数据）。
+- **M1 落地（commit `M1/H`）**：
+  - `sdk/go/sdk.go`（§11.4）：`Main/Run`、`Channel{Call/Emit/Busy/Gate/HomeDir/DataDir/CacheDir}`、
+    `GateClient` 七方法、读循环探活/关闭快路径、写锁串行化、六测试钩子 + OnReady。
+  - `sdk/python/oct_sdk/__init__.py`（§11.2）：导入即 utf-8 reconfigure、`run/@register`、
+    `busy(max_ms)` 上下文管理器（§6.5-4）、`gate.*` 七方法、paths。
+  - `sdk/node/oct-sdk/index.js`（§11.3）：console 八方法全量改道 stderr（文档笔误称「七方法」，
+    实际清单 log/info/debug/warn/error/dir/table/trace 共八个，按清单超集实现）、发送队列串行化、
+    `busy(maxMs, fn)` 自动配对、`gate.*`、paths。
+  - `sdk/js-frame/oct-frame.js`（§11.5 iframe 桥）：`connect/rpc/on/off/setWhitelist/setAudit`；
+    白名单精确 + 前缀通配；宿主接入属 M2（§12.3）。
+  - hello×3 全量改用官方 SDK（零协议帧，CI 静态检查 `sdkcheck_test.go` grep 0 命中）。
+- **验证**：go 单测 5 项（探活快路径/写锁无半帧/busy 配对/事件往返/测试钩子）；node 单测 5 项
+  （console 全改道/并发 emit 无半帧/busy 自动配对/gate 方法/paths）；python 单测 6 项
+  （reconfigure/busy 配对/register/gate/channel/hooks）；oct-frame 单测 7 项（白名单过滤+审计回调）；
+  三端 API 对齐静态检查；harness 全量 87.3s 通过（含坏帧矩阵 21 例）。
 
 ### P4 [已关闭 M1 E 段] §6.5 规则 3：busy 合规巡检（E_BUSY_UNDECLARED）
 - **M0 现状**：busy 包实现规则 1/2（sdk.busy 声明 → 宽限；超时强 ping → Kill + E_BUSY_TIMEOUT）；

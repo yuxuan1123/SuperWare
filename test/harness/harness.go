@@ -474,8 +474,38 @@ func assemblePlugin(t *testing.T, root string, l lang) string {
 		// §8.3 依赖面：requirements.txt + 预生成 start.lock（离线优先 §15.1）。
 		cp(filepath.Join(repoRoot, "examples", "hello-py", "requirements.txt"), "requirements.txt")
 		cp(filepath.Join(repoRoot, "examples", "hello-py", "start.lock"), "start.lock")
+		// M1 H 段：官方 SDK 随插件装配（oct_sdk 包；打包布局 §15.1 resources/sdk/）。
+		copyDir(filepath.Join(repoRoot, "sdk", "python", "oct_sdk"),
+			filepath.Join(dst, "oct_sdk"))
 	case langNode:
 		cp(filepath.Join(repoRoot, "examples", "hello-node", "main.js"), "main.js")
+		// M1 H 段：官方 SDK 随插件装配（相对路径 require）。
+		copyDir(filepath.Join(repoRoot, "sdk", "node", "oct-sdk"),
+			filepath.Join(dst, "oct-sdk"))
 	}
 	return id
+}
+
+// copyDir 递归复制目录（SDK 装配用）。
+func copyDir(src, dst string) {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		panic(fmt.Sprintf("读 SDK 目录 %s: %v", src, err))
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		panic(err)
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			copyDir(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()))
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(src, e.Name()))
+		if err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(filepath.Join(dst, e.Name()), b, 0o755); err != nil {
+			panic(err)
+		}
+	}
 }
