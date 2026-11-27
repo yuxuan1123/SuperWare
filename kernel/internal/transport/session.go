@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 
 	"superware/kernel/internal/errs"
+	"superware/kernel/internal/validate"
 	"superware/kernel/pkg/protocol"
 )
 
@@ -192,11 +193,16 @@ func (s *Session) checkHandshake(env *protocol.Envelope, _ []byte) error {
 }
 
 // routePluginRequest 处理插件→内核请求（§5.6.2 方向判定）。
+// 参数 JSON Schema 校验与宿主方向统一（§5.6 MUST，M1 P7）。
 func (s *Session) routePluginRequest(env *protocol.Envelope) {
 	info, ok := protocol.MethodMeta[env.Method]
 	if !ok || info.Direction != protocol.DirectionPluginToKernel {
 		// 未知方法或方向不符：-32601（§5.8）。
 		_ = s.Respond(env.ID, nil, errs.MethodNotFound(env.Method))
+		return
+	}
+	if e := validate.ValidateParams(env.Method, env.Params); e != nil {
+		_ = s.Respond(env.ID, nil, e)
 		return
 	}
 	s.sink.OnPluginRequest(env.ID, env.Method, env.Params)

@@ -1,0 +1,682 @@
+{
+  "$/stream.cancel": {
+    "additionalProperties": false,
+    "properties": {
+      "streamId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "streamId"
+    ],
+    "type": "object"
+  },
+  "$/stream.close": {
+    "additionalProperties": false,
+    "properties": {
+      "streamId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "streamId"
+    ],
+    "type": "object"
+  },
+  "$/stream.open": {
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "type": "string"
+      },
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId",
+      "kind"
+    ],
+    "type": "object"
+  },
+  "$/stream.write": {
+    "additionalProperties": true,
+    "properties": {
+      "streamId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "streamId"
+    ],
+    "type": "object"
+  },
+  "<functions[].method>": {
+    "additionalProperties": true,
+    "description": "插件业务方法参数：按 manifest functions 声明；经 plugin.call 路由（§5.6.2）",
+    "type": "object"
+  },
+  "command.list": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "config.get": {
+    "additionalProperties": false,
+    "properties": {
+      "key": {
+        "description": "如 modelsRoot（§9.7）",
+        "type": "string"
+      }
+    },
+    "required": [
+      "key"
+    ],
+    "type": "object"
+  },
+  "config.set": {
+    "additionalProperties": false,
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "type": [
+          "string",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "key"
+    ],
+    "type": "object"
+  },
+  "deps.envs": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "deps.getConfig": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "deps.install": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "deps.preview": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "deps.setConfig": {
+    "additionalProperties": false,
+    "properties": {
+      "cacheDir": {
+        "type": "string"
+      },
+      "index": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "event.emit": {
+    "additionalProperties": false,
+    "properties": {
+      "data": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": {
+        "description": "推荐 \u003cpluginId\u003e.* 并在 schema 注册（§5.7）",
+        "type": "string"
+      }
+    },
+    "required": [
+      "type",
+      "data"
+    ],
+    "type": "object"
+  },
+  "gate.capture_audio": {
+    "additionalProperties": true,
+    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；OS 采集由宿主执行，插件收数据流（§13.2）",
+    "type": "object"
+  },
+  "gate.capture_screen": {
+    "additionalProperties": true,
+    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；OS 采集由宿主执行，插件收数据流（§13.2）",
+    "type": "object"
+  },
+  "gate.execute_command": {
+    "additionalProperties": true,
+    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；不经 shell，15s 默认超时（§13.2）",
+    "type": "object"
+  },
+  "gate.file_exists": {
+    "additionalProperties": true,
+    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；同样 Check file_read（§13.2）",
+    "type": "object"
+  },
+  "gate.file_read": {
+    "additionalProperties": true,
+    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；强制 Check：file_read（§13.2，分页读取 offset/limit，大文件走数据面）",
+    "type": "object"
+  },
+  "gate.file_write": {
+    "additionalProperties": true,
+    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；强制 Check：file_write（§13.2）",
+    "type": "object"
+  },
+  "gate.model_ensure": {
+    "additionalProperties": true,
+    "description": "gate.model_* 家族代表条目（§5.6.2：加载/释放/切换，§9/§13.2）；成员随 M1 SDK 细化",
+    "type": "object"
+  },
+  "gate.net_request": {
+    "additionalProperties": true,
+    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；唯一联网通道，内核按 net/profile 放行并审计（§13.2）",
+    "type": "object"
+  },
+  "gate.spawn": {
+    "additionalProperties": true,
+    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；进程由内核代生、纳入 Job 树，插件拿不到句柄（§13.2）",
+    "type": "object"
+  },
+  "hotkeys.get": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "hotkeys.set": {
+    "additionalProperties": false,
+    "properties": {
+      "combo": {
+        "type": "string"
+      },
+      "hotkeyId": {
+        "type": "string"
+      },
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId",
+      "hotkeyId"
+    ],
+    "type": "object"
+  },
+  "kernel.ping": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "kernel.stats": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "kernel.version": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "perms.audit": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "perms.authorize": {
+    "additionalProperties": false,
+    "properties": {
+      "permission": {
+        "description": "§13.2 八位之一",
+        "type": "string"
+      },
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId",
+      "permission"
+    ],
+    "type": "object"
+  },
+  "perms.list": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "perms.revoke": {
+    "additionalProperties": false,
+    "properties": {
+      "permission": {
+        "type": "string"
+      },
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId",
+      "permission"
+    ],
+    "type": "object"
+  },
+  "ping": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "plugin.call": {
+    "additionalProperties": false,
+    "properties": {
+      "method": {
+        "type": "string"
+      },
+      "params": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      },
+      "timeoutMs": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "pluginId",
+      "method",
+      "params"
+    ],
+    "type": "object"
+  },
+  "plugin.contracts": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "plugin.details": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "plugin.getSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "plugin.import": {
+    "additionalProperties": false,
+    "properties": {
+      "contentSha256": {
+        "pattern": "^[0-9a-fA-F]{64}$",
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "contentSha256"
+    ],
+    "type": "object"
+  },
+  "plugin.list": {
+    "additionalProperties": false,
+    "properties": {
+      "detail": {
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
+  "plugin.remove": {
+    "additionalProperties": false,
+    "properties": {
+      "deleteData": {
+        "description": "默认 false：卸载默认保留 state/plugins/\u003cid\u003e/（§4.3）",
+        "type": "boolean"
+      },
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "plugin.resources": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "plugin.restart": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "plugin.setSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      },
+      "settings": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "required": [
+      "pluginId",
+      "settings"
+    ],
+    "type": "object"
+  },
+  "plugin.start": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      },
+      "profile": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "plugin.stop": {
+    "additionalProperties": false,
+    "properties": {
+      "graceMs": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "registry.call": {
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "description": "被调函数名（functions 注册表）",
+        "type": "string"
+      },
+      "params": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "timeoutMs": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "name",
+      "params"
+    ],
+    "type": "object"
+  },
+  "registry.capabilities.list": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "registry.graph.edges": {
+    "additionalProperties": false,
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "registry.graph.nodes": {
+    "additionalProperties": false,
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "registry.graph.path": {
+    "additionalProperties": false,
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "from",
+      "to"
+    ],
+    "type": "object"
+  },
+  "registry.graph.reachable": {
+    "additionalProperties": false,
+    "properties": {
+      "from": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "registry.list": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "registry.models.acquire": {
+    "additionalProperties": false,
+    "properties": {
+      "modelId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "modelId"
+    ],
+    "type": "object"
+  },
+  "registry.models.list": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "registry.models.pin": {
+    "additionalProperties": false,
+    "properties": {
+      "capability": {
+        "type": "string"
+      },
+      "modelId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "capability",
+      "modelId"
+    ],
+    "type": "object"
+  },
+  "registry.models.pull": {
+    "additionalProperties": false,
+    "properties": {
+      "modelId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "modelId"
+    ],
+    "type": "object"
+  },
+  "registry.models.release": {
+    "additionalProperties": false,
+    "properties": {
+      "modelId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "modelId"
+    ],
+    "type": "object"
+  },
+  "registry.models.switch": {
+    "additionalProperties": false,
+    "properties": {
+      "capability": {
+        "type": "string"
+      },
+      "toModelId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "capability",
+      "toModelId"
+    ],
+    "type": "object"
+  },
+  "sdk.busy": {
+    "additionalProperties": false,
+    "properties": {
+      "maxBusyMs": {
+        "description": "0 = 退出 busy（§6.5）",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "maxBusyMs"
+    ],
+    "type": "object"
+  },
+  "shutdown": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "ui.getSettings": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "ui.setSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "defaultPlugin": {
+        "type": "string"
+      },
+      "sidebarOrder": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "type": "object"
+  }
+}

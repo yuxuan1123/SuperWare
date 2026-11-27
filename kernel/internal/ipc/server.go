@@ -21,6 +21,7 @@ import (
 	"superware/kernel/internal/errs"
 	"superware/kernel/internal/lifecycle"
 	"superware/kernel/internal/logx"
+	"superware/kernel/internal/validate"
 	"superware/kernel/pkg/protocol"
 )
 
@@ -211,7 +212,12 @@ func (s *Server) dispatch(conn net.Conn, env *protocol.Envelope) {
 }
 
 // route 路由方法（§5.6；未实现方法统一 -32601）。
+// 参数 JSON Schema 校验统一在此入口（§5.6 MUST，M1 P7：schema 驱动，
+// 取代 M0 各方法手工必填校验）。
 func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error) {
+	if e := validate.ValidateParams(env.Method, env.Params); e != nil {
+		return nil, e
+	}
 	switch env.Method {
 	case "kernel.ping":
 		return respondOK(env.ID, map[string]bool{"pong": true}), nil
@@ -223,20 +229,20 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 	case "plugin.list":
 		return respondOK(env.ID, s.mgr.List()), nil
 	case "plugin.start":
-		id, ok := requirePluginID(env.Params)
-		if !ok {
-			return nil, errs.InvalidParams("plugin.start 需要 params.pluginId（§5.6）")
+		var p struct {
+			PluginID string `json:"pluginId"`
 		}
-		if e := s.mgr.Start(id); e != nil {
+		_ = json.Unmarshal(env.Params, &p) // schema 已保证 pluginId 存在
+		if e := s.mgr.Start(p.PluginID); e != nil {
 			return nil, e
 		}
 		return respondOK(env.ID, map[string]string{"state": "starting"}), nil
 	case "plugin.stop":
-		id, ok := requirePluginID(env.Params)
-		if !ok {
-			return nil, errs.InvalidParams("plugin.stop 需要 params.pluginId（§5.6）")
+		var p struct {
+			PluginID string `json:"pluginId"`
 		}
-		if e := s.mgr.Stop(id); e != nil {
+		_ = json.Unmarshal(env.Params, &p)
+		if e := s.mgr.Stop(p.PluginID); e != nil {
 			return nil, e
 		}
 		return respondOK(env.ID, map[string]string{"state": "draining"}), nil
@@ -247,8 +253,8 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 			Params    json.RawMessage `json:"params"`
 			TimeoutMs int64           `json:"timeoutMs"`
 		}
-		if err := json.Unmarshal(env.Params, &pc); err != nil || pc.PluginID == "" || pc.Method == "" {
-			return nil, errs.InvalidParams("plugin.call 需要 params.pluginId/method（§5.6）")
+		if err := json.Unmarshal(env.Params, &pc); err != nil {
+			return nil, errs.InvalidParams("plugin.call 参数解析失败（§5.6）")
 		}
 		result, e := s.mgr.CallPlugin(pc.PluginID, pc.Method, pc.Params, pc.TimeoutMs)
 		if e != nil {
@@ -267,17 +273,6 @@ func respondOK(id json.RawMessage, result any) *protocol.Response {
 		b = json.RawMessage(`{}`)
 	}
 	return &protocol.Response{JSONRPC: protocol.JSONRPCVersion, ID: id, Result: b}
-}
-
-// requirePluginID 提取 params.pluginId。
-func requirePluginID(params json.RawMessage) (string, bool) {
-	var p struct {
-		PluginID string `json:"pluginId"`
-	}
-	if err := json.Unmarshal(params, &p); err != nil || p.PluginID == "" {
-		return "", false
-	}
-	return p.PluginID, true
 }
 
 // setHost/clearHost 维护宿主唯一广播目标（§5.4：宿主唯一；新连接顶替旧连接）。

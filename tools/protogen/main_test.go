@@ -55,6 +55,55 @@ func TestCrossValidateNegative(t *testing.T) {
 	}
 }
 
+// TestGoldenMethodParams 黄金文件锁死 method_params.json 渲染（P7 生成物，
+// $ref 展开为内联快照；生成器输出确定性）。
+func TestGoldenMethodParams(t *testing.T) {
+	rpc := mustLoadRPC(t, filepath.Join("testdata", "gold", "rpc.json"))
+	tmp := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tmp, "kernel", "pkg", "protocol"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := emit.ParamsFile(tmp, rpc); err != nil {
+		t.Fatalf("ParamsFile: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(tmp, "kernel", "pkg", "protocol", "method_params.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := filepath.Join("testdata", "gold", "method_params.json.golden")
+	if os.Getenv("UPDATE_GOLDEN") == "1" {
+		if err := os.WriteFile(golden, got, 0o644); err != nil {
+			t.Fatalf("写 golden: %v", err)
+		}
+		return
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("读 golden（首次生成请 UPDATE_GOLDEN=1 go test ./tools/protogen）: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("method_params.json golden 不一致：生成器输出已变化。若为有意变更，先 UPDATE_GOLDEN=1 更新 golden 再提交。")
+	}
+}
+
+// TestParamsCrossValidateNegative 验证悬空 params $ref 被交叉校验拦截
+// （§5.6.1 MUST：params 引用悬空 = 内核校验器编译失败，生成期拦截）。
+func TestParamsCrossValidateNegative(t *testing.T) {
+	rpc := mustLoadRPC(t, filepath.Join("testdata", "gold", "rpc.json"))
+	rpc.Methods["$/stream.open"] = load.Method{
+		Direction: load.DirHostToKernel,
+		Params:    []byte(`{"type":"object","properties":{"pluginId":{"$ref":"#/defs/not_defined"}}}`),
+		Result:    []byte(`{"type":"object"}`),
+		Ref:       "§5.6",
+	}
+	if err := gen.ParamsCrossValidate(rpc); err == nil {
+		t.Fatal("期望拦截悬空 params $ref，但校验通过")
+	}
+	if err := emit.ParamsFile(t.TempDir(), rpc); err == nil {
+		t.Fatal("ParamsFile 应透传交叉校验失败")
+	}
+}
+
 // TestSmokeRepo 对仓库真实 schema 冒烟：GoCode/ReferenceDoc 可生成、Embed 可落盘。
 func TestSmokeRepo(t *testing.T) {
 	repo := filepath.Join("..", "..")

@@ -74,7 +74,11 @@
 
 实现：`kernel.ping` / `kernel.version` / `plugin.list` / `plugin.start` / `plugin.stop` / `plugin.call`。
 其余 §5.6 方法统一 `-32601 E_METHOD_NOT_FOUND`（§5.8）。`kernel.hello` 为单向握手帧（§5.4，无响应帧）。
-路由层参数 JSON Schema 校验（§5.6 MUST）M1 接入 schema 校验器；M0 对已实现方法做手工必填校验。
+路由层参数 JSON Schema 校验（§5.6 MUST）已随 M1 F 段接入（commit `M1/F`）：
+`tools/protogen` 从 rpc.schema.json 提取 `methods[].params` 渲染为 `method_params.json`
+（`$ref` 展开为内联快照 + 悬空引用生成期拦截），`validate.ValidateParams` 在
+ipc.route（宿主→内核）与 transport.routePluginRequest（插件→内核）统一入口执行，
+失败 `-32602 E_INVALID_PARAMS`；M0 各方法手工必填校验已移除。
 
 ## 4. 环境事实（本机 / CI）
 

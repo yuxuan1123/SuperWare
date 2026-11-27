@@ -125,19 +125,23 @@ I. harness/CI 扩展 + 验收自检
 
 | 文件 | 职责 |
 | --- | --- |
-| `tools/protogen/internal/emit/params.go`（新） | 生成器新增：从 `rpc.schema.json` 提取每个 `methods[].params` 子 schema（`$ref` 展开为内联快照），产出 `kernel/pkg/protocol/method_params.json`（embed）。生成器交叉校验：方法表 params 引用必须存在（与 errors 引用校验同风格）。 |
-| `kernel/pkg/protocol/embed.go`（改） | embed 增 method_params.json。 |
-| `kernel/internal/validate/params.go`（新） | 编译 method_params 各子 schema（qri-io/jsonschema），`ValidateParams(method, params) *Result`（无 params 声明的方法跳过；params 类型不符 → -32602 `E_INVALID_PARAMS`）。 |
-| `kernel/internal/ipc/server.go`（改） | route 入口统一：`ValidateParams(method, env.Params)` → 失败返回 -32602（替换 M0 手工必填校验）。 |
+| `tools/protogen/internal/emit/params.go`（新） | 生成器新增：从 `rpc.schema.json` 提取每个 `methods[].params` 子 schema（`$ref` 递归展开为内联快照，自包含），产出 `kernel/pkg/protocol/method_params.json`（embed）。 |
+| `tools/protogen/internal/gen/validate.go`（改） | `ParamsCrossValidate` + `collectRefs`：方法表 params 引用必须存在（悬空 `#/defs/*` → 生成期报错，与 errors 引用校验同风格）。 |
+| `tools/protogen/internal/emit/emit.go` / `embed.go`（改） | 流水线接入 ParamsFile；embed 增 `MethodParamsJSON []byte`（//go:embed method_params.json）。 |
+| `tools/protogen/main_test.go` + `testdata/gold/method_params.json.golden`（改/新） | 生成物纳入 golden（幂等）；悬空 `$ref` 负例（TestParamsCrossValidateNegative）。 |
+| `kernel/pkg/protocol/embed.go`（改） | embed 增 method_params.json（生成）。 |
+| `kernel/internal/validate/params.go`（新） | 编译 method_params 各子 schema（qri-io/jsonschema），`ValidateParams(method, params) *errs.Error`（无 params 声明的方法跳过；params 类型不符 → -32602 `E_INVALID_PARAMS`；null/缺省按空对象）。 |
+| `kernel/internal/ipc/server.go`（改） | route 入口统一：`ValidateParams(method, env.Params)` → 失败返回 -32602（替换 M0 手工必填校验，requirePluginID 已删）。 |
 | `kernel/internal/transport/session.go`（改） | 插件→内核方向（sdk.busy/event.emit/gate.*）同样校验。 |
-| `schema/rpc.schema.json`（改） | 补齐：`kernel.stats`、全部 `gate.*`、`sdk.busy`、`event.emit`、`plugin.call` 等 M1 方法的 params 定义（若 M0 未定义完整）。 |
-| `kernel/internal/validate/params_test.go` | 非法 params（缺必填/类型错/未知字段）→ error；合法 → 过。 |
+| `schema/rpc.schema.json`（改） | M0 已定义完整（sdk.busy/event.emit/plugin.call/kernel.stats 均有 params schema），本段无改动；gate.* 参数细化随 H 段 SDK 落地。 |
+| `kernel/internal/validate/params_test.go` | 非法 params（缺必填/类型错/未知字段/非法 JSON）→ -32602；合法 → 过；未注册方法跳过。 |
+| `test/harness/cases.go`（改，I 段配套） | 用例 invalid-params-go：plugin.call 缺 pluginId → -32602；plugin.start 未知字段 → -32602；合法调用不误伤。 |
 
 ### 完成判据
 
-- [ ] harness 用例：`plugin.call` 缺 `pluginId` → `-32602 E_INVALID_PARAMS`（不再是手工校验的同一行为，而是 schema 驱动）；`plugin.start` 带未知字段 → 同样 -32602（M0 未拦截，M1 新能力）。
-- [ ] 生成器交叉校验：rpc.schema.json 中任何 params `$ref` 悬空 → protogen 报错（测试注入坏 schema）。
-- [ ] `just gen` 幂等（新增生成物纳入 golden）。
+- [x] harness 用例：`plugin.call` 缺 `pluginId` → `-32602 E_INVALID_PARAMS`（schema 驱动，不再是手工校验）；`plugin.start` 带未知字段 → 同样 -32602（invalid-params-go PASS）。
+- [x] 生成器交叉校验：rpc.schema.json 中任何 params `$ref` 悬空 → protogen 报错（TestParamsCrossValidateNegative 注入坏 schema）。
+- [x] `just gen` 幂等（新增生成物 method_params.json 纳入 golden：TestGoldenMethodParams）。
 
 ## 7. G 段：P8 kernel.stats（§5.6 表，P8 关闭）
 

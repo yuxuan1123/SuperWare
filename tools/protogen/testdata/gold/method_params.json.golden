@@ -1,0 +1,29 @@
+{
+  "$/stream.open": {
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "type": "string"
+      },
+      "pluginId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId",
+      "kind"
+    ],
+    "type": "object"
+  },
+  "<functions[].method>": {
+    "type": "object"
+  },
+  "kernel.ping": {
+    "additionalProperties": false,
+    "type": "object"
+  },
+  "ping": {
+    "additionalProperties": false,
+    "type": "object"
+  }
+}

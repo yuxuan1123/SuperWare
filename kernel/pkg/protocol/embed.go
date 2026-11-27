@@ -10,3 +10,9 @@ import "embed"
 //
 //go:embed schema/*.json
 var SchemaFS embed.FS
+
+// MethodParamsJSON 是 methods[].params 子 schema 快照（键=方法名，
+// §5.6 MUST 路由层参数校验真源，M1 P7；由 tools/protogen 生成）。
+//
+//go:embed method_params.json
+var MethodParamsJSON []byte

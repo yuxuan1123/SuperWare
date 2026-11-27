@@ -30,8 +30,14 @@ func All(root string) error {
 	if err := gen.CrossValidate(rpc, errs); err != nil {
 		return err
 	}
+	if err := gen.ParamsCrossValidate(rpc); err != nil {
+		return err
+	}
 
 	if err := GoCodeFile(filepath.Join(root, "kernel", "pkg", "protocol", "generated.go"), errs, rpc); err != nil {
+		return err
+	}
+	if err := ParamsFile(root, rpc); err != nil {
 		return err
 	}
 	if err := Embed(root); err != nil {

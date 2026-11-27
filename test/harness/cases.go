@@ -92,6 +92,8 @@ var cases = []testCase{
 	// ---- M1 E 段 P6 busy 合规巡检（§6.5-3 E_BUSY_UNDECLARED）----
 	busyUndeclaredCase(),
 	busyDeclaredCase(),
+	// ---- M1 F 段 P7 RPC 参数 JSON Schema 校验（§5.6 MUST，-32602）----
+	invalidParamsCase(),
 }
 
 // normalCase：握手 → running 事件 → echo（数字 id，断言 result 回显）→
@@ -624,6 +626,54 @@ func busyDeclaredCase() testCase {
 				t.Fatalf("豁免路径进程不得终止，二次 echo 失败: err=%v respErr=%+v", err, resp2.Error)
 			}
 			if _, err := hc.call(313, "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.stop: %v", err)
+			}
+		},
+	}
+}
+
+// invalidParamsCase：M1 P7 RPC 参数 JSON Schema 校验（§5.6 MUST）——
+// plugin.call 缺 pluginId → -32602 E_INVALID_PARAMS（schema 驱动，替代
+// M0 手工校验）；plugin.start 带未知字段 → 同样 -32602（M0 未拦截的
+// 新能力，additionalProperties:false）。
+func invalidParamsCase() testCase {
+	return testCase{
+		name: "invalid-params-go",
+		lang: langGo,
+		mode: "normal",
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			hc := inst.client
+			if !hc.waitEventState("running", 1, 15*time.Second) {
+				t.Fatalf("15s 内未收到 running 事件")
+			}
+			// ① plugin.call 缺 pluginId → -32602。
+			resp, err := hc.call(401, "plugin.call", map[string]any{
+				"method": "echo", "params": map[string]any{"text": "x"},
+			}, 10*time.Second)
+			if err != nil {
+				t.Fatalf("plugin.call: %v", err)
+			}
+			if resp.Error == nil || resp.Error.Code != -32602 {
+				t.Fatalf("plugin.call 缺 pluginId 应 -32602 E_INVALID_PARAMS，实际 %+v", resp.Error)
+			}
+			// ② plugin.start 带未知字段 → -32602（schema 先于业务路由）。
+			resp2, err := hc.call(402, "plugin.start", map[string]any{
+				"pluginId": pluginID, "bogus": 1,
+			}, 10*time.Second)
+			if err != nil {
+				t.Fatalf("plugin.start: %v", err)
+			}
+			if resp2.Error == nil || resp2.Error.Code != -32602 {
+				t.Fatalf("plugin.start 未知字段应 -32602 E_INVALID_PARAMS，实际 %+v", resp2.Error)
+			}
+			// ③ 合法调用不受影响（校验不误伤）。
+			resp3, err := hc.call(403, "plugin.call", map[string]any{
+				"pluginId": pluginID, "method": "echo", "params": map[string]any{"text": "ok"},
+			}, 10*time.Second)
+			if err != nil || resp3.Error != nil {
+				t.Fatalf("合法调用被误伤: err=%v respErr=%+v", err, resp3.Error)
+			}
+			if _, err := hc.call(404, "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
 				t.Fatalf("plugin.stop: %v", err)
 			}
 		},
