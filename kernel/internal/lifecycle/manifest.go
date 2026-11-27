@@ -11,14 +11,16 @@ import (
 
 // Manifest 是调度所需 manifest 字段（§7.2）。
 type Manifest struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Version       string `json:"version"`
-	Kind          string `json:"kind"`
-	Type          string `json:"type"`
-	Entry         string `json:"entry"`
-	LoadMode      string `json:"load_mode"` // always | prewarm | lazy | disabled（§7.3）
+	SchemaVersion int      `json:"schemaVersion"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Version       string   `json:"version"`
+	Kind          string   `json:"kind"`
+	Type          string   `json:"type"`
+	Entry         string   `json:"entry"`
+	LoadMode      string   `json:"load_mode"`   // always | prewarm | lazy | disabled（§7.3）
+	Permissions   []string `json:"permissions"` // §13.2 八位白名单（声明，授权分离）
+	Net           bool     `json:"net"`         // §7.3 net 三层语义①默认出网开关
 
 	Functions []struct {
 		Name   string `json:"name"`

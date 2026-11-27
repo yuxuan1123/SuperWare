@@ -18,6 +18,7 @@ import (
 	"superware/kernel/internal/logx"
 	"superware/kernel/internal/perms"
 	"superware/kernel/internal/registry"
+	"superware/kernel/internal/resources"
 	"superware/kernel/internal/runtime"
 	"superware/kernel/internal/validate"
 	"superware/kernel/internal/watch"
@@ -30,6 +31,7 @@ type Manager struct {
 	reg  *registry.Registry
 	gate *perms.Gate
 	rt   *runtime.Manager
+	res  *resources.Manager
 	log  *logx.Logger
 
 	// emit 事件广播出口（ipc 注册回调）。
@@ -41,12 +43,14 @@ type Manager struct {
 
 // NewManager 创建管理器（§6.1 ⑥⑦ 之后由 app 装配）。
 func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
-	rt *runtime.Manager, log *logx.Logger, emit func(protocol.EventParams)) *Manager {
+	rt *runtime.Manager, res *resources.Manager, log *logx.Logger,
+	emit func(protocol.EventParams)) *Manager {
 	return &Manager{
 		root:    root,
 		reg:     reg,
 		gate:    gate,
 		rt:      rt,
+		res:     res,
 		log:     log,
 		emit:    emit,
 		plugins: map[string]*Plugin{},
@@ -93,7 +97,11 @@ func (m *Manager) RegisterAll() error {
 		}
 		p := NewPlugin(*mf, d, m)
 		m.plugins[mf.ID] = p
-		m.log.Infof("插件 %s 已登记（type=%s load_mode=%s）", mf.ID, mf.Type, mf.LoadMode)
+		// §13.2 声明-授权分离：登记时向权限门登记声明位
+		//（声明移除自动收回授权由 Gate.SetDeclared 内部处理）。
+		m.gate.SetDeclared(mf.ID, mf.Permissions)
+		m.log.Infof("插件 %s 已登记（type=%s load_mode=%s，声明权限 %d 项）",
+			mf.ID, mf.Type, mf.LoadMode, len(mf.Permissions))
 	}
 	// registry 落盘登记信息（manifestHash 防篡改，§6.8）。
 	return m.reg.Mutate(func(data *registry.Data) error {

@@ -12,6 +12,9 @@
 //	crash       握手后 exit(1)；重启后（data 目录 marker）转 normal（→ 验证退避重启）
 //	spawntree   握手后 spawn 孙进程（cmd.exe→ping.exe，stdout 引走防污染）；
 //	            供 M1 P1 进程树回收用例断言 Job 全树回收（§6.6）
+//	gatefile    握手后发 gate.file_read（读 OCT_PLUGIN_DATA/hello-data.txt），
+//	            结果经 event.emit 报告（gate-file-read-ok / gate-file-read-denied）；
+//	            供 M1 P4 权限引擎用例断言声明-授权分离（§13.2）
 package main
 
 import (
@@ -32,6 +35,13 @@ type envelope struct {
 	ID      json.RawMessage `json:"id"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params"`
+	Result  json.RawMessage `json:"result"`
+	Error   *struct {
+		Code int `json:"code"`
+		Data struct {
+			Diag string `json:"diag"`
+		} `json:"data"`
+	} `json:"error"`
 }
 
 // send 写一行 JSON（§5.1 NDJSON；一切协议输出经此串行化，§5.2-9）。
@@ -85,6 +95,48 @@ func serve(respondPing bool) {
 			}
 			_ = json.Unmarshal(env.Params, &p)
 			respond(env.ID, map[string]any{"text": p.Text})
+		case "shutdown":
+			respond(env.ID, map[string]any{})
+			return
+		}
+	}
+}
+
+// emitEvent 发 event.emit（§5.6.2/§5.7：自定义事件由内核广播给宿主）。
+func emitEvent(typ string, data any) {
+	send(map[string]any{
+		"jsonrpc": "2.0", "id": 901, "method": "event.emit",
+		"params": map[string]any{"type": typ, "data": data},
+	})
+}
+
+// serveGate gatefile 模式读循环：把 gate.file_read（id=900）的响应
+// 经 event.emit 报告给宿主（授权失败/成功两种结果），其余照常应答。
+func serveGate() {
+	for {
+		line, err := stdin.ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		var env envelope
+		if json.Unmarshal(line, &env) != nil {
+			continue
+		}
+		if string(env.ID) == "900" {
+			if env.Error != nil {
+				emitEvent("gate-file-read-denied", map[string]any{"diag": env.Error.Data.Diag})
+			} else {
+				var r struct {
+					Content string `json:"content"`
+				}
+				_ = json.Unmarshal(env.Result, &r)
+				emitEvent("gate-file-read-ok", map[string]any{"content": r.Content})
+			}
+			continue
+		}
+		switch env.Method {
+		case "ping":
+			respond(env.ID, map[string]any{"pong": true})
 		case "shutdown":
 			respond(env.ID, map[string]any{})
 			return
@@ -147,6 +199,16 @@ func main() {
 			_ = child.Start()
 		}
 		serve(true)
+	case "gatefile":
+		// M1 P4 权限引擎用例：发 gate.file_read 请求（§13.2 声明-授权分离）。
+		handshake(token)
+		send(map[string]any{
+			"jsonrpc": "2.0", "id": 900, "method": "gate.file_read",
+			"params": map[string]any{
+				"path": filepath.Join(os.Getenv("OCT_PLUGIN_DATA"), "hello-data.txt"),
+			},
+		})
+		serveGate()
 	case "crash":
 		// 第一次启动：握手成功后 exit(1)（§6.4 非白名单退出码 → 退避重启）。
 		// 重启后（marker 存在）转 normal：二次握手成功证明 evExit→backoff 路径。

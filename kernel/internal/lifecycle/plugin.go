@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -257,7 +258,10 @@ func (p *Plugin) OnPluginRequest(id json.RawMessage, method string, params json.
 	case "event.emit":
 		p.handleEventEmit(id, params)
 	default:
-		// gate.* 等属 M1（权限引擎）；M0 统一 -32601。
+		if strings.HasPrefix(method, "gate.") {
+			p.handleGate(id, method, params)
+			return
+		}
 		p.respondMethodNotFound(id, method)
 	}
 }

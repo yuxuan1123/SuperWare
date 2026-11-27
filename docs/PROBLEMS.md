@@ -54,6 +54,8 @@
 | transport.Sink | `transport/session.go` | 插件会话回调定名 `OnSessionHandshake`（避免与 `fsm.Handler.OnHandshake` 同名冲突）。 |
 | ipc 裸 TCP NDJSON | `ipc/server.go` | M0 宿主信道用裸 TCP NDJSON（一行一帧）；WS upgrade 随 M2（文档 §5.4 未强制 M0 传输形态）。 |
 | kernel.stats 未实现 | `ipc/server.go` | §5.6 方法表含 kernel.stats，M0 面按计划仅 ping/version/list/start/stop/call；stats 随 M1 统计系统。 |
+| gate 采集本体 | `lifecycle/gates.go` | `gate.capture_screen`/`gate.capture_audio` M1 只做 Check screen/mic + `-32601`（§13.2 接线），OS 采集动作本体随 M2 宿主（采集进程在宿主侧）落地。 |
+| gate.net 放行粒度 | `lifecycle/gates.go` | `gate.net_request` 以 network 位为执行闸（§13.2）；net/profile 细粒度放行规则随 M2+ 细化（文档外扩展）。 |
 | go 形态 entry 绝对路径 | `lifecycle/plugin.go` | Windows `exec.Command` 相对名只搜 PATH 不搜 `cmd.Dir`，spawn 时拼 `Dir/entry` 绝对路径（§7.1 开发态流程落地细节）。 |
 
 ## 3. M0 方法面（按已批准计划）

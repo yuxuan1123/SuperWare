@@ -70,6 +70,9 @@ func TestContractMatrix(t *testing.T) {
 func runCase(t *testing.T, c testCase) {
 	root := t.TempDir()
 	pluginID := assemblePlugin(t, root, c.lang)
+	if c.setup != nil {
+		c.setup(t, root)
+	}
 	start := time.Now()
 	inst := startOctd(t, root, c.mode)
 	t.Logf("cold-start %.0fms", float64(time.Since(start).Microseconds())/1000)

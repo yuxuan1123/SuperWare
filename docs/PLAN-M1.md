@@ -71,11 +71,11 @@ I. harness/CI 扩展 + 验收自检
 
 ### 完成判据
 
-- [ ] `go test ./kernel/internal/perms -run TestWiring` 过（AST 静态检查 8 位全覆盖）。
-- [ ] harness：未授权 `gate.file_read` → `E_PERMISSION_DENIED`；harness 预写 `state/perms.json` 授权后成功（hello-go 加 file_read 权限用例）。
-- [ ] `gate.execute_command` 不经 shell（含空格参数不注入）、产物进程在 Job 树内。
-- [ ] 声明移除自动收回授权（manifest 变更 → 授权失效，单测）。
-- [ ] 高危位 `IsHighRisk` 真实调用点存在且 Authorize 路径命中（静态检查 + 单测）。
+- [x] `go test ./kernel/internal/perms -run TestWiring` 过（AST 静态检查 8 位全覆盖 + IsHighRisk 调用点）。
+- [x] harness：未授权 `gate.file_read` → `E_PERMISSION_DENIED`；harness 预写 `state/perms.json` 授权后成功（hello-go 加 file_read 权限用例）。
+- [x] `gate.execute_command` 不经 shell（含空格参数不注入）、产物进程在 Job 树内（lifecycle/gates_test.go 4 项：拒绝响应/不经 shell/超时回收/孙进程随 Job 清树）。
+- [x] 声明移除自动收回授权（manifest 变更 → 授权失效，单测）。
+- [x] 高危位 `IsHighRisk` 真实调用点存在且 Authorize 路径命中（静态检查 + 单测）。
 
 ## 4. D 段：P2 依赖 Provider 全量（§8.1–8.4，P2 关闭）
 

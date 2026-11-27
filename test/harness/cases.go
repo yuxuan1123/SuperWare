@@ -8,7 +8,9 @@ package harness
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -60,7 +62,8 @@ func (l lang) label() string {
 type testCase struct {
 	name   string
 	lang   lang
-	mode   string // HELLO_MODE
+	mode   string                          // HELLO_MODE
+	setup  func(t *testing.T, root string) // startOctd 前装配（权限种子等）
 	assert func(t *testing.T, inst *octdInstance, pluginID string)
 }
 
@@ -78,6 +81,9 @@ var cases = []testCase{
 	t7EchoCase(),
 	// ---- M1 P1 进程树回收（§6.6 Job Object，Windows only）----
 	spawnTreeCase(),
+	// ---- M1 P4 权限引擎（§13.2 声明-授权分离，E_PERMISSION_DENIED）----
+	gateDeniedCase(),
+	gateOkCase(),
 }
 
 // normalCase：握手 → running 事件 → echo（数字 id，断言 result 回显）→
@@ -210,6 +216,111 @@ func waitPingCond(t *testing.T, cond func(int) bool, timeout time.Duration) {
 		time.Sleep(300 * time.Millisecond)
 	}
 	t.Fatalf("%v 内 ping 计数未达预期（当前 %d）", timeout, pingCount(t))
+}
+
+// gateDeniedCase：M1 P4 权限引擎（§13.2）——manifest 声明 file_read 但
+// perms.json 未授权 → gate.file_read 返回 E_PERMISSION_DENIED，插件经
+// event.emit 上报；进程不被杀，stop 正常。
+func gateDeniedCase() testCase {
+	return testCase{
+		name: "gate-denied-go",
+		lang: langGo,
+		mode: "gatefile",
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			hc := inst.client
+			if !hc.waitEventState("running", 1, 15*time.Second) {
+				t.Fatalf("15s 内未收到 running 事件")
+			}
+			data, ok := waitEventData(t, hc, "gate-file-read-denied", 10*time.Second)
+			if !ok {
+				t.Fatalf("10s 内未收到 gate-file-read-denied 事件（未授权的 file_read 应被拒）")
+			}
+			var d struct {
+				Diag string `json:"diag"`
+			}
+			if err := json.Unmarshal(data, &d); err != nil || d.Diag != "E_PERMISSION_DENIED" {
+				t.Fatalf("拒绝事件 diag 应为 E_PERMISSION_DENIED: data=%s err=%v", data, err)
+			}
+			if _, err := hc.call("gd-stop", "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.stop: %v", err)
+			}
+		},
+	}
+}
+
+// gateOkCase：M1 P4 权限引擎（§13.2）——perms.json 预授权 file_read 后
+// gate.file_read 成功，插件经 event.emit 上报读到的内容。
+func gateOkCase() testCase {
+	return testCase{
+		name: "gate-ok-go",
+		lang: langGo,
+		mode: "gatefile",
+		setup: func(t *testing.T, root string) {
+			t.Helper()
+			// 第一方授权种子（§15.1 state/perms.json 形态）。
+			state := filepath.Join(root, "state")
+			if err := os.MkdirAll(state, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			permsDoc := map[string]any{
+				"grants": map[string][]string{"oct.hello-go": {"file_read"}},
+			}
+			b, _ := json.Marshal(permsDoc)
+			if err := os.WriteFile(filepath.Join(state, "perms.json"), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// gate.file_read 目标文件（OCT_PLUGIN_DATA）。
+			dataDir := filepath.Join(state, "plugins", "oct.hello-go")
+			if err := os.MkdirAll(dataDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dataDir, "hello-data.txt"), []byte("gate-ok-content"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		assert: func(t *testing.T, inst *octdInstance, pluginID string) {
+			hc := inst.client
+			if !hc.waitEventState("running", 1, 15*time.Second) {
+				t.Fatalf("15s 内未收到 running 事件")
+			}
+			data, ok := waitEventData(t, hc, "gate-file-read-ok", 10*time.Second)
+			if !ok {
+				t.Fatalf("10s 内未收到 gate-file-read-ok 事件（授权后 file_read 应放行）")
+			}
+			var d struct {
+				Content string `json:"content"`
+			}
+			if err := json.Unmarshal(data, &d); err != nil || d.Content != "gate-ok-content" {
+				t.Fatalf("gate 读取内容不符: data=%s err=%v", data, err)
+			}
+			if _, err := hc.call("go-stop", "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
+				t.Fatalf("plugin.stop: %v", err)
+			}
+		},
+	}
+}
+
+// waitEventData 等待指定 type 的自定义事件（插件 event.emit → 内核广播），
+// 返回事件 data（§5.7）。
+func waitEventData(t *testing.T, hc *hostClient, typ string, timeout time.Duration) (json.RawMessage, bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		hc.seenMu.Lock()
+		for _, e := range hc.seen {
+			var p struct {
+				Type string          `json:"type"`
+				Data json.RawMessage `json:"data"`
+			}
+			if json.Unmarshal(e.Params, &p) == nil && p.Type == typ {
+				hc.seenMu.Unlock()
+				return p.Data, true
+			}
+		}
+		hc.seenMu.Unlock()
+		time.Sleep(200 * time.Millisecond)
+	}
+	return nil, false
 }
 
 // contaminateCase：§5.2-8 握手前 stdout 打印非 JSON → E_STDOUT_CONTAMINATED

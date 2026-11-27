@@ -71,7 +71,7 @@ func New(cfg *config.Config) (*App, error) {
 		return nil, err
 	}
 	// manager 依赖 ipc 的广播出口（注册回调）。
-	a.mgr = lifecycle.NewManager(cfg.Root, a.reg, a.gate, a.rt, a.log, a.ipc.Broadcast)
+	a.mgr = lifecycle.NewManager(cfg.Root, a.reg, a.gate, a.rt, a.res, a.log, a.ipc.Broadcast)
 	a.ipc.SetManager(a.mgr)
 	return a, nil
 }

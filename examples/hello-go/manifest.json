@@ -11,7 +11,7 @@
     "name": "SuperWare Team"
   },
   "tags": ["example", "m0"],
-  "permissions": [],
+  "permissions": ["file_read"],
   "functions": [
     {
       "name": "oct.hello-go.echo",
