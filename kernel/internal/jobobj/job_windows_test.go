@@ -73,14 +73,15 @@ func TestAssignResume(t *testing.T) {
 }
 
 // TestCloseKillsTree：KILL_ON_JOB_CLOSE 兜底——Job 句柄关闭时清掉
-// 仍在运行的子孙进程（孙进程 = cmd.exe 派生的 ping.exe）。
+// 仍在运行的子孙进程（孙进程 = 测试二进制自身派生的 grandchild，
+// 零外部命令，PROBLEMS.md P7）。
 // 注意：CloseHandle 触发 KILL_ON_JOB_CLOSE 的退出码为 0（Wait 返回 nil），
 // 断言用「限时退出」而非退出码。
 func TestCloseKillsTree(t *testing.T) {
-	base := pingCount(t)
+	base := helperBinCount(t)
 	cmd, j := spawnSuspended(t, "tree")
 	resumeSuspended(t, cmd)
-	waitPing(t, func(c int) bool { return c > base }, 15*time.Second)
+	waitHelper(t, func(c int) bool { return c > base }, 15*time.Second)
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	j.Close() // 子进程（测试二进制）仍在运行 → KILL_ON_JOB_CLOSE 应杀全家
@@ -89,21 +90,21 @@ func TestCloseKillsTree(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatalf("Close 后 10s 内子进程未退出（KILL_ON_JOB_CLOSE 未生效）")
 	}
-	waitPing(t, func(c int) bool { return c <= base }, 10*time.Second)
+	waitHelper(t, func(c int) bool { return c <= base }, 10*time.Second)
 }
 
 // TestTerminateKillsTree：显式 TerminateJobObject 路径（与 Close 兜底并列）。
 func TestTerminateKillsTree(t *testing.T) {
-	base := pingCount(t)
+	base := helperBinCount(t)
 	cmd, j := spawnSuspended(t, "tree")
 	defer j.Close()
 	resumeSuspended(t, cmd)
-	waitPing(t, func(c int) bool { return c > base }, 15*time.Second)
+	waitHelper(t, func(c int) bool { return c > base }, 15*time.Second)
 	j.Terminate()
 	if err := cmd.Wait(); err == nil {
 		t.Fatalf("子进程应被 Terminate 终止")
 	}
-	waitPing(t, func(c int) bool { return c <= base }, 10*time.Second)
+	waitHelper(t, func(c int) bool { return c <= base }, 10*time.Second)
 }
 
 // TestMemLimit：mem_bytes>0 叠加 Job 内存上限（§6.6：上限是 Job 可选属性）。
@@ -195,37 +196,44 @@ func TestHelperProc(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 		os.Exit(0)
 	case "tree":
+		// 孙进程 = 测试二进制自身派生（零外部命令，PROBLEMS.md P7：
+		// 弃用 cmd.exe/ping.exe，夹具自包含）。
 		null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 		if err != nil {
 			os.Exit(9)
 		}
-		child := exec.Command("cmd", "/c", "ping", "-t", "127.0.0.1")
+		child := exec.Command(os.Args[0], "-test.run=TestHelperProc")
+		child.Env = append(os.Environ(), "JOB_TEST_HELPER=grandchild")
 		child.Stdout, child.Stderr, child.Stdin = null, null, null
 		if err := child.Start(); err != nil {
 			os.Exit(9)
 		}
 		time.Sleep(60 * time.Second)
 		os.Exit(0)
+	case "grandchild":
+		time.Sleep(60 * time.Second) // 孙进程存活（Job 回收断言靶子）
+		os.Exit(0)
 	}
 }
 
 // ---- 断言辅助 ----
 
-func pingCount(t *testing.T) int {
+// helperBinCount 统计测试二进制自身进程数（子/孙进程同二进制，
+// 基线含测试主进程自身；spawn 后 +1（子），子再派生后 +1（孙））。
+// 原生枚举（CreateToolhelp32Snapshot），不依赖外部命令（§6.6 测试自包含）。
+func helperBinCount(t *testing.T) int {
 	t.Helper()
-	// M1 收尾：原生枚举（CreateToolhelp32Snapshot），不依赖外部 tasklist
-	// 命令（精简 PATH 安全，测试自包含）。
-	return processes.Count("PING.EXE")
+	return processes.Count(filepath.Base(os.Args[0]))
 }
 
-func waitPing(t *testing.T, cond func(int) bool, timeout time.Duration) {
+func waitHelper(t *testing.T, cond func(int) bool, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if cond(pingCount(t)) {
+		if cond(helperBinCount(t)) {
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Fatalf("%v 内 ping 计数未达预期（当前 %d）", timeout, pingCount(t))
+	t.Fatalf("%v 内测试二进制计数未达预期（当前 %d）", timeout, helperBinCount(t))
 }

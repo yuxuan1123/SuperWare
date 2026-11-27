@@ -11,8 +11,10 @@
 //	silent      不发首帧（→ E_HANDSHAKE_TIMEOUT 被终止）
 //	busyexceed  握手后声明忙碌 1500ms，之后不回探活（→ 强探活无响应被 Kill）
 //	crash       握手后 exit(1)；重启后（data 目录 marker）转 normal（→ 验证退避重启）
-//	spawntree   握手后 spawn 孙进程（cmd.exe→ping.exe，stdout 引走防污染）；
-//	            供 M1 P1 进程树回收用例断言 Job 全树回收（§6.6）
+//	spawntree   握手后 spawn 孙进程（自身二进制派生，零外部命令，stdout 引走
+//	            防污染）；供 M1 P1 进程树回收用例断言 Job 全树回收（§6.6）。
+//	            孙进程链：插件 → --spawn-tree-child（子）→ --spawn-tree-grandchild（孙）
+//	            （M2 准备：弃用 cmd.exe/ping.exe，夹具自包含，PROBLEMS.md P7）
 //	gatefile    握手后经 SDK gate 读 OCT_PLUGIN_DATA/hello-data.txt，
 //	            结果经事件报告（gate-file-read-ok / gate-file-read-denied）；
 //	            供 M1 P4 权限引擎用例断言声明-授权分离（§13.2）
@@ -38,6 +40,14 @@ import (
 var echoSlowed atomic.Bool
 
 func main() {
+	// spawn-tree 子/孙进程（自身二进制派生，零外部命令；不握手不进协议）。
+	if len(os.Args) > 1 && os.Args[1] == "--spawn-tree-child" {
+		spawnTreeGrandchild()
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--spawn-tree-grandchild" {
+		time.Sleep(60 * time.Second) // 孙进程存活（Job 回收断言靶子）
+		return
+	}
 	mode := strings.ToLower(strings.TrimSpace(os.Getenv("HELLO_MODE")))
 	if mode == "" {
 		mode = "normal"
@@ -105,16 +115,39 @@ func markerPath() string {
 	return filepath.Join(data, "hello-crashed.marker")
 }
 
-// spawnTreeChild M1 P1 进程树回收用例：spawn 子进程 cmd.exe
-// （其再派孙进程 ping.exe）。stdout/stderr 必须引走——否则 ping 的
-// 周期性输出会污染协议流（→ 误判 E_STDOUT_CONTAMINATED）。
+// spawnTreeChild M1 P1 进程树回收用例：spawn 子进程（自身二进制
+// --spawn-tree-child，其再派孙 --spawn-tree-grandchild）。零外部命令
+// （PROBLEMS.md P7：弃用 cmd.exe/ping.exe，夹具自包含）。
+// stdout/stderr 必须引走——防子进程输出污染协议流。
 func spawnTreeChild(*sdk.Channel) {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
 	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err == nil {
-		child := exec.Command("cmd", "/c", "ping", "-t", "127.0.0.1")
+		child := exec.Command(exe, "--spawn-tree-child")
 		child.Stdout, child.Stderr, child.Stdin = null, null, null
 		_ = child.Start()
 	}
+}
+
+// spawnTreeGrandchild 子进程：再派生孙进程后长存活（Job 回收靶子）。
+func spawnTreeGrandchild() {
+	exe, err := os.Executable()
+	if err != nil {
+		os.Exit(9)
+	}
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		os.Exit(9)
+	}
+	grandchild := exec.Command(exe, "--spawn-tree-grandchild")
+	grandchild.Stdout, grandchild.Stderr, grandchild.Stdin = null, null, null
+	if err := grandchild.Start(); err != nil {
+		os.Exit(9)
+	}
+	time.Sleep(60 * time.Second)
 }
 
 // readGateFile M1 P4 权限引擎用例：经 SDK gate 读文件（§13.2

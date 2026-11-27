@@ -177,9 +177,10 @@ func t7EchoCase() testCase {
 	}
 }
 
-// spawnTreeCase：M1 P1 进程树回收（§6.6）——插件 spawn 孙进程（cmd.exe→ping.exe，
-// stdout 由插件引走防污染），plugin.stop 后断言孙进程随 Job 回收
-// （PING.EXE 计数回到基线）。Windows only。
+// spawnTreeCase：M1 P1 进程树回收（§6.6）——插件 spawn 孙进程
+// （自身二进制派生，零外部命令：插件→--spawn-tree-child→--spawn-tree-grandchild，
+// stdout 由插件引走防污染；PROBLEMS.md P7），plugin.stop 后断言孙进程随 Job
+// 回收（OCT.HELLO-GO.EXE 计数回到基线）。Windows only。
 func spawnTreeCase() testCase {
 	return testCase{
 		name: "spawntree-go",
@@ -190,12 +191,12 @@ func spawnTreeCase() testCase {
 				t.Skip("进程树回收断言依赖 Windows Job Object（§6.6）")
 			}
 			hc := inst.client
-			base := pingCount(t)
+			base := helloBinCount(t)
 			if !hc.waitEventState("running", 1, 15*time.Second) {
 				t.Fatalf("15s 内未收到 running 事件")
 			}
-			// 孙进程（ping.exe）已随插件派生出现。
-			waitPingCond(t, func(c int) bool { return c > base }, 15*time.Second)
+			// 子/孙进程（同二进制）已随插件派生出现。
+			waitHelloCond(t, func(c int) bool { return c > base }, 15*time.Second)
 			if _, err := hc.call("st", "plugin.stop", map[string]any{"pluginId": pluginID}, 10*time.Second); err != nil {
 				t.Fatalf("plugin.stop: %v", err)
 			}
@@ -203,30 +204,30 @@ func spawnTreeCase() testCase {
 				t.Fatalf("15s 内未出现 stopped 审计")
 			}
 			// §6.6：插件退出后 Job 句柄关闭（KILL_ON_JOB_CLOSE 兜底）→ 孙进程消失。
-			waitPingCond(t, func(c int) bool { return c <= base }, 15*time.Second)
+			waitHelloCond(t, func(c int) bool { return c <= base }, 15*time.Second)
 		},
 	}
 }
 
-// pingCount 统计系统内 PING.EXE 进程数（孙进程回收断言）。
-// M1 收尾：原生枚举（CreateToolhelp32Snapshot），不依赖外部 tasklist
-// 命令（精简 PATH 安全，测试自包含）。
-func pingCount(t *testing.T) int {
+// helloBinCount 统计 oct.hello-go.exe 进程数（孙进程回收断言；
+// 插件、子、孙同二进制）。原生枚举（CreateToolhelp32Snapshot），
+// 不依赖外部命令（测试自包含）。
+func helloBinCount(t *testing.T) int {
 	t.Helper()
-	return processes.Count("PING.EXE")
+	return processes.Count("OCT.HELLO-GO.EXE")
 }
 
-// waitPingCond 轮询等待 ping 计数满足条件。
-func waitPingCond(t *testing.T, cond func(int) bool, timeout time.Duration) {
+// waitHelloCond 轮询等待 hello-go 二进制计数满足条件。
+func waitHelloCond(t *testing.T, cond func(int) bool, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if cond(pingCount(t)) {
+		if cond(helloBinCount(t)) {
 			return
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
-	t.Fatalf("%v 内 ping 计数未达预期（当前 %d）", timeout, pingCount(t))
+	t.Fatalf("%v 内 oct.hello-go.exe 计数未达预期（当前 %d）", timeout, helloBinCount(t))
 }
 
 // gateDeniedCase：M1 P4 权限引擎（§13.2）——manifest 声明 file_read 但
