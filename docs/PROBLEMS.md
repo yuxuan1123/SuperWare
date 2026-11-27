@@ -123,6 +123,7 @@ ipc.route（宿主→内核）与 transport.routePluginRequest（插件→内核
 | `go test -race` | CI | 自托管 runner 需装 mingw 后才能开 race 检测；当前 workflow 未启用 `-race`。 |
 | `proxy.golang.org` 卡顿 | 本机 | 拉取依赖必须 `GOPROXY=https://goproxy.cn,direct`。 |
 | Go 模块缓存位置 | 本机 | 用户规则：编程工具/依赖一律落 `D:\language`（`GOMODCACHE=D:\language\gomodcache`）；go 命令须带该环境变量（shell 不跨调用保持）。 |
+| Go 基线 1.26（对齐裁决） | 仓库 | §4.1 原写「基线 1.24」与 go.mod `go 1.26.0` 不符；实测 `go mod edit -go=1.24` 后 `go mod tidy` 强制拉回 1.26.0（`x/sys v0.50.0` 声明 go 1.26.0）。**裁决：回退不可行，同步文档 §4.1 基线为 1.26**（本机 go1.27.1 编译无碍；低版本工具链需自动下载或不可用）。 |
 | 设计文档未入库 | 仓库 | 《新项目设计.md》与 `老架构1.0/` 维持 untracked（用户未要求纳入版本控制）。 |
 
 ## 5. perf 记录（§2.5，M0 验收）
