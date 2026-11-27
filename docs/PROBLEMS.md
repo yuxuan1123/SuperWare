@@ -109,6 +109,12 @@
 | D 段组件就近映射（§12.10 无精确色值处，M2 D 段定案） | `schema/ui-tokens.json` | 按用户约束「只用 §12.8 已有语义色就近落」：Toast 四态 info→--ink-soft / success→--celadon / warn→--cinnabar-soft / error→--cinnabar（warn 与 Tag.warn=朱砂同系浅色区分）；ProgressBar 确定填充→--celadon、不确定条纹→--gold/--paper 交替；Dialog 遮罩→--ink 独立层 + opacity 0.32；Tag 状态点→currentColor 随变体。 |
 | D 段无令牌数值字面量 | `schema/ui-tokens.json` | §12.8 动效阶只含 .18s/.06s：Spinner 旋转 .8s、不确定条纹 1s、Tooltip 300ms（JS 侧）、Dialog 遮罩 opacity 0.32、minWidth 320px 等为组件规格字面量（非色值，散写检测只查色值/字号）。 |
 | shadow 暗色值 | `schema/ui-tokens.json` | §12.8 表「--shadow 暗：同参数加深」未给精确值，就近取 `0 10px 30px -18px rgba(0,0,0,.55)`（同参数、色加深）。 |
+| E 段宿主 manifest 只读桥（M2 E 段定案过渡面） | `ui/src/main/manifest.ts` | 面板 F（settingsSchema 驱动）/I（functions 注册表）/L（hotkeys 静态声明）需要 manifest 静态声明；内核 `plugin.details` 尚未落地（-32601）。宿主只读 `plugins/<id>/manifest.json`（pluginId 白名单格式校验 + 路径前缀防穿越），返回 ManifestView 子集；内核 plugin.details 落地后替换数据源，面板契约不变。 |
+| E 段 settings 内存实现（M2 E 段定案过渡面） | `ui/src/main/settings.ts` | §12.5「用户覆盖经内核 RPC 存 state/hotkeys.json，宿主不直写文件」与内核 settings RPC 面（未实现）落差：当前为内存 Map + IPC 面（`settings:get/set`，10 精确键 + `perPlugin:<id>.<field>` 前缀白名单），不落盘；内核 RPC 落地后替换 write 路径。 |
+| E 段面板数据面占位 | `ui/src/renderer/src/pages/Settings/panels/` | E（安装/卸载）/G（重装/卸载）/H（registry 库清单）依赖内核 `plugin.import/remove/registry.list`（均 -32601）：E/G 以 plugin.list 现有字段 + 禁用按钮占位，H 空态占位，均待内核落地。 |
+| 内核 plugin.call 不自动拉起 lazy（实测事实） | `kernel/internal/lifecycle/manager.go` | CallPlugin 对非 StateRunning 直接 `-32000 E_PLUGIN_DOWN`；§7.3 lazy「首次调用拉起」由客户端先 `plugin.start` 履行。E 段冒烟实测：不先 start 则 busy fixture 无法触发（已按客户端先 start 冒烟）；是否内核侧自动拉起待裁决。 |
+| E 段冒烟 busy 诊断探测 | `ui/src/main/smoke.ts` | `--smoke` 增 busy 段：`plugin.start` → fire `plugin.call echo`（fixture 挂 15s 不声明 busy）→ 等 heartbeat 巡检（5s 周期）→ UI 走查点「设置→插件健康」→ 断言 `.health-violation` 行含 `busy_undeclared` + 插件 id。fixture 为 `plugins/oct.busy-go/`（hello-go 复制改默认 echo-slow + 挂起 5s→15s，manifest request_timeout_ms=2000 → 阈值 1s），临时不入库、测后删。 |
+| E 段骨架度量实测（2026-11-27） | — | ① 每面板 <500 行：12 面板 + SettingsPage 共 13 文件，最大 `Health.tsx` 126 行、`SettingsPage.tsx` 69 行、最小 `InstalledLibs.tsx` 13 行，全达标；② 禁止 JSON 编辑文本框：panels 全量 grep `textarea/FieldTextarea/JSON/json` 0 命中（表单字段均单值 Field/FieldInput/FieldSelect）；③ 新增设置项改动文件数 ≤2：临时改 sections.ts 一项（title/nav）→ just gen → 哈希快照实测仅 `sections.ts` + `generated/sections-derived.ts` 两个文件内容变化（App.tsx/SettingsPage.tsx 两使用点零改动），达标；还原后 gen 零残留。 |
 
 ## 3. M0 方法面（按已批准计划）
 

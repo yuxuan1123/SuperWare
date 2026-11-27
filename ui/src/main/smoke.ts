@@ -19,6 +19,9 @@ export interface SmokeCtx {
   root: string
   /** 冒烟前置条件：plugins/oct.demo 临时 fixture 是否已就位（由外部准备）。 */
   demoPluginReady: boolean
+  /** E 段：plugins/oct.busy-go 临时 fixture（echo 挂 15s 不声明 busy，
+   * request_timeout_ms=2000 → 阈值 1s）是否已就位。 */
+  busyPluginReady: boolean
 }
 
 export async function runSmoke(
@@ -121,7 +124,64 @@ export async function runSmoke(
     }
   }
 
-  const ok = wsPass && cspActive && (!ctx.demoPluginReady || framePass)
+  // —— E 段：busy 合规诊断（§6.5-3 → J 面板标红，用户验收点②）——
+  let busyPass = false
+  if (ctx.busyPluginReady) {
+    // 内核现状：plugin.call 不自动拉起 lazy 插件（E_PLUGIN_DOWN），先 start。
+    const startResult = (await win.webContents.executeJavaScript(
+      `window.octHost.rpc('plugin.start', { pluginId: 'oct.busy-go' })
+        .then(() => 'START_OK').catch((e) => 'START_ERR:' + String(e))`,
+    )) as string
+    console.log(`SMOKE: busy-start=${startResult}`)
+    await new Promise((r) => setTimeout(r, 1500))
+    // 触发：宿主桥 rpc plugin.call echo（fixture 挂 15s 不声明 busy；
+    // 阈值 = request_timeout_ms/2 = 1s）。不 await 结果，保持在途。
+    await win.webContents.executeJavaScript(
+      `(window.__busyCallResult = null,
+        window.octHost.rpc('plugin.call', { pluginId: 'oct.busy-go', method: 'echo', params: { text: 'smoke' } })
+          .then((r) => { window.__busyCallResult = 'OK:' + JSON.stringify(r); })
+          .catch((e) => { window.__busyCallResult = 'ERR:' + String(e); }), 'FIRED')`,
+    )
+    console.log('SMOKE: busy-call-fired')
+    // 等 heartbeat 巡检（5s 周期 + 余量；在途 15s 必覆盖至少一次巡检窗口）。
+    await new Promise((r) => setTimeout(r, 8000))
+    // UI 走查：点「设置」→「插件健康」→ 查 .health-violation 标红行。
+    const uiProbe = (await win.webContents.executeJavaScript(
+      `(async () => {
+        const setBtn = [...document.querySelectorAll('.sidebar-foot button')]
+          .find((b) => (b.textContent || '').includes('设置'));
+        if (setBtn) setBtn.click();
+        for (let i = 0; i < 30; i++) {
+          const j = [...document.querySelectorAll('.sett-nav-item')]
+            .find((b) => (b.textContent || '').includes('插件健康'));
+          if (j) { j.click(); break; }
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        for (let i = 0; i < 30; i++) {
+          const rows = document.querySelectorAll('.health-violation');
+          if (rows.length > 0) return { found: rows.length, text: rows[0].textContent || '' };
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        const stats = document.querySelector('[data-sec="sett-j"]');
+        return { found: 0, text: stats ? (stats.textContent || '').slice(0, 400) : 'NO_PANEL' };
+      })()`,
+    )) as { found?: number; text?: string }
+    console.log(`SMOKE: busy-ui=${JSON.stringify(uiProbe)}`)
+    const text = uiProbe?.text ?? ''
+    busyPass =
+      (uiProbe?.found ?? 0) > 0 &&
+      text.includes('busy_undeclared') &&
+      text.includes('oct.busy-go')
+    if (!busyPass) {
+      console.error('SMOKE: FAIL - busy_undeclared 未在 J 面板标红可见（E_BUSY_UNDECLARED）')
+    }
+  }
+
+  const ok =
+    wsPass &&
+    cspActive &&
+    (!ctx.demoPluginReady || framePass) &&
+    (!ctx.busyPluginReady || busyPass)
   if (!wsPass) {
     console.error('SMOKE: FAIL - renderer WS 被 CSP 拦（connect-src 需补 http://127.0.0.1:* 双 scheme）')
   }

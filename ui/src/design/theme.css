@@ -318,3 +318,98 @@ body {
   color: var(--ink-soft);
   margin: 0;
 }
+
+/* ---- §12.4 设置页布局（SettingsPage 导航壳；四处派生自 sections.ts） ---- */
+.sett-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.sett-nav {
+  width: 168px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--line);
+  background: var(--paper-2);
+  overflow: auto;
+  padding: var(--sp-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.sett-nav-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--sp-8) var(--sp-10);
+  border: none;
+  border-radius: var(--rd-7);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--fs-14);
+  cursor: pointer;
+  transition: filter var(--motion-trans);
+}
+.sett-nav-item:hover {
+  filter: brightness(var(--motion-bright));
+  background: var(--paper-2);
+}
+.sett-nav-item.is-active {
+  background: var(--paper);
+  border-left: 3px solid var(--gold);
+  color: var(--ink);
+}
+.sett-panel {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--sp-20);
+}
+.sett-order {
+  margin: 0;
+  padding-left: var(--sp-16);
+  color: var(--ink);
+}
+
+/* J 健康面板：违规标红（E_BUSY_UNDECLARED 等诊断）。 */
+.health-violation {
+  color: var(--cinnabar);
+}
+.health-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-14);
+}
+.health-table th {
+  text-align: left;
+  color: var(--ink-soft);
+  font-weight: normal;
+  font-size: var(--fs-12);
+  letter-spacing: var(--ls-1);
+  padding: var(--sp-4) var(--sp-8);
+  border-bottom: 1px solid var(--line);
+}
+.health-table td {
+  padding: var(--sp-8);
+  border-bottom: 1px solid var(--card-line);
+  color: var(--ink);
+}
+.health-stat {
+  display: flex;
+  gap: var(--sp-16);
+  flex-wrap: wrap;
+}
+.health-stat-item {
+  min-width: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.health-stat-value {
+  font-size: var(--fs-20);
+  color: var(--ink);
+}
+.health-stat-label {
+  font-size: var(--fs-12);
+  letter-spacing: var(--ls-1);
+  color: var(--ink-faint);
+}

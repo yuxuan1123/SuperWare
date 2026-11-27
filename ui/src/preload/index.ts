@@ -44,6 +44,17 @@ const octHost = {
     close: (sessionId: string): Promise<void> =>
       ipcRenderer.invoke('frame:close', { sessionId }),
   },
+  // manifest 只读桥（§12.4 E/F/I/L 面板静态声明；主进程 manifest.ts 校验）。
+  manifest: {
+    read: (pluginId: string): Promise<unknown> =>
+      ipcRenderer.invoke('manifest:read', pluginId),
+  },
+  // 设置读写（§12.4 面板；主进程 settings.ts——内核 settings RPC 落地前内存过渡面）。
+  settings: {
+    get: (key: string): Promise<unknown> => ipcRenderer.invoke('settings:get', key),
+    set: (key: string, value: unknown): Promise<boolean> =>
+      ipcRenderer.invoke('settings:set', key, value),
+  },
 }
 
 export type OctHostApi = typeof octHost

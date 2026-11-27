@@ -8,6 +8,8 @@ import { initAudit } from './audit'
 import { registerBridge, forwardKernelEvents } from './bridge'
 import { FrameRegistry } from './frame'
 import { KernelClient } from './kernel'
+import { initManifest } from './manifest'
+import { initSettings } from './settings'
 import { createWindow } from './windows'
 
 // 开发态：electron 运行时缓存/用户数据迁 D 盘（用户规则禁 C 盘；
@@ -50,6 +52,8 @@ async function main(): Promise<void> {
   const win = createWindow()
   registerBridge(kernel, () => (win.isDestroyed() ? null : win), { kernel, frames, audit })
   forwardKernelEvents(kernel, () => (win.isDestroyed() ? null : win))
+  initManifest(root)
+  initSettings()
   win.webContents.on('did-finish-load', () => {
     win.webContents.send('kernel:event', {
       source: 'host',
@@ -59,7 +63,7 @@ async function main(): Promise<void> {
   })
   if (SMOKE) {
     const { runSmoke } = await import('./smoke')
-    const ok = await runSmoke(win, kernel, { root, demoPluginReady: true })
+    const ok = await runSmoke(win, kernel, { root, demoPluginReady: true, busyPluginReady: true })
     kernel.stop()
     app.exit(ok ? 0 : 1)
   }

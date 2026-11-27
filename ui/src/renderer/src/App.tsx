@@ -2,10 +2,14 @@
 // 与组件库拼装（§12.6 U2 组件即契约）；内容区承载插件 iframe（C 段）。
 // F 段接线：titlebar 窗口控制（win-proxy min/max/close）、无边框窗口、
 // 侧栏 tags 分组、命令面板。所有样式经令牌，禁散写色值（§12.6 U1）。
+// E 段接线：主窗标题由 sectionsgen 派生（§12.4 唯一真源）；设置页路由
+// #/settings/{a..l}，data-sec 锚点同源。
 import { useEffect, useState } from 'react'
 import { openFrame, makeEventForwarder } from './frame-bridge'
 import { useKernelStore } from './store/kernel'
 import { PluginCard, StatusBar, EmptyState } from './components'
+import { SECTIONS, DEFAULT_ROUTE, deriveMainTitle } from '../generated/sections-derived'
+import { SettingsPage } from './pages/Settings/SettingsPage'
 
 interface PluginSummary {
   id?: string
@@ -80,12 +84,41 @@ function stateToTag(state?: string): 'on' | 'off' | 'done' | 'warn' {
   }
 }
 
+/** 主窗标题：默认 + 设置页面板名后缀（sectionsgen 派生，禁手写）。 */
+function titleFromHash(): string {
+  const hash = window.location.hash.replace(/^#/, '')
+  const sec = SECTIONS.find((s) => s.route === hash)
+  return deriveMainTitle(sec?.title)
+}
+
 export default function App(): React.JSX.Element {
   const connected = useKernelStore((s) => s.connected)
   const port = useKernelStore((s) => s.port)
   const plugins = useKernelStore((s) => s.plugins) as PluginSummary[]
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [view, setView] = useState<'home' | 'settings'>('home')
+  const [winTitle, setWinTitle] = useState<string>(titleFromHash)
+
   useEffect(() => useKernelStore.getState().init(), [])
+  useEffect(() => {
+    const sync = (): void => {
+      const hash = window.location.hash.replace(/^#/, '')
+      if (hash.startsWith('/settings/')) setView('settings')
+      setWinTitle(titleFromHash())
+    }
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
+
+  const openSettings = (): void => {
+    setView('settings')
+    setWinTitle(deriveMainTitle())
+    window.location.hash = DEFAULT_ROUTE
+  }
+  const backHome = (): void => {
+    setView('home')
+    setWinTitle(deriveMainTitle())
+  }
 
   return (
     <div className="app-frame">
@@ -93,7 +126,7 @@ export default function App(): React.JSX.Element {
         <span className="titlebar-logo" aria-hidden="true">
           ◇
         </span>
-        <span className="titlebar-title">SuperWare</span>
+        <span className="titlebar-title">{winTitle}</span>
         <div className="titlebar-ctrls">
           <button type="button" className="titlebar-btn" aria-label="最小化">
             ─
@@ -118,26 +151,35 @@ export default function App(): React.JSX.Element {
                   name={p.name ?? p.id ?? ''}
                   status={stateToTag(p.state)}
                   active={activeId === p.id}
-                  onSelect={() => setActiveId(p.id ?? null)}
+                  onSelect={() => {
+                    setActiveId(p.id ?? null)
+                    backHome()
+                  }}
                 />
               </li>
             ))}
           </ul>
           <div className="sidebar-foot">
-            <button type="button" className="btn btn-ghost">
-              设置（E 段）
+            <button
+              type="button"
+              className={`btn btn-ghost${view === 'settings' ? ' is-active' : ''}`}
+              onClick={openSettings}
+            >
+              设置
             </button>
           </div>
         </aside>
         <main className="content">
-          {activeId ? (
+          {view === 'settings' ? (
+            <SettingsPage />
+          ) : activeId ? (
             <PluginHost pluginId={activeId} />
           ) : (
             <div className="welcome">
               <h2 className="welcome-title">SuperWare 宿主</h2>
               <EmptyState
                 icon={<span aria-hidden="true">◇</span>}
-                message="选中左侧插件打开其 UI（E 段：设置面板；F 段：命令面板）"
+                message="选中左侧插件打开其 UI；点「设置」打开设置面板（F 段：命令面板）"
               />
             </div>
           )}

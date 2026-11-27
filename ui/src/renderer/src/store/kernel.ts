@@ -3,11 +3,22 @@
 // 数据来源：主进程转发的内核事件 + 重连后的 state-resync 重放。
 import { create } from 'zustand'
 
+/** plugin.health 事件（§6.5-3：busy_undeclared 等诊断，E 段 J 面板数据源）。 */
+export interface HealthEvent {
+  pluginId: string
+  status: string
+  method?: string
+  inflightMs?: number
+  thresholdMs?: number
+}
+
 export interface KernelState {
   connected: boolean
   port: number | null
   plugins: unknown[]
   stats: unknown | null
+  /** 最近 plugin.health 事件（≤50 条，新在前；J 面板诊断源）。 */
+  healthEvents: HealthEvent[]
   init: () => () => void
 }
 
@@ -16,6 +27,7 @@ export const useKernelStore = create<KernelState>((set) => ({
   port: null,
   plugins: [],
   stats: null,
+  healthEvents: [],
   init: () => {
     const off = window.octHost.onEvent((ev) => {
       if (ev.source === 'host' && ev.type === 'kernel.status') {
@@ -25,10 +37,15 @@ export const useKernelStore = create<KernelState>((set) => ({
       }
       if (ev.source === 'host' && ev.type === 'state-resync') {
         const d = ev.data as { plugins: unknown[]; stats: unknown }
-        set({ plugins: d.plugins ?? [], stats: d.stats ?? null, connected: true })
+        set({ connected: true, plugins: d.plugins ?? [], stats: d.stats ?? null })
         return
       }
-      if (ev.type === 'plugin.state' || ev.type === 'plugin.health') {
+      if (ev.type === 'plugin.health') {
+        const d = ev.data as HealthEvent
+        set((s) => ({ healthEvents: [d, ...s.healthEvents].slice(0, 50) }))
+        return
+      }
+      if (ev.type === 'plugin.state') {
         // 状态以广播为准：事件到达即触发重拉（B 段最小实现）。
         void window.octHost
           .rpc('plugin.list')

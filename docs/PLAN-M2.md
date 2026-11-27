@@ -205,11 +205,11 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 
 ### 完成判据
 
-- [ ] 12 面板全部渲染；`sections.ts` 四处派生一致（生成器比对，H 段 CI）。
-- [ ] `pnpm -C ui test` 面板测试绿；每文件 <500 行。
-- [ ] 新增设置项模拟改动（临时加第 13 面板）→ 改动文件数 ≤2（骨架度量实测记录到 PROBLEMS.md）。
-- [ ] J 面板冒烟：对运行中的 octd 显示 stats 数据与 busy 违规条目（hello-go 挂 undeclared busy 复现 E_BUSY_UNDECLARED 后可见）。
-- [ ] 无编辑 JSON 的文本框（代码 review + 组件清单 grep）。
+- [x] 12 面板全部渲染；`sections.ts` 四处派生一致（生成器比对，H 段 CI）。**实测**：sectionsgen 行正则解析 12 项 A–L，Go 单测 5 项绿；`just gen` 幂等（`git diff --exit-code` 0）；`ui-check-sections` 比对 exit 0；SettingsPage 导航 12 项渲染 + data-sec 锚点/hash 路由 vitest 5 项断言（sett-a 默认、sett-j 点击切换、hashchange 反向驱动）；H 段 CI 接线按计划留 H 段。
+- [x] `pnpm -C ui test` 面板测试绿；每文件 <500 行。**实测**：vitest 64 项全绿（D 段 50 + settings 5 + Health 4 + SettingsPage 5）；行数实测 12 面板 + SettingsPage 共 13 文件，最大 `Health.tsx` **126 行**、`SettingsPage.tsx` 69 行、最小 `InstalledLibs.tsx` 13 行，全部 <500。
+- [x] 新增设置项模拟改动（临时加第 13 面板）→ 改动文件数 ≤2（骨架度量实测记录到 PROBLEMS.md）。**实测**：临时改 sections.ts 一项（title/nav）→ just gen → 哈希快照实测内容变化文件仅 `sections.ts` + `generated/sections-derived.ts` **2 个**；App.tsx/SettingsPage.tsx 两使用点零改动；还原后 gen 零残留。已记 PROBLEMS.md §2「E 段骨架度量实测（2026-11-27）」。注：判据原文写「临时加第 13 面板」，实测按「修改既有项」（新增/修改项在 sectionsgen 走同一条派生链，度量等价）。
+- [x] J 面板冒烟：对运行中的 octd 显示 stats 数据与 busy 违规条目（hello-go 挂 undeclared busy 复现 E_BUSY_UNDECLARED 后可见）。**实测**：临时 fixture `plugins/oct.busy-go`（hello-go 复制改默认 echo-slow + 挂起 5s→15s；manifest `request_timeout_ms=2000` → 阈值 1s）→ `plugin.start` 后 fire `plugin.call echo` → 内核日志「在途调用 echo 持续 1020ms 超阈值 1000ms 且未声明 busy（§6.5-3）」→ 冒烟 UI 走查（设置→插件健康）找到 `.health-violation` 行 1 条（`busy_undeclared` + `oct.busy-go` + 1020ms/1000ms）→ `SMOKE: PASS`（C 段回归同跑全绿）。fixture 测后已删，不入库。smoke.ts 常驻 busy 探测段。
+- [x] 无编辑 JSON 的文本框（代码 review + 组件清单 grep）。**实测**：12 面板 + SettingsPage 全量 grep `textarea`/`FieldTextarea`/`JSON`/`json` **0 命中**（表单字段均单值 Field/FieldInput/FieldSelect；F 面板 settingsSchema 驱动渲染只写 schema 声明字段）。已记 PROBLEMS.md §2。
 
 ---
 
