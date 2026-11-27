@@ -148,3 +148,13 @@ func Crashed(id string) *Error {
 func DepsMissing(msg string) *Error {
 	return New(protocol.CodeEDepsMissing, protocol.DiagEDepsMissing, msg)
 }
+
+// ModelNotReady：模型未加载，先走 gate.model_ensure（§5.8/§9.5）。
+func ModelNotReady(id string) *Error {
+	return New(protocol.CodeEModelNotReady, protocol.DiagEModelNotReady, "模型未就绪: "+id)
+}
+
+// ToolUnavailable：工具三种定位均失败（§5.8/§9.4）。
+func ToolUnavailable(id string) *Error {
+	return New(protocol.CodeEToolUnavailable, protocol.DiagEToolUnavailable, "工具不可用: "+id)
+}

@@ -17,6 +17,7 @@ import (
 	"superware/kernel/internal/logx"
 	"superware/kernel/internal/perms"
 	"superware/kernel/internal/registry"
+	"superware/kernel/internal/resources"
 	"superware/kernel/internal/runtime"
 )
 
@@ -30,6 +31,7 @@ type App struct {
 	gate *perms.Gate
 	reg  *registry.Registry
 	rt   *runtime.Manager
+	res  *resources.Manager
 	ipc  *ipc.Server
 	mgr  *lifecycle.Manager
 }
@@ -56,7 +58,9 @@ func New(cfg *config.Config) (*App, error) {
 	}
 	// ⑤ runtime.New(root)（Provider 注册表 {python,node,noop}）
 	a.rt = runtime.New()
-	// ⑥ resources.NewManager()：资源治理属 M1（§9），M0 占位（无实体）。
+	// ⑥ resources.NewManager()（§9）：tool runner 随 C 段 gate.spawn 注入
+	//（§13.2 内核代生纳入 Job 树）；model ensurer 随 M3 权重加载注入。
+	a.res = resources.NewManager(a.log, nil, nil)
 	// ⑦ token = rand 32B hex；ln = Listen("127.0.0.1:0")
 	token, err := newKernelToken()
 	if err != nil {
