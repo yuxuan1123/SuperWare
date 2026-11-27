@@ -90,11 +90,20 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 
 ### 完成判据
 
-- [ ] `pnpm -C ui install` 成功（store 落 `D:\language\pnpm\store`，`pnpm config get store-dir` 验证）；electron 二进制经 npmmirror 下载成功且缓存落 `D:\language\electron`（`ELECTRON_CACHE` 已设）。
-- [ ] `pnpm -C ui typecheck` 与 `pnpm -C ui test` 绿（kernel.test/windows.test）。
-- [ ] 本机冒烟：`pnpm -C ui dev` → 宿主窗口出现 → 状态栏显示内核已连接（spawn 真实 octd，经 `go build ./kernel/cmd/octd` 产物）。
-- [ ] 宿主进程与 octd 进程**不在同一 Job**（任务管理器无 Job 归属异常；代码 review：spawn 未走 jobobj）。
-- [ ] `ui/src/main/*` 每文件 <500 行（§12.1）。
+- [x] `pnpm -C ui install` 成功（store 落 `D:\language\pnpm\store`，`pnpm config get store-dir` 验证）；electron 二进制经 npmmirror 下载成功且缓存落 `D:\language\electron`（`ELECTRON_CACHE` 已设）。
+- [x] `pnpm -C ui typecheck` 与 `pnpm -C ui test` 绿（kernel.test/windows.test）。
+- [x] 本机冒烟：`pnpm -C ui dev` → 宿主窗口出现 → 状态栏显示内核已连接（spawn 真实 octd，经 `go build ./kernel/cmd/octd` 产物）。
+- [x] 宿主进程与 octd 进程**不在同一 Job**（任务管理器无 Job 归属异常；代码 review：spawn 未走 jobobj）。
+- [x] `ui/src/main/*` 每文件 <500 行（§12.1）。
+
+**B 段实测记录（2026-11-27，命令输出原文入档）**：
+
+1. `pnpm config set store-dir D:\language\pnpm\store`（用户级）→ 实测 `pnpm config get store-dir` 输出 `D:\language\pnpm\store`；install 输出 `Content-addressable store is at: D:\language\pnpm\store\v11`。✓
+2. `setx ELECTRON_CACHE D:\language\electron` + `setx ELECTRON_MIRROR https://npmmirror.com/mirrors/electron/`（User 作用域，注册表直读确认）。**实测发现：electron 45 不再读 `ELECTRON_CACHE`**（install.js 改读 `electron_config_cache`）→ 已补 `setx electron_config_cache D:\language\electron`；zip 落 `D:\language\electron\<hash>\electron-v45.5.0-win32-x64.zip`（158,528,093 字节）；此前泄漏到 C 盘的 `%LOCALAPPDATA%\electron\Cache` 已清除。另：pnpm 12 默认 ignore-scripts，electron postinstall 需 `pnpm-workspace.yaml` 的 `onlyBuiltDependencies: [electron]` 放行。✓
+3. `pnpm -C ui typecheck` → 0 error；`pnpm -C ui test` → **13 passed**（kernel.test 11 + windows.test 2）。✓
+4. 冒烟（build 产物 + `--smoke`，CSP 精确匹配生效路径）：`SMOKE: PASS`。ws-probe=ERROR 且内核日志 `ipc: /ws token 校验失败，拒绝升级`（连接到达内核 = CSP 未拦 WS）；fetch-probe=FETCH_BLOCKED 且 console 两条 `violates ... connect-src ws://127.0.0.1:*`（CSP 注入生效的反向验证）。**结论：本机 Chromium（electron 45.5.0）对 ws scheme 端口通配生效，无需补 `http://127.0.0.1:*` 双 scheme。** ✓
+5. dev 模式：dev server `http://localhost:5173/` + electron 窗口启动 + 内核日志 `宿主已连接（127.0.0.1:57718）`。✓
+6. 依赖版本锁定：electron 45.5.0、electron-vite 6.0.0、vite 8.3.8、react 18.3.1、zustand 5.1.0、typescript 7.0.2、vitest 5.1.2。✓
 
 ---
 

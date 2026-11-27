@@ -103,6 +103,8 @@
 | gate 采集本体 | `lifecycle/gates.go` | `gate.capture_screen`/`gate.capture_audio` M1 只做 Check screen/mic + `-32601`（§13.2 接线），OS 采集动作本体随 M2 宿主（采集进程在宿主侧）落地。 |
 | gate.net 放行粒度 | `lifecycle/gates.go` | `gate.net_request` 以 network 位为执行闸（§13.2）；net/profile 细粒度放行规则随 M2+ 细化（文档外扩展）。 |
 | go 形态 entry 绝对路径 | `lifecycle/plugin.go` | Windows `exec.Command` 相对名只搜 PATH 不搜 `cmd.Dir`，spawn 时拼 `Dir/entry` 绝对路径（§7.1 开发态流程落地细节）。 |
+| 宿主 CSP dev 豁免 | `ui/src/main/windows.ts` | §12.2 CSP 经 onHeadersReceived 仅对生产加载（file://）注入；dev 模式（Vite dev server）不注入——HMR 的 `ws://localhost:*` 与 `connect-src ws://127.0.0.1:*` 冲突。冒烟/验收在 build 产物执行，CSP 行为与生产一致（B 段实测）。 |
+| 宿主冒烟探针 | `ui/src/main/smoke.ts` | `--smoke` 模式：主窗加载后注入 WS/fetch 探测脚本 + console CSP violation 采集，验证「CSP 生效且不拦 WS」。B 段起随 build 产物运行（`electron out/main/index.js --smoke`），文档未规定冒烟载体，自设计。 |
 
 ## 3. M0 方法面（按已批准计划）
 
@@ -124,6 +126,7 @@ ipc.route（宿主→内核）与 transport.routePluginRequest（插件→内核
 | `proxy.golang.org` 卡顿 | 本机 | 拉取依赖必须 `GOPROXY=https://goproxy.cn,direct`。 |
 | Go 模块缓存位置 | 本机 | 用户规则：编程工具/依赖一律落 `D:\language`（`GOMODCACHE=D:\language\gomodcache`）；go 命令须带该环境变量（shell 不跨调用保持）。 |
 | Go 基线 1.26（对齐裁决） | 仓库 | §4.1 原写「基线 1.24」与 go.mod `go 1.26.0` 不符；实测 `go mod edit -go=1.24` 后 `go mod tidy` 强制拉回 1.26.0（`x/sys v0.50.0` 声明 go 1.26.0）。**裁决：回退不可行，同步文档 §4.1 基线为 1.26**（本机 go1.27.1 编译无碍；低版本工具链需自动下载或不可用）。 |
+| electron 45 缓存 env 更名 | 本机 | electron 45 的 install.js 不再读 `ELECTRON_CACHE`（改读 `electron_config_cache`），两者均已 setx 到 User 作用域（`D:\language\electron`）；pnpm 12 默认 ignore-scripts，electron postinstall 需 `pnpm-workspace.yaml` `onlyBuiltDependencies: [electron]` 放行。实测 zip 158MB 落 `D:\language\electron\<hash>\electron-v45.5.0-win32-x64.zip`，C 盘无泄漏。 |
 | 设计文档未入库 | 仓库 | 《新项目设计.md》与 `老架构1.0/` 维持 untracked（用户未要求纳入版本控制）。 |
 
 ## 5. perf 记录（§2.5，M0 验收）
