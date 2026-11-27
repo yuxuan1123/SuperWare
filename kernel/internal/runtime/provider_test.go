@@ -136,6 +136,26 @@ func (m *mockInstaller) countSub(sub string) int {
 	return n
 }
 
+// TestPythonInterpVersionMultiCandidate：uv python find 多行输出时逐候选
+// 试跑（首行不可执行/坏候选跳过，命中可解析版本的行；文档外扩展）。
+func TestPythonInterpVersionMultiCandidate(t *testing.T) {
+	ctx := context.Background()
+	p, inst, mf := newPyFixture(t, "charset-normalizer>=2.0\n")
+	// 首行：不存在的路径（fileExists 拒绝）；次行：好解释器。
+	good := filepath.Join(t.TempDir(), "good-python.cmd")
+	if err := os.WriteFile(good, []byte("@echo off\r\necho Python 3.12.3\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inst.fakePy = "Z:\\no\\such\\python.exe\n" + good + "\n"
+	plan, err := p.Plan(ctx, mf)
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if plan.InterpVersion != "3.12" {
+		t.Fatalf("InterpVersion 应为 3.12（多行候选取第二行），实际 %s", plan.InterpVersion)
+	}
+}
+
 // TestPythonPlanLockRegenerate jsonHash 变化或 lock 缺失 → 重新 compile；
 // 未变且 lock 存在 → 复用（变化矩阵第 1/2 行）。
 func TestPythonPlanLockRegenerate(t *testing.T) {

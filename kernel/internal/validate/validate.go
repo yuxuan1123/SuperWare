@@ -184,7 +184,9 @@ func ValidateBytes(dir string, raw []byte, mode Mode) *Result {
 		res.AddError("/", err.Error())
 		return res
 	}
+	validateMu.Lock()
 	keyErrs, err := rs.ValidateBytes(context.Background(), raw)
+	validateMu.Unlock()
 	if err != nil {
 		res.AddError("/", fmt.Sprintf("schema 校验失败: %v", err))
 		return res

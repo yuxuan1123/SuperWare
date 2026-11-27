@@ -54,6 +54,11 @@ func loadParamsTable() (map[string]*jsonschema.Schema, error) {
 	return paramsTable, nil
 }
 
+// validateMu 串行化 qri-io/jsonschema 校验（其内部 ValidateBytes 有懒
+// 初始化的共享 Register map，并发校验存在数据竞争；§5.6 校验为快路径，
+// 串行化对单机内核吞吐影响可忽略——文档外扩展）。
+var validateMu sync.Mutex
+
 // ValidateParams 按方法名校验请求参数（§5.6 MUST）。
 // 返回 nil = 通过；否则 -32602 E_INVALID_PARAMS。
 func ValidateParams(method string, params json.RawMessage) *errs.Error {
@@ -69,7 +74,9 @@ func ValidateParams(method string, params json.RawMessage) *errs.Error {
 	if len(params) == 0 || bytes.Equal(bytes.TrimSpace(params), []byte("null")) {
 		params = json.RawMessage(`{}`) // JSON-RPC 缺省 params 视为空对象
 	}
+	validateMu.Lock()
 	keyErrs, err := rs.ValidateBytes(context.Background(), params)
+	validateMu.Unlock()
 	if err != nil {
 		return errs.InvalidParams(fmt.Sprintf("%s 参数校验失败: %v", method, err))
 	}

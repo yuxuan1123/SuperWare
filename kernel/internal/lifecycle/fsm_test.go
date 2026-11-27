@@ -52,6 +52,21 @@ func waitState(t *testing.T, m *Machine, want State) {
 		want, m.State(), m.handler.(*recorder).callsString())
 }
 
+// waitCalls 轮询等待动作序列到达期望值。
+// fsm.apply 先落状态再执行动作（见 fsm.go apply 注释），waitState 返回
+// 与动作完成之间存在窗口，直接断言 callsString 有竞态。
+func waitCalls(t *testing.T, r *recorder, want string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if r.callsString() == want {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("动作序列 = %s, want %s", r.callsString(), want)
+}
+
 func newTestMachine(t *testing.T) (*Machine, *recorder) {
 	t.Helper()
 	r := &recorder{}
@@ -75,9 +90,7 @@ func TestHappyPath(t *testing.T) {
 	m.Send(EvDrainDone, EventArg{})
 	waitState(t, m, StateStopped)
 	want := "OnStart,OnHandshake,OnStopEnter,OnDrainDone"
-	if got := r.callsString(); got != want {
-		t.Fatalf("动作序列 = %s, want %s", got, want)
-	}
+	waitCalls(t, r, want)
 }
 
 // TestHandshakeTimeout：starting + evTimeout → stopped，Kill + 退避重试（§6.2）。
@@ -87,9 +100,7 @@ func TestHandshakeTimeout(t *testing.T) {
 	waitState(t, m, StateStarting)
 	m.Send(EvTimeout, EventArg{})
 	waitState(t, m, StateStopped)
-	if got := r.callsString(); got != "OnStart,OnKillWithRetry:E_HANDSHAKE_TIMEOUT" {
-		t.Fatalf("动作序列 = %s", got)
-	}
+	waitCalls(t, r, "OnStart,OnKillWithRetry:E_HANDSHAKE_TIMEOUT")
 }
 
 // TestRecyclePath：running + evRecycle → idle，再 evStart 重新拉起（§6.2）。
@@ -103,9 +114,7 @@ func TestRecyclePath(t *testing.T) {
 	waitState(t, m, StateIdle)
 	m.Send(EvStart, EventArg{})
 	waitState(t, m, StateStarting)
-	if got := r.callsString(); got != "OnStart,OnHandshake,OnRecycle,OnStart" {
-		t.Fatalf("动作序列 = %s", got)
-	}
+	waitCalls(t, r, "OnStart,OnHandshake,OnRecycle,OnStart")
 }
 
 // TestCrashPath：running + evExit → stopped，记 crashed + 退避重试（§6.2/§6.4）。
@@ -117,9 +126,7 @@ func TestCrashPath(t *testing.T) {
 	waitState(t, m, StateRunning)
 	m.Send(EvExit, EventArg{Detail: "exit code 1"})
 	waitState(t, m, StateStopped)
-	if got := r.callsString(); got != "OnStart,OnHandshake,OnCrash:exit code 1" {
-		t.Fatalf("动作序列 = %s", got)
-	}
+	waitCalls(t, r, "OnStart,OnHandshake,OnCrash:exit code 1")
 }
 
 // TestStartingExit：starting + evExit 同样判 crashed（§6.2 running/starting 行）。
@@ -129,9 +136,7 @@ func TestStartingExit(t *testing.T) {
 	waitState(t, m, StateStarting)
 	m.Send(EvExit, EventArg{Detail: "spawn 即退"})
 	waitState(t, m, StateStopped)
-	if got := r.callsString(); got != "OnStart,OnCrash:spawn 即退" {
-		t.Fatalf("动作序列 = %s", got)
-	}
+	waitCalls(t, r, "OnStart,OnCrash:spawn 即退")
 }
 
 // TestDrainTimeoutPath：draining + evDrainTimeout → stopped（KillTree，§6.2/§6.7）。
@@ -145,9 +150,7 @@ func TestDrainTimeoutPath(t *testing.T) {
 	waitState(t, m, StateDraining)
 	m.Send(EvDrainTimeout, EventArg{})
 	waitState(t, m, StateStopped)
-	if got := r.callsString(); got != "OnStart,OnHandshake,OnStopEnter,OnKillTree" {
-		t.Fatalf("动作序列 = %s", got)
-	}
+	waitCalls(t, r, "OnStart,OnHandshake,OnStopEnter,OnKillTree")
 }
 
 // TestAnyStateCommonEvents：evDepError/evPingTimeout 从任意态可达（§6.2「任意」行）。
@@ -336,16 +339,7 @@ func TestBusyExpiredAction(t *testing.T) {
 	m.Send(EvHandshake, EventArg{})
 	waitState(t, m, StateRunning)
 	m.Send(EvBusyExpired, EventArg{})
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if r.callsString() == "OnStart,OnHandshake,OnBusyExpired" {
-			break
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	if got := r.callsString(); got != "OnStart,OnHandshake,OnBusyExpired" {
-		t.Fatalf("动作序列 = %s", got)
-	}
+	waitCalls(t, r, "OnStart,OnHandshake,OnBusyExpired")
 	if m.State() != StateRunning {
 		t.Fatalf("evBusyExpired 不应转移状态：%s", m.State())
 	}

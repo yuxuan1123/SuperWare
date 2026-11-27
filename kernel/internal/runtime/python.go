@@ -122,7 +122,10 @@ func (p *uvProvider) Plan(ctx context.Context, mf ManifestView) (Plan, error) {
 func uvOr(v string) string { return v }
 
 // interpVersion 探测解释器 major.minor（§8.3 MUST：进缓存目录名）。
-// 优先托管 CPython（runtime/python/），否则 uv python find。
+// 优先托管 CPython（runtime/python/），否则 uv python find（--only-installed）。
+// 自愈链（文档外扩展）：uv 输出多行/候选不可执行/版本解析失败时逐个
+// 候选试跑，再兜底 PATH 的 python/python3；WindowsApps 的 python.exe
+// 是占位 stub（--version 静默无输出），pythonVersion 失败即跳过。
 func (p *uvProvider) interpVersion(ctx context.Context, uv string, mf ManifestView) (string, error) {
 	bundled := filepath.Join(mf.Root, "python")
 	if exe := findPythonExe(bundled); exe != "" {
@@ -137,31 +140,37 @@ func (p *uvProvider) interpVersion(ctx context.Context, uv string, mf ManifestVi
 		}
 		uv = found
 	}
-	out, err := p.run(ctx, uv, mf.Dir, nil, "python", "find")
-	if err != nil {
-		// 兜底：系统 python。
-		if exe, err2 := exec.LookPath("python"); err2 == nil {
-			if v, err3 := pythonVersion(exe); err3 == nil {
+	var tried []string
+	out, err := p.run(ctx, uv, mf.Dir, nil, "python", "find", "--only-installed")
+	if err == nil {
+		// 输出可能多行（发现多解释器）：逐行取第一个可解析版本的候选。
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			exe := strings.TrimSpace(line)
+			if exe == "" || !fileExists(exe) {
+				continue
+			}
+			tried = append(tried, exe)
+			if v, err := pythonVersion(exe); err == nil {
 				return v, nil
 			}
 		}
-		return "", fmt.Errorf("runtime: 探测 python 版本失败: %w", err)
+	} else {
+		tried = append(tried, fmt.Sprintf("uv python find: %v", err))
 	}
-	exe := strings.TrimSpace(string(out))
-	if exe == "" {
-		// 兜底：系统 python。
-		if exe2, err2 := exec.LookPath("python"); err2 == nil {
-			if v, err3 := pythonVersion(exe2); err3 == nil {
-				return v, nil
-			}
+	// 兜底：系统 python（§8.3）。stub（如 WindowsApps python.exe）会
+	// 在这里被 pythonVersion 拒绝后继续下一候选。
+	for _, name := range []string{"python", "python3"} {
+		exe2, err2 := exec.LookPath(name)
+		if err2 != nil || !fileExists(exe2) {
+			continue
 		}
-		return "", fmt.Errorf("runtime: uv python find 返回空（未托管解释器）")
+		tried = append(tried, exe2)
+		if v, err3 := pythonVersion(exe2); err3 == nil {
+			return v, nil
+		}
 	}
-	v, err := pythonVersion(exe)
-	if err != nil {
-		return "", fmt.Errorf("runtime: 解析 python 版本: %w", err)
-	}
-	return v, nil
+	return "", fmt.Errorf("runtime: 探测 python 版本失败（候选: %s）",
+		strings.Join(tried, "; "))
 }
 
 // pythonVersion 取解释器 major.minor（"Python 3.12.3" → "3.12"）。

@@ -34,22 +34,47 @@ func (m *mockSink) joined() string {
 }
 
 func (m *mockSink) OnSessionHandshake(caps []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.handshake = caps
-	m.log("OnHandshake")
+	m.events = append(m.events, "OnHandshake")
 }
 func (m *mockSink) OnHandshakeRejected(reason string) { m.log("Rejected:" + reason) }
 func (m *mockSink) OnPluginRequest(id json.RawMessage, method string, _ json.RawMessage) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.requests = append(m.requests, method)
-	m.log("Req:" + method)
+	m.events = append(m.events, "Req:"+method)
 }
 func (m *mockSink) OnNotification(method string, _ json.RawMessage) { m.log("Notif:" + method) }
 func (m *mockSink) OnContaminated(s string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.contam = s
-	m.log("Contaminated")
+	m.events = append(m.events, "Contaminated")
 }
 func (m *mockSink) OnLineOversize() { m.log("Oversize") }
 func (m *mockSink) OnActivity()     { m.log("Activity") }
 func (m *mockSink) OnExit()         { m.log("Exit") }
+
+// contamVal / requestsLen 供测试无锁安全读取。
+func (m *mockSink) contamVal() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.contam
+}
+
+func (m *mockSink) requestsLen() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.requests)
+}
+
+func (m *mockSink) requestAt(i int) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.requests[i]
+}
 
 // waitFor 等待事件序列出现。
 func waitFor(t *testing.T, cond func() bool, what string) {
@@ -142,12 +167,13 @@ func TestContaminated(t *testing.T) {
 	_, sink, pw, _ := newPipeSession(t)
 	line := "这不是 JSON 行" + strings.Repeat("x", 250) + "\n"
 	_, _ = pw.Write([]byte(line))
-	waitFor(t, func() bool { return sink.contam != "" }, "污染判定")
-	if len(sink.contam) != 200 {
-		t.Fatalf("回显应截前 200 字节，got %d", len(sink.contam))
+	waitFor(t, func() bool { return sink.contamVal() != "" }, "污染判定")
+	contam := sink.contamVal()
+	if len(contam) != 200 {
+		t.Fatalf("回显应截前 200 字节，got %d", len(contam))
 	}
-	if !strings.HasPrefix(sink.contam, "这不是 JSON 行") {
-		t.Fatalf("回显内容 = %q", sink.contam)
+	if !strings.HasPrefix(contam, "这不是 JSON 行") {
+		t.Fatalf("回显内容 = %q", contam)
 	}
 }
 
@@ -176,9 +202,9 @@ func TestPluginRequestRouting(t *testing.T) {
 	// 插件发 sdk.busy 请求（§6.5）。
 	req := `{"jsonrpc":"2.0","id":42,"method":"sdk.busy","params":{"maxBusyMs":60000}}` + "\n"
 	_, _ = pw.Write([]byte(req))
-	waitFor(t, func() bool { return len(sink.requests) == 1 }, "插件请求路由")
-	if sink.requests[0] != "sdk.busy" {
-		t.Fatalf("请求路由 = %v", sink.requests)
+	waitFor(t, func() bool { return sink.requestsLen() == 1 }, "插件请求路由")
+	if got := sink.requestAt(0); got != "sdk.busy" {
+		t.Fatalf("请求路由 = %v", got)
 	}
 }
 
