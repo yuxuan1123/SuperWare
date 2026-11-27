@@ -7,10 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"superware/kernel/pkg/processes"
 )
 
 // spawnSuspended 以挂起状态派生当前测试二进制为子进程并纳入 Job（§6.6 严格序）。
@@ -212,11 +213,9 @@ func TestHelperProc(t *testing.T) {
 
 func pingCount(t *testing.T) int {
 	t.Helper()
-	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq PING.EXE", "/NH", "/FO", "CSV").Output()
-	if err != nil {
-		t.Fatalf("tasklist: %v", err)
-	}
-	return strings.Count(string(out), "PING.EXE")
+	// M1 收尾：原生枚举（CreateToolhelp32Snapshot），不依赖外部 tasklist
+	// 命令（精简 PATH 安全，测试自包含）。
+	return processes.Count("PING.EXE")
 }
 
 func waitPing(t *testing.T, cond func(int) bool, timeout time.Duration) {

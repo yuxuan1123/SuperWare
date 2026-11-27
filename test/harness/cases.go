@@ -9,12 +9,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"superware/kernel/pkg/processes"
 )
 
 type lang int
@@ -208,13 +209,11 @@ func spawnTreeCase() testCase {
 }
 
 // pingCount 统计系统内 PING.EXE 进程数（孙进程回收断言）。
+// M1 收尾：原生枚举（CreateToolhelp32Snapshot），不依赖外部 tasklist
+// 命令（精简 PATH 安全，测试自包含）。
 func pingCount(t *testing.T) int {
 	t.Helper()
-	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq PING.EXE", "/NH", "/FO", "CSV").Output()
-	if err != nil {
-		t.Fatalf("tasklist: %v", err)
-	}
-	return strings.Count(string(out), "PING.EXE")
+	return processes.Count("PING.EXE")
 }
 
 // waitPingCond 轮询等待 ping 计数满足条件。
