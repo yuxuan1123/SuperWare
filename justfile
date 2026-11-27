@@ -1,6 +1,8 @@
 # SuperWare 唯一构建入口（设计文档 §4.1 / §4.4）
-# 目标清单（§4.4）：gen / build / validate / dev-build / test-contract / release
-# dev-build：Go 插件开发态构建（§7.1）；validate：octctl 校验；test-contract：坏帧矩阵 harness
+# 目标清单（§4.4）：gen / build / validate / dev-build / test-contract /
+# test-perms / sdk-check / release
+# dev-build：Go 插件开发态构建（§7.1）；validate：octctl 校验；test-contract：坏帧矩阵 harness；
+# test-perms：权限接线表静态检查（§13.2）；sdk-check：hello×3 零协议帧 + 三端对齐（§11）
 
 # 默认：列出全部 recipe
 default:
@@ -35,13 +37,21 @@ dev-build:
 
 # 校验插件契约（§7.4：octctl validate，加载期 + 发布期同一实现）
 # 用法：just validate —— dev-build 产物 + 两个源目录示例（发布期全量规则）
-#       just validate path="test/fixtures/manifest-negative/bad-permission.json" —— 指定路径
-validate path="build/plugins/oct.hello-go examples/hello-py examples/hello-node": dev-build
-    go run ./kernel/cmd/octctl validate {{path}} --release
+#       just validate test/fixtures/manifest-negative/bad-permission.json —— 指定路径
+validate paths+="build/plugins/oct.hello-go" "examples/hello-py" "examples/hello-node": dev-build
+    go run ./kernel/cmd/octctl validate {{paths}} --release
 
 # 契约 harness（§14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例，§4.4 e2e 阶段）
 test-contract:
     go test ./test/harness -count=1 -timeout 600s
+
+# 权限接线表静态检查（§13.2 强制接线表：8 权限位 + IsHighRisk 调用点，M1 C 段）
+test-perms:
+    go test ./kernel/internal/perms -run 'TestWiring|TestIsHighRisk' -count=1
+
+# SDK 化检查（§11：hello×3 零协议帧字面量 + 官方 SDK 引用 + 三端 API 对齐，M1 H 段）
+sdk-check:
+    go test ./test/harness -run 'TestHelloPlugins|TestSdkApiAlign' -count=1
 
 # 打包发布（§15；随 M3+ 落地）
 release:

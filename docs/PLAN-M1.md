@@ -34,10 +34,10 @@ I. harness/CI 扩展 + 验收自检
 
 ### 完成判据
 
-- [ ] 单测：Assign 后孙进程在 Job 内；`Terminate` 后孙进程随树消失（用真实孙进程：插件 spawn `cmd.exe /c ping -t 127.0.0.1`）。
-- [ ] spawn 严格序错误注入：Assign 失败（测试用已关闭句柄）→ 启动中止、无孤儿进程。
-- [ ] harness 新增「进程树回收」用例（本段内落地，见 A 段文件清单；I 段仅做回归）：内核杀插件 → 孙进程不存在（M1 Job 落地后此断言合法，不再受 M0 降级约束）。
-- [ ] `mem_bytes>0` 时叠加 Job 内存上限（单测覆盖）。
+- [x] 单测：Assign 后孙进程在 Job 内；`Terminate` 后孙进程随树消失（用真实孙进程：插件 spawn `cmd.exe /c ping -t 127.0.0.1`）。
+- [x] spawn 严格序错误注入：Assign 失败（测试用已关闭句柄）→ 启动中止、无孤儿进程。
+- [x] harness 新增「进程树回收」用例（spawntree-go）：内核杀插件 → 孙进程不存在（M1 Job 落地后此断言合法，不再受 M0 降级约束）。
+- [x] `mem_bytes>0` 时叠加 Job 内存上限（单测覆盖：内存上限经 python 子进程验证，见 PROBLEMS.md 环境事实）。
 
 ## 2. B 段：P3 ResourceMap 真实现（§9.1–9.3，P3 关闭）
 
@@ -52,10 +52,10 @@ I. harness/CI 扩展 + 验收自检
 
 ### 完成判据
 
-- [ ] 真值表单测全过（§9.3 全 4 行 × 2 列共 8 格）。
-- [ ] tool 空闲回收 e2e：Acquire → 空闲 → idleTimeout 到点 → 进程关闭（短超时配置的测试 tool）。
-- [ ] 复用语义：两次 Acquire 只派生一次进程；两次 Release 后进程才停。
-- [ ] `LastActive()` 随使用刷新（Acquire/Call 后时间戳推进，单测）。
+- [x] 真值表单测全过（§9.3 全 4 行 × 2 列共 8 格）。
+- [x] tool 空闲回收：Acquire → 空闲 → idleTimeout 到点 → 进程关闭（单测短超时计时覆盖；§9.3 真值表行为断言）。
+- [x] 复用语义：两次 Acquire 只派生一次进程；两次 Release 后进程才停。
+- [x] `LastActive()` 随使用刷新（Acquire/Call 后时间戳推进，单测）。
 
 ## 3. C 段：P4 权限引擎强制接线表全覆盖（§13.2，P4 关闭）
 

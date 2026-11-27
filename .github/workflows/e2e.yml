@@ -1,6 +1,8 @@
 # e2e：契约层端到端验证（设计文档 §4.4 三阶段之第 2/3 阶段：verify + e2e）
-# 步骤：octctl validate 正/负例 → contract harness 坏帧矩阵（21 用例 + T7 正例）。
-# 前置：runner 需预装 python 与 node（§14.2：缺解释器的语言用例 SKIP 并标红）。
+# 步骤：octctl validate 正/负例 → 权限接线表静态检查 → SDK 化检查 →
+#       contract harness 坏帧矩阵（21 用例 + T7 正例 + M1 各段用例）+ 三端 SDK 单测。
+# 前置：runner 需预装 python/node/uv（§14.2：缺解释器的语言用例 SKIP 并标红；
+#       M1 D 段起 hello-py 带 codeDeps，py 用例需要真实 uv 装依赖，§8.3）。
 name: e2e
 
 on:
@@ -42,6 +44,14 @@ jobs:
           go run ./kernel/cmd/octctl validate test\fixtures\manifest-negative\busy-undeclared\manifest.json --release
           go run ./kernel/cmd/octctl validate test\fixtures\manifest-negative\credential-suspect\manifest.json --release
 
+      # §13.2 权限接线表静态检查：8 权限位 + IsHighRisk 调用点（M1 C 段）
+      - name: Permission wiring static check
+        run: just test-perms
+
+      # §11 SDK 化检查：hello×3 零协议帧字面量 + 官方 SDK 引用 + 三端对齐（M1 H 段）
+      - name: SDK migration static check
+        run: just sdk-check
+
   contract:
     runs-on: [self-hosted, windows]
     steps:
@@ -55,7 +65,23 @@ jobs:
         run: |
           just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
 
-      # §14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例
-      # （缺 python/node 时对应语言用例 SKIP 并标红，CI runner 必须预装）
+      # §14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例 + M1 各段用例
+      # （缺 python/uv/node 时对应语言用例 SKIP 并标红，CI runner 必须预装）
       - name: Contract harness (bad-frame matrix)
         run: just test-contract
+
+      # 三端 SDK 单测（§11.2/§11.3/§11.5；go 单测已在 build 阶段 race 覆盖）
+      - name: Node SDK unit tests
+        shell: pwsh
+        run: |
+          Set-Location sdk\node; node oct-sdk.test.js
+
+      - name: iframe bridge SDK unit tests
+        shell: pwsh
+        run: |
+          Set-Location sdk\js-frame; node oct-frame.test.js
+
+      - name: Python SDK unit tests
+        shell: pwsh
+        run: |
+          Set-Location sdk\python; uv run --no-project python oct_sdk_test.py

@@ -57,8 +57,14 @@ func TestContractMatrix(t *testing.T) {
 	for _, c := range cases {
 		c := c
 		t.Run(c.name, func(t *testing.T) {
-			if c.lang == langPy && !lookPath("python") {
-				t.Skip("本机缺 python 解释器（SKIP，§14.2：CI runner 必须预装）")
+			// M1 D 段起 hello-py 带 codeDeps（§8.3）：py 用例需要真实 uv
+			// 装依赖（uvProvider e2e 主路径，PLAN 调整 ②）。CI runner 缺
+			// uv/python 时 SKIP 并标红（§14.2）。
+			// deps-missing-py 例外：它用 PATH 污染模拟「无 uv 环境」负例，
+			// 不依赖真实 uv/python（§8.3 失败路径）。
+			if c.lang == langPy && c.name != "deps-missing-py" &&
+				(!lookPath("python") || !lookPath("uv")) {
+				t.Skip("本机缺 python/uv 环境（SKIP，§14.2：CI runner 必须预装）")
 			}
 			if c.lang == langNode && !lookPath("node") {
 				t.Skip("本机缺 node 解释器（SKIP，§14.2：CI runner 必须预装）")
