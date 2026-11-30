@@ -431,8 +431,13 @@ func startOctd(t *testing.T, root, mode string, envPatch ...map[string]string) *
 	if len(auth.Auth.Token) != 64 {
 		t.Fatalf("内核 token 应为 64 hex，got %d", len(auth.Auth.Token))
 	}
-	// M2 A 段：WS 传输（/ws + token 查询参数）。
-	tr := dialHostWS(t, auth.Auth.Port, auth.Auth.Token)
+	// M2 A 段：WS 传输（/ws + token 查询参数）。失败附 stderr 快照——
+	// H-fix3 后 CI 实测 runner 上 ConnectEx 挂起（见 transport.go dialTimeout），
+	// 快速失败时 stderr 能区分「octd 未就绪」与「环境 connect 异常」。
+	tr, err := dialHostWS(t, auth.Auth.Port, auth.Auth.Token)
+	if err != nil {
+		t.Fatalf("%v\noctd stderr:\n%s", err, stderr.String())
+	}
 	hc := newHostClient(t, tr)
 	// §5.4：首帧 kernel.hello（单向，无响应）。
 	if err := hc.notify("kernel.hello", map[string]any{

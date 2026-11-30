@@ -7,11 +7,18 @@
 package harness
 
 import (
+	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
+
+// dialTimeout：WS 连接超时（TCP connect + 升级握手全程）。H-fix3 后 CI 实测：
+// runner 上 ConnectEx 可挂起 9 分钟不返回（无超时保护 → 拖死 600s 全局超时），
+// 15s 足够本机正常路径（<100ms）并让环境异常快速失败带出真实错误。
+const dialTimeout = 15 * time.Second
 
 // hostTransport 是宿主客户端的帧级传输。
 type hostTransport interface {
@@ -25,14 +32,16 @@ type wsTransport struct {
 	ws *websocket.Conn
 }
 
-func dialHostWS(t *testing.T, port int, token string) hostTransport {
+func dialHostWS(t *testing.T, port int, token string) (hostTransport, error) {
 	t.Helper()
 	u := fmt.Sprintf("ws://127.0.0.1:%d/ws?token=%s", port, token)
-	ws, _, err := websocket.DefaultDialer.Dial(u, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+	defer cancel()
+	ws, _, err := websocket.DefaultDialer.DialContext(ctx, u, nil)
 	if err != nil {
-		t.Fatalf("连接 octd（WS）: %v", err)
+		return nil, fmt.Errorf("连接 octd（WS %s）: %w", u, err)
 	}
-	return &wsTransport{ws: ws}
+	return &wsTransport{ws: ws}, nil
 }
 
 func (c *wsTransport) ReadFrame() ([]byte, error) {
@@ -50,7 +59,9 @@ func (c *wsTransport) Close() error {
 func dialWSBadToken(t *testing.T, port int) {
 	t.Helper()
 	u := fmt.Sprintf("ws://127.0.0.1:%d/ws?token=bad", port)
-	_, resp, err := websocket.DefaultDialer.Dial(u, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+	defer cancel()
+	_, resp, err := websocket.DefaultDialer.DialContext(ctx, u, nil)
 	if err == nil {
 		t.Fatalf("坏 token 应被拒（WS 握手成功=违规）")
 	}
