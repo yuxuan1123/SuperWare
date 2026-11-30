@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+<path d="M0,360 L0,240 L180,185 L340,245 L520,190 L640,235 L640,360 Z" fill="rgba(30,27,23,.08)"/>
+<path d="M0,360 L0,295 L140,240 L280,300 L430,240 L640,295 L640,360 Z" fill="rgba(30,27,23,.14)"/>
+<path d="M430,360 L430,170 L600,170 L600,360 Z" fill="rgba(30,27,23,.24)"/>
+<rect x="478" y="154" width="3" height="16" fill="rgba(30,27,23,.45)"/>
+<rect x="504" y="154" width="3" height="16" fill="rgba(30,27,23,.45)"/>
+<path d="M466,154 L519,154 L516,140 L469,140 Z" fill="rgba(30,27,23,.45)"/>
+</svg>

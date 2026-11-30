@@ -1,9 +1,11 @@
 /* theme.css：宿主样式（§12.9 窗口 chrome 与全局布局 + §12.10 C 表业务组件类）。
  * 令牌纪律（§12.6 U1）：本文件只引用 §12.8 令牌（-- 前缀 CSS 变量），
  * 禁止散写色值字面量（H 段 uicheck 全仓扫描）。
- * 组件类（A/B 表）在 ui/resources/theme/plugin.css（tokengen 生成，宿主插件同源）。
+ * 组件类（A/B 表）在 resources/theme/plugin.css（tokengen 生成，宿主插件同源；
+ * §12.1：仓库根 resources/，宿主经 @res 别名引入）。内嵌字体 @font-face 由
+ * plugin.css 自带（相对路径 ../fonts/，vite 按源文件位置重写），此处不重复声明。
  */
-@import '../../resources/theme/plugin.css';
+@import '@res/theme/plugin.css';
 
 /* ---- 全局（§12.7 国风墨水：宣纸底 + 墨字 + 衬线栈） ---- */
 html,
@@ -301,7 +303,14 @@ body {
   transition: opacity var(--motion-trans);
 }
 
-/* 欢迎页（home 面板占位）。 */
+/* ---- §12.13 图标集渲染（Icon 组件内联 SVG；svg 自身无宽高，填满容器） ---- */
+.icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ---- 欢迎页（home 面板，§12.12 shanhe12 背景氛围） ---- */
 .welcome {
   padding: var(--sp-20);
   display: flex;
@@ -317,6 +326,38 @@ body {
 .welcome-text {
   color: var(--ink-soft);
   margin: 0;
+}
+
+/* Home 页：shanhe12 山水背景层 + 前景内容（§12.12 背景供 home 氛围）。 */
+.home {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.home-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .8;
+  pointer-events: none;
+}
+.home-panel {
+  position: relative;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-12);
+}
+.home-quick {
+  display: flex;
+  gap: var(--sp-10);
 }
 
 /* ---- §12.4 设置页布局（SettingsPage 导航壳；四处派生自 sections.ts） ---- */
@@ -337,7 +378,9 @@ body {
   gap: var(--sp-4);
 }
 .sett-nav-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
   width: 100%;
   text-align: left;
   padding: var(--sp-8) var(--sp-10);
@@ -348,6 +391,14 @@ body {
   font-size: var(--fs-14);
   cursor: pointer;
   transition: filter var(--motion-trans);
+}
+.sett-nav-item .icon {
+  color: var(--ink-faint);
+  flex-shrink: 0;
+}
+.sett-nav-item:hover .icon,
+.sett-nav-item.is-active .icon {
+  color: inherit;
 }
 .sett-nav-item:hover {
   filter: brightness(var(--motion-bright));

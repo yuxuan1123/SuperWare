@@ -63,6 +63,11 @@ func TestStaticRoutes(t *testing.T) {
 	write(t, filepath.Join(root, "resources", "icons", "x.svg"), "SVG")
 	write(t, filepath.Join(root, "plugins", "oct.demo", "ui", "index.html"), "UI")
 	write(t, filepath.Join(root, "plugins", "oct.demo", "ui", "app.js"), "JS")
+	// G 段新增资产（§12.1：仓库根 resources/ 经 /res/* 暴露）。
+	write(t, filepath.Join(root, "resources", "logo", "logo-16.png"), "PNG16")
+	write(t, filepath.Join(root, "resources", "fonts", "LXGWWenKai-subset.woff2"), "WOFF2")
+	write(t, filepath.Join(root, "resources", "shanhe12", "shanhe-01.svg"), "SHANHE")
+	write(t, filepath.Join(root, "resources", "theme", "plugin.css"), "CSS")
 	s := newStaticServer(t, root)
 
 	req := func(path string) *httptest.ResponseRecorder {
@@ -79,6 +84,21 @@ func TestStaticRoutes(t *testing.T) {
 	}
 	if rec := req("/plugin/oct.demo/ui/index.html"); rec.Code != 200 || rec.Body.String() != "UI" {
 		t.Fatalf("/plugin/ui: %d %q", rec.Code, rec.Body.String())
+	}
+	// G 段资产四类（logo PNG / fonts woff2 / shanhe12 svg / theme css）。
+	for _, c := range []struct{ path, want, mime string }{
+		{"/res/logo/logo-16.png", "PNG16", "image/png"},
+		{"/res/fonts/LXGWWenKai-subset.woff2", "WOFF2", "font/woff2"},
+		{"/res/shanhe12/shanhe-01.svg", "SHANHE", "image/svg+xml"},
+		{"/res/theme/plugin.css", "CSS", "text/css"},
+	} {
+		rec := req(c.path)
+		if rec.Code != 200 || rec.Body.String() != c.want {
+			t.Fatalf("%s: %d %q", c.path, rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, c.mime) {
+			t.Fatalf("%s MIME: %q（应 %s）", c.path, got, c.mime)
+		}
 	}
 	// MIME 表。
 	if rec := req("/res/icons/x.svg"); !strings.HasPrefix(rec.Header().Get("Content-Type"), "image/svg+xml") {

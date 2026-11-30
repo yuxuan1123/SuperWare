@@ -2,6 +2,15 @@
 /* 由 tools/tokengen 从 schema/ui-tokens.json 生成——勿手改（just gen 幂等）。 */
 /* 三层令牌：primitive（单值）→ semantic（明暗双值）→ component（§12.10 组件类）。 */
 
+/* 内嵌霞鹜文楷子集（§12.12；缺失回落楷体/宋体，不阻塞渲染）。 */
+@font-face {
+  font-family: 'LXGW WenKai';
+  src: url('../fonts/LXGWWenKai-subset.woff2') format('woff2');
+  font-display: swap;
+  font-weight: 400;
+  font-style: normal;
+}
+
 :root {
   --font-serif: 'LXGW WenKai','STKaiti','KaiTi','Kaiti SC','STSong','Songti SC','Source Han Serif SC','Noto Serif CJK SC','SimSun',serif;
   --font-mono: Consolas,'Courier New',monospace;

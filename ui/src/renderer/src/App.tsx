@@ -7,11 +7,12 @@
 import { useEffect, useState } from 'react'
 import { openFrame, makeEventForwarder } from './frame-bridge'
 import { useKernelStore } from './store/kernel'
-import { StatusBar, EmptyState } from './components'
+import { StatusBar } from './components'
 import { TitleBar } from './layout/TitleBar'
 import { Sidebar } from './layout/Sidebar'
 import { SECTIONS, DEFAULT_ROUTE, deriveMainTitle } from '../generated/sections-derived'
 import { SettingsPage } from './pages/Settings/SettingsPage'
+import { Home } from './pages/Home'
 import { Palette } from './palette/Palette'
 
 interface PluginSummary {
@@ -145,13 +146,10 @@ export default function App(): React.JSX.Element {
           ) : activeId ? (
             <PluginHost pluginId={activeId} />
           ) : (
-            <div className="welcome">
-              <h2 className="welcome-title">SuperWare 宿主</h2>
-              <EmptyState
-                icon={<span aria-hidden="true">◇</span>}
-                message="选中左侧插件打开其 UI；点「设置」打开设置面板；Ctrl+K 命令面板"
-              />
-            </div>
+            <Home
+              onOpenSettings={openSettings}
+              onOpenPalette={() => setPaletteOpen(true)}
+            />
           )}
         </main>
       </div>

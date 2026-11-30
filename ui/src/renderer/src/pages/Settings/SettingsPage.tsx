@@ -1,5 +1,6 @@
 // SettingsPage：设置导航壳（§12.4 末行：导航、data-sec 锚点、路由全部由
 // sections.ts 经 sectionsgen 派生，禁止手写第二份清单）。
+// 导航项图标：§12.13 导航 12 枚（A–L 面板一一对应，G 段接线）。
 // 路由：#/settings/{a..l}（hash 与内部 state 双同步）；面板懒加载。
 import React, { lazy, useEffect, useState } from 'react'
 import {
@@ -9,6 +10,7 @@ import {
   ROUTES,
   SECTIONS,
 } from '../../../generated/sections-derived'
+import { Icon } from '../../components'
 
 const PANEL_LAZY: Record<string, React.LazyExoticComponent<React.ComponentType>> = {
   Deps: lazy(() => import('./panels/Deps').then((m) => ({ default: m.Deps }))),
@@ -55,7 +57,8 @@ export function SettingsPage(): React.JSX.Element {
             className={`sett-nav-item${item.route === route ? ' is-active' : ''}`}
             onClick={() => navigate(item.route)}
           >
-            {item.nav}
+            <Icon name={item.icon} size={16} />
+            <span>{item.nav}</span>
           </button>
         ))}
       </nav>

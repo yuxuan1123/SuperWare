@@ -108,6 +108,7 @@ async function main(): Promise<void> {
   // —— F 段：托盘（§12.5：菜单 显示/退出/最近插件；balloon）。托盘存在
   // 期间主窗关闭即退出（§12.9 关闭按钮语义，§12.5 退出走托盘菜单）。
   void createTray({
+    root,
     getWin: () => (win.isDestroyed() ? null : win),
     quit: () => {
       kernel.stop()

@@ -14,21 +14,22 @@ const goodSrc = `export interface SectionDef {
   dataSec: string
   route: string
   panel: string
+  icon: string
 }
 
 export const SECTIONS: SectionDef[] = [
-  { id: 'A', title: '依赖源', nav: '依赖源', dataSec: 'sett-a', route: '/settings/a', panel: 'Deps' },
-  { id: 'B', title: '启动与资源·全局策略', nav: '全局策略', dataSec: 'sett-b', route: '/settings/b', panel: 'GlobalPolicy' },
-  { id: 'C', title: '启动与资源·单插件策略', nav: '单插件策略', dataSec: 'sett-c', route: '/settings/c', panel: 'PerPluginPolicy' },
-  { id: 'D', title: '插件排序·默认页', nav: '排序·默认页', dataSec: 'sett-d', route: '/settings/d', panel: 'SidebarOrder' },
-  { id: 'E', title: '插件列表', nav: '插件列表', dataSec: 'sett-e', route: '/settings/e', panel: 'PluginList' },
-  { id: 'F', title: '插件/tool 内部设置', nav: '插件内部设置', dataSec: 'sett-f', route: '/settings/f', panel: 'PluginSettings' },
-  { id: 'G', title: '插件依赖', nav: '插件依赖', dataSec: 'sett-g', route: '/settings/g', panel: 'PluginDeps' },
-  { id: 'H', title: '已安装库及版本', nav: '已安装库', dataSec: 'sett-h', route: '/settings/h', panel: 'InstalledLibs' },
-  { id: 'I', title: '共享函数', nav: '共享函数', dataSec: 'sett-i', route: '/settings/i', panel: 'Functions' },
-  { id: 'J', title: '插件健康', nav: '插件健康', dataSec: 'sett-j', route: '/settings/j', panel: 'Health' },
-  { id: 'K', title: '外部地址与内存', nav: '外部地址·内存', dataSec: 'sett-k', route: '/settings/k', panel: 'ModelsMemory' },
-  { id: 'L', title: '热键', nav: '热键', dataSec: 'sett-l', route: '/settings/l', panel: 'Hotkeys' },
+  { id: 'A', title: '依赖源', nav: '依赖源', dataSec: 'sett-a', route: '/settings/a', panel: 'Deps', icon: 'settings-source' },
+  { id: 'B', title: '启动与资源·全局策略', nav: '全局策略', dataSec: 'sett-b', route: '/settings/b', panel: 'GlobalPolicy', icon: 'global-policy' },
+  { id: 'C', title: '启动与资源·单插件策略', nav: '单插件策略', dataSec: 'sett-c', route: '/settings/c', panel: 'PerPluginPolicy', icon: 'plugin-policy' },
+  { id: 'D', title: '插件排序·默认页', nav: '排序·默认页', dataSec: 'sett-d', route: '/settings/d', panel: 'SidebarOrder', icon: 'default' },
+  { id: 'E', title: '插件列表', nav: '插件列表', dataSec: 'sett-e', route: '/settings/e', panel: 'PluginList', icon: 'plugins' },
+  { id: 'F', title: '插件/tool 内部设置', nav: '插件内部设置', dataSec: 'sett-f', route: '/settings/f', panel: 'PluginSettings', icon: 'plugin-settings' },
+  { id: 'G', title: '插件依赖', nav: '插件依赖', dataSec: 'sett-g', route: '/settings/g', panel: 'PluginDeps', icon: 'plugin-deps' },
+  { id: 'H', title: '已安装库及版本', nav: '已安装库', dataSec: 'sett-h', route: '/settings/h', panel: 'InstalledLibs', icon: 'libraries' },
+  { id: 'I', title: '共享函数', nav: '共享函数', dataSec: 'sett-i', route: '/settings/i', panel: 'Functions', icon: 'functions' },
+  { id: 'J', title: '插件健康', nav: '插件健康', dataSec: 'sett-j', route: '/settings/j', panel: 'Health', icon: 'health' },
+  { id: 'K', title: '外部地址与内存', nav: '外部地址·内存', dataSec: 'sett-k', route: '/settings/k', panel: 'ModelsMemory', icon: 'external' },
+  { id: 'L', title: '热键', nav: '热键', dataSec: 'sett-l', route: '/settings/l', panel: 'Hotkeys', icon: 'hotkeys' },
 ]
 `
 
@@ -87,6 +88,18 @@ func TestValidateRouteMismatch(t *testing.T) {
 	}
 }
 
+func TestValidateIconMismatch(t *testing.T) {
+	// 导航 12 图标 A–L 一一对应（§12.13；G 段用户裁决），错位必须报错。
+	src := strings.Replace(goodSrc, "icon: 'hotkeys'", "icon: 'plugins'", 1)
+	s, err := load(writeTmp(t, src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(s); err == nil || !strings.Contains(err.Error(), "icon") {
+		t.Fatalf("icon 不一致应报错，got: %v", err)
+	}
+}
+
 func TestEmitDeterministic(t *testing.T) {
 	s, err := load(writeTmp(t, goodSrc))
 	if err != nil {
@@ -109,6 +122,7 @@ func TestEmitDeterministic(t *testing.T) {
 		"export const DATASEC",
 		"export const ROUTES",
 		"export const DEFAULT_ROUTE = '/settings/a'",
+		"icon: 'health'",
 	} {
 		if !strings.Contains(a, want) {
 			t.Errorf("生成物缺 %q", want)

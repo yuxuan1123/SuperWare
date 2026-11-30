@@ -24,9 +24,18 @@ type Section struct {
 	DataSec string
 	Route   string
 	Panel   string
+	Icon    string
 }
 
-var itemRe = regexp.MustCompile(`^\s*\{\s*id:\s*'([A-Z])'\s*,\s*title:\s*'([^']*)'\s*,\s*nav:\s*'([^']*)'\s*,\s*dataSec:\s*'([^']*)'\s*,\s*route:\s*'([^']*)'\s*,\s*panel:\s*'([^']*)'\s*\}`)
+// icon 为 §12.13 导航 12 图标名（A–L 面板一一对应，G 段用户裁决）。
+var itemRe = regexp.MustCompile(`^\s*\{\s*id:\s*'([A-Z])'\s*,\s*title:\s*'([^']*)'\s*,\s*nav:\s*'([^']*)'\s*,\s*dataSec:\s*'([^']*)'\s*,\s*route:\s*'([^']*)'\s*,\s*panel:\s*'([^']*)'\s*,\s*icon:\s*'([^']*)'\s*\}`)
+
+// navIcons：A–L 一一对应导航 12 图标名（§12.13；G 段用户裁决）。
+var navIcons = map[string]string{
+	"A": "settings-source", "B": "global-policy", "C": "plugin-policy", "D": "default",
+	"E": "plugins", "F": "plugin-settings", "G": "plugin-deps", "H": "libraries",
+	"I": "functions", "J": "health", "K": "external", "L": "hotkeys",
+}
 
 // load：逐行解析 sections.ts 的 SECTIONS 数组。
 func load(path string) ([]Section, error) {
@@ -43,7 +52,7 @@ func load(path string) ([]Section, error) {
 		if m == nil {
 			continue
 		}
-		sections = append(sections, Section{ID: m[1], Title: m[2], Nav: m[3], DataSec: m[4], Route: m[5], Panel: m[6]})
+		sections = append(sections, Section{ID: m[1], Title: m[2], Nav: m[3], DataSec: m[4], Route: m[5], Panel: m[6], Icon: m[7]})
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
@@ -76,6 +85,9 @@ func validate(sections []Section) error {
 		if s.Title == "" || s.Nav == "" || s.Panel == "" {
 			return fmt.Errorf("id %q：title/nav/panel 不得为空", s.ID)
 		}
+		if s.Icon != navIcons[s.ID] {
+			return fmt.Errorf("id %q：icon=%q，应为 %q（导航 12 图标 A–L 一一对应，§12.13）", s.ID, s.Icon, navIcons[s.ID])
+		}
 	}
 	return nil
 }
@@ -86,11 +98,11 @@ func emit(sections []Section) string {
 	b.WriteString("// SuperWare 设置面板派生表（§12.4 末行：主窗/子窗标题、导航、data-sec\n")
 	b.WriteString("// 锚点、路由四处由 sectionsgen 从 sections.ts 派生——勿手改（just gen 幂等，\n")
 	b.WriteString("// CI 以 git diff --exit-code 比对一致）。\n\n")
-	b.WriteString("export interface DerivedSection { id: string; title: string; nav: string; dataSec: string; route: string; panel: string }\n\n")
+	b.WriteString("export interface DerivedSection { id: string; title: string; nav: string; dataSec: string; route: string; panel: string; icon: string }\n\n")
 	b.WriteString("export const SECTIONS: DerivedSection[] = [\n")
 	for _, s := range sections {
-		fmt.Fprintf(&b, "  { id: '%s', title: '%s', nav: '%s', dataSec: '%s', route: '%s', panel: '%s' },\n",
-			s.ID, s.Title, s.Nav, s.DataSec, s.Route, s.Panel)
+		fmt.Fprintf(&b, "  { id: '%s', title: '%s', nav: '%s', dataSec: '%s', route: '%s', panel: '%s', icon: '%s' },\n",
+			s.ID, s.Title, s.Nav, s.DataSec, s.Route, s.Panel, s.Icon)
 	}
 	b.WriteString("]\n\n")
 	b.WriteString("export const DEFAULT_ROUTE = '/settings/a'\n\n")
@@ -105,7 +117,7 @@ func emit(sections []Section) string {
 	b.WriteString("  return s ? `${MAIN_TITLE_BASE} · 设置 · ${s.title}` : MAIN_TITLE_BASE\n")
 	b.WriteString("}\n\n")
 	b.WriteString("/** 侧栏导航派生（§12.4 派生点 3）。 */\n")
-	b.WriteString("export const NAV_ITEMS: Array<{ id: string; nav: string; route: string }> = SECTIONS.map((s) => ({ id: s.id, nav: s.nav, route: s.route }))\n\n")
+	b.WriteString("export const NAV_ITEMS: Array<{ id: string; nav: string; route: string; icon: string }> = SECTIONS.map((s) => ({ id: s.id, nav: s.nav, route: s.route, icon: s.icon }))\n\n")
 	b.WriteString("/** data-sec 锚点映射（§12.4 派生点 4）。 */\n")
 	b.WriteString("export const DATASEC: Record<string, string> = Object.fromEntries(SECTIONS.map((s) => [s.id, s.dataSec]))\n\n")
 	b.WriteString("/** 路由表（§12.4 派生点 5）：route → panel 组件名。 */\n")

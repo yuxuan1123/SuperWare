@@ -2,8 +2,9 @@
 //
 // 从 schema/ui-tokens.json 单源生成：
 //
-//	ui/src/design/tokens.ts       宿主 TS 常量（与 CSS 变量同名同值）
-//	ui/resources/theme/plugin.css 插件页 CSS（:root 变量 + §12.10 组件类）
+//	ui/src/design/tokens.ts    宿主 TS 常量（与 CSS 变量同名同值）
+//	resources/theme/plugin.css 插件页 CSS（:root 变量 + §12.10 组件类；
+//	                           §12.1：仓库根 resources/，经内核 /res/* 暴露）
 //
 // 校验（check/all 均执行）：
 //   - primitive/semantic 全表覆盖（semantic 与 §12.8 色彩表双向一致）；
@@ -229,6 +230,19 @@ func emitCSS(t *Tokens) string {
 	b.WriteString("/* 由 tools/tokengen 从 schema/ui-tokens.json 生成——勿手改（just gen 幂等）。 */\n")
 	b.WriteString("/* 三层令牌：primitive（单值）→ semantic（明暗双值）→ component（§12.10 组件类）。 */\n\n")
 
+	// 内嵌字体（§12.12：霞鹜文楷子集随宿主分发离线可用；缺失回落楷体/宋体不阻塞）。
+	// url 用相对路径 ../fonts/：插件页（http://127.0.0.1:*/res/theme/plugin.css）
+	// 解析后等价 /res/fonts/；宿主（file:// + vite 构建）按 CSS 源文件位置重写，
+	// 绝对 /res/ 在 file:// 下会解析失败（G 段实测）。子集由 tools/fontgen 生成。
+	b.WriteString("/* 内嵌霞鹜文楷子集（§12.12；缺失回落楷体/宋体，不阻塞渲染）。 */\n")
+	b.WriteString("@font-face {\n")
+	b.WriteString("  font-family: 'LXGW WenKai';\n")
+	b.WriteString("  src: url('../fonts/LXGWWenKai-subset.woff2') format('woff2');\n")
+	b.WriteString("  font-display: swap;\n")
+	b.WriteString("  font-weight: 400;\n")
+	b.WriteString("  font-style: normal;\n")
+	b.WriteString("}\n\n")
+
 	// primitive 变量。
 	b.WriteString(":root {\n")
 	for _, v := range sortedPrimVars(t.Primitive) {
@@ -442,7 +456,9 @@ func main() {
 
 	tokensPath := filepath.Join(repoRoot, "schema", "ui-tokens.json")
 	tsPath := filepath.Join(repoRoot, "ui", "src", "design", "tokens.ts")
-	cssPath := filepath.Join(repoRoot, "ui", "resources", "theme", "plugin.css")
+	// §12.1（G 段起）：共享资源在仓库根 resources/（与 plugins/state 同级），
+	// 经内核 /res/* 暴露；宿主渲染层经 electron-vite 别名引入。
+	cssPath := filepath.Join(repoRoot, "resources", "theme", "plugin.css")
 
 	tokens, primVars, err := load(tokensPath)
 	check(err)
@@ -455,7 +471,7 @@ func main() {
 		check(os.MkdirAll(filepath.Dir(cssPath), 0o755))
 		check(os.WriteFile(tsPath, []byte(ts), 0o644))
 		check(os.WriteFile(cssPath, []byte(css), 0o644))
-		fmt.Println("tokengen all: OK（ui/src/design/tokens.ts / ui/resources/theme/plugin.css）")
+		fmt.Println("tokengen all: OK（ui/src/design/tokens.ts / resources/theme/plugin.css）")
 	case "check":
 		ts, css := emitTS(tokens), emitCSS(tokens)
 		for _, f := range []struct{ path, want string }{{tsPath, ts}, {cssPath, css}} {

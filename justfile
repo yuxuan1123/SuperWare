@@ -15,6 +15,7 @@ gen:
     go run ./tools/protogen all
     go run ./tools/tokengen all
     go run ./tools/sectionsgen all
+    go run ./tools/icongen all
 
 # 设计令牌一致性检查（§12.8 单源：tokens.ts/plugin.css 与 ui-tokens.json 比对，CI 用）
 ui-check-tokens:
@@ -23,6 +24,10 @@ ui-check-tokens:
 # 设置面板四处派生一致性检查（§12.4 末行：sections-derived.ts 与 sections.ts 比对，CI 用）
 ui-check-sections:
     go run ./tools/sectionsgen check
+
+# 图标集一致性检查（§12.13：69 枚与 icongen 单源比对，CI 用）
+ui-check-icons:
+    go run ./tools/icongen check
 
 # 全套构建门禁（§4.4）：vet + 编译 + race 测试
 # 注意：本机缺 gcc 时 -race 不可跑，CI 自托管 runner 需预装 mingw（见 docs/PROBLEMS.md）

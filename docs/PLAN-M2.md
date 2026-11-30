@@ -279,10 +279,22 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 
 ### 完成判据
 
-- [ ] `Get-ChildItem ui/resources/icons -Filter *.svg | Measure-Object` = 69；脚本校验全部 24×24 viewBox、1.5px 描边、无 fill 字面量（H 段 CI）。
-- [ ] 静态服务用例（A 段 static-http）对 `/res/icons/*`、`/res/theme/plugin.css` 扩展断言过。
-- [ ] 主窗冒烟：标题栏 logo、侧栏插件项 icon、设置导航图标全部渲染且随 currentColor 变色。
-- [ ] 字体离线可用：断网状态下主窗正文渲染霞鹜文楷（fallback 链路不阻塞启动）。
+- [x] `Get-ChildItem resources/icons -Filter *.svg | Measure-Object` = 69；脚本校验全部 24×24 viewBox、1.5px 描边、无 fill 字面量。**实测**：`tools/icongen/main.go` 单源表 69 枚（窗口 4 / 侧栏 5 / 导航 12 / 通用 20 / 工具 28），`just gen` 幂等生成 `resources/icons/*.svg`，`just ui-check-icons`（icongen check）全过；图标规格模板固定 `viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"`；`just gen` 后 check 幂等干净。清单结构为自设计（用户认可，仅导航 12 命名修正为 A–L 面板一一对应），PROBLEMS 登记。
+- [x] 静态服务用例（A 段 static-http）对 `/res/icons/*`、`/res/theme/plugin.css` 扩展断言过。**实测**：`static_test.go` 增 G 段资产四类断言（`/res/logo/logo-16.png` image/png、`/res/fonts/LXGWWenKai-subset.woff2` font/woff2、`/res/shanhe12/shanhe-01.svg` image/svg+xml、`/res/theme/plugin.css` text/css），MIME 表已在 A 段就位无需改 static.go 主体；`go test ./kernel/...` 全绿。
+- [x] 主窗冒烟：标题栏 logo、侧栏插件项 icon、设置导航图标全部渲染且随 currentColor 变色。**实测**：冒烟 G 段探测——`logoLoaded=true`（TitleBar logo-16.png，§12.13 PNG 档）、`homeBg=true`（shanhe12 背景，按日轮换）、`navIcons=12`（设置导航 12 图标 A–L 一一对应）、`iconStroke="currentColor"`、`iconViewBox="0 0 24 24"`；侧栏插件项用 plugin-default（Icon 组件 `?raw` 内联渲染，随文字色继承）。
+- [x] 字体离线可用：断网状态下主窗正文渲染霞鹜文楷（fallback 链路不阻塞启动）。**实测**：子集 woff2 随宿主构建产物分发（`resources/fonts/LXGWWenKai-subset.woff2`，GB2312 一级 3755 字 + latin + 标点，0.85MB ≤ 2MB）；冒烟 `fontLxgw=true`（document.fonts.check 通过、单条 loaded 声明）；字体栈首位 'LXGW WenKai' 回落楷体/宋体（§12.8 font-serif，缺失不阻塞）。字体 url 用 CSS 相对路径 `../fonts/`（插件页 http 下等价 /res/fonts/，宿主 vite 构建按源文件位置重写；绝对 /res/ 在 file:// 下解析失败——G 段实测修正）。
+
+---
+
+**G 段实测记录（2026-11-30）**：
+
+1. **G1 资源目录迁仓库根**（用户裁决修正①）：tokengen cssPath 改 `resources/theme/plugin.css`；`git rm ui/resources/theme/plugin.css`；`electron.vite.config.ts` renderer 加 `@res` 别名（`resolve(__dirname,'..','resources')`——首版多写一级 `..` 导致 build 解析到 E:\Project\resources，冒烟前修正）+ dev 模式 `server.fs.allow` 仓库根；`ui/tsconfig.web.json` 加 paths（TS 7 移除 baseUrl，直接用相对 paths）；`ui/vitest.config.ts` 同步 @res 别名 + fs.allow。
+2. **G2 图标 69 枚**：`tools/icongen/main.go`（Go 生成器，all/check 幂等，justfile gen 接线 + 新增 ui-check-icons）；首版发现 70 枚（工具域误数，external-link 与导航 external/通用 link 重复），删后归 69。
+3. **G3 logo**：logo.svg（viewBox 128×128、stroke-width 6、currentColor；图形=圆角方外框+墨山+山下三格插槽，自设计）；PNG 四档（16/32/48/128，青瓷 #3F7E75 固定色）。**已验证死路并改道**：electron nativeImage 不支持 SVG 解码（createFromDataURL/createFromPath 均失败/空图，且裸脚本无窗口时进程挂起）——用户裁定 nativeImage 方案的执行载体改为 Chromium canvas 光栅化（`ui/convert-logo.js`：隐藏 BrowserWindow + data URL 内联 svg → canvas.toDataURL → 主进程写文件；修复 did-finish-load 注册先于 loadURL 的时序 bug 后四档全出）。tray.ts 换正式图标（`resources/logo/logo-16.png`，缺失回落占位圆点）。
+4. **G4 字体**：npmmirror/GitHub API 双源探测通（v1.530）；LXGWWenKai-Regular.ttf 下载至 D:\language\fonts；`tools/fontgen/subset.py`（uv venv D:\language\venvs\fonttools，fonttools+brotli）子集化 latin+GB2312 一级 3755 字+标点 → 0.85MB woff2；tokengen @font-face 写入 plugin.css（相对 url `../fonts/`，G 段实测修正）+ theme.css 注释说明；fontgen 不随 just gen 跑（依赖外部 python env），README 记重建口径。
+5. **G5 shanhe12 + Home + 图标接线**：12 张手写抽象墨山 SVG（`resources/shanhe12/shanhe-01..12.svg`，640×360 透明底、§12.8 色值低透明、远中近三层+点缀，自设计登记 PROBLEMS）；Home.tsx（shanhe12 按日取模轮换背景 + EmptyState 引导 + 快捷入口；import.meta.glob 必须相对路径——vite 8 不接受别名开头 glob）；App 默认路由 home；TitleBar logo-16.png；PluginCard plugin-default 图标；Icon 组件（`?raw` 内联渲染继承 currentColor；`?raw` 资源在 ui/ root 外需 vitest fs.allow）；sections.ts 加 icon 字段（A–L 一一对应导航 12 命名，用户裁决修正②）+ sectionsgen 解析/校验（navIcons 对照表）/派生（NAV_ITEMS 带 icon）+ SettingsPage 导航渲染。
+6. **G6 验证**：typecheck 0 错；vitest 77/77（新增 Home 2 项）；`go test ./...` 全绿（tools/sectionsgen 测试更新 icon 字段 + TestValidateIconMismatch；static_test 补 G 资产断言）；冒烟全链路 PASS（G 段资产探测 + C/E/F 段回归：frame-msgs 四型帧、busy 违规标红、overlay 回收）。冒烟修复三处：demo fixture manifest 缺 ui.entry/entry 文件（schema 校验拒绝登记）、demo 页 connect 需显式 `listen:window`（sandbox 下读 parent.addEventListener 违规）、字体 /res/ 绝对 url 在 file:// 下产生 unloaded 声明。
+7. **文档外扩展（PROBLEMS.md 登记）**：69 清单结构自设计、导航 12 图标命名（用户裁决）、shanhe12 手写 SVG 自设计、字体子集口径（GB2312 一级 3755 字 + 相对 url）、logo 图形自设计、@res 别名（§12.1 用户已回写）、tray 图标换正式、fontgen 工具不入 just gen。
 
 ---
 

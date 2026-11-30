@@ -11,10 +11,26 @@
 //    "Refused to connect ... violates ... connect-src"。
 //  - 反向验证 CSP 生效：fetch http://127.0.0.1:* 不在 connect-src → 必拦。
 import { readFileSync } from 'node:fs'
+import { get } from 'node:http'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import type { KernelClient } from './kernel'
 import { closeOverlay, getOverlayWindow, overlaySessionOf, phaseOf, setOverlayTimeout } from './overlay'
+
+/** 主进程直连内核 /res/*（不经 CSP），返回 HTTP 状态码（0=失败）。 */
+function httpStatus(port: number, path: string): Promise<number> {
+  return new Promise((resolve) => {
+    const req = get({ host: '127.0.0.1', port, path, timeout: 5000 }, (res) => {
+      res.resume()
+      resolve(res.statusCode ?? 0)
+    })
+    req.on('error', () => resolve(0))
+    req.on('timeout', () => {
+      req.destroy()
+      resolve(0)
+    })
+  })
+}
 
 export interface SmokeCtx {
   root: string
@@ -75,6 +91,63 @@ export async function runSmoke(
   console.log(`SMOKE: fetch-probe=${fetchProbe}`)
   const wsPass = !wsBlockedByCsp
   const cspActive = fetchProbe === 'FETCH_BLOCKED' || cspBlocked
+
+  // —— G 段：静态资产（§12.1 仓库根 resources/：logo/图标/字体/shanhe12）——
+  let gPass = false
+  {
+    const probe = (await win.webContents.executeJavaScript(
+      `(async () => {
+        const out = {};
+        // 字体（font-display swap 异步加载）等 1.5s 后 check。
+        await new Promise((r) => setTimeout(r, 1500));
+        out.fontLxgw = document.fonts.check("14px 'LXGW WenKai'");
+        out.fontsStatus = document.fonts.status;
+        out.fontsList = [...document.fonts].map((f) => f.family + '/' + f.status + '/' + f.weight);
+        // TitleBar logo（§12.13 PNG 16px 档）与 Home 背景（shanhe12）。
+        const logo = document.querySelector('.titlebar-logo');
+        out.logoLoaded = !!logo && logo.naturalWidth > 0;
+        const bg = document.querySelector('.home-bg');
+        out.homeBg = !!bg && bg.naturalWidth > 0;
+        // 设置导航 12 图标（A–L 面板一一对应）+ 图标规格（§12.13）。
+        const setBtn = [...document.querySelectorAll('.sidebar-foot button')]
+          .find((b) => (b.textContent || '').includes('设置'));
+        if (setBtn) setBtn.click();
+        for (let i = 0; i < 30; i++) {
+          if (document.querySelectorAll('.sett-nav-item').length === 12) break;
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        const svgs = [...document.querySelectorAll('.sett-nav-item .icon svg')];
+        out.navIcons = svgs.length;
+        out.iconStroke = svgs.length > 0 ? svgs[0].getAttribute('stroke') : null;
+        out.iconViewBox = svgs.length > 0 ? svgs[0].getAttribute('viewBox') : null;
+        return out;
+      })()`,
+    )) as { fontLxgw?: boolean; fontsStatus?: string; fontsList?: string[]; logoLoaded?: boolean; homeBg?: boolean; navIcons?: number; iconStroke?: string | null; iconViewBox?: string | null }
+    console.log(`SMOKE: g-assets=${JSON.stringify(probe)}`)
+    // 主进程直连 /res/* 四类资产（不经 CSP；插件页同路径）。
+    const resProbe: Record<string, number> = {}
+    for (const p of [
+      '/res/logo/logo-16.png',
+      '/res/icons/plugin-default.svg',
+      '/res/fonts/LXGWWenKai-subset.woff2',
+      '/res/shanhe12/shanhe-01.svg',
+      '/res/theme/plugin.css',
+    ]) {
+      resProbe[p] = await httpStatus(port, p)
+    }
+    console.log(`SMOKE: g-res=${JSON.stringify(resProbe)}`)
+    gPass =
+      probe.fontLxgw === true &&
+      probe.logoLoaded === true &&
+      probe.homeBg === true &&
+      probe.navIcons === 12 &&
+      probe.iconStroke === 'currentColor' &&
+      probe.iconViewBox === '0 0 24 24' &&
+      Object.values(resProbe).every((s) => s === 200)
+    if (!gPass) {
+      console.error('SMOKE: FAIL - G 段静态资产断言未满足（logo/图标/字体/shanhe12）')
+    }
+  }
 
   // —— iframe 桥探测（C 段，§12.3 方式 1）——
   let framePass = false
@@ -228,6 +301,7 @@ export async function runSmoke(
   const ok =
     wsPass &&
     cspActive &&
+    gPass &&
     (!ctx.demoPluginReady || framePass) &&
     (!ctx.busyPluginReady || busyPass) &&
     (!ctx.overlayPluginReady || overlayPass)

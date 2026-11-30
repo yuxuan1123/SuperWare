@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+  <!-- SuperWare logo（§12.13/§12.7 国风墨水；图形自设计：圆角方外框=平台，
+       墨山=东方水墨，山下三格插槽=插件模块）。currentColor 随主题；
+       PNG 四档导出时固定青瓷 #3F7E75。 -->
+  <rect x="10" y="10" width="108" height="108" rx="22"/>
+  <path d="M30 88 L56 50 L70 74 L86 38 L102 88"/>
+  <path d="M26 88 H106"/>
+  <rect x="40" y="94" width="10" height="10" rx="2"/>
+  <rect x="59" y="94" width="10" height="10" rx="2"/>
+  <rect x="78" y="94" width="10" height="10" rx="2"/>
+</svg>
