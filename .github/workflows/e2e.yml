@@ -48,12 +48,17 @@ jobs:
       - name: Validate negative fixtures (each must exit 1)
         shell: pwsh
         run: |
+          # 传目录而非 manifest.json：entry 存在检查（§7.4 ②）仅在目录模式下生效
+          # （H-fix5：首跑实测 entry-missing 传文件路径时 dir="" 被跳过、exit 0）。
+          # busy-undeclared / credential-suspect 是 §7.4 ⑩⑪ WARN 级告警（exit 0），
+          # 由下方 Warning-level fixtures 步骤单独验证，不在此硬负例循环内。
           $fail = 0
-          Get-ChildItem test\fixtures\manifest-negative -Directory | ForEach-Object {
-            $f = Join-Path $_.FullName 'manifest.json'
-            go run ./kernel/cmd/octctl validate $f --release *> $null
-            if ($LASTEXITCODE -ne 1) { Write-Error "负例未触发校验失败: $($_.Name)"; $fail++ }
-          }
+          Get-ChildItem test\fixtures\manifest-negative -Directory |
+            Where-Object { $_.Name -notin @('busy-undeclared', 'credential-suspect') } |
+            ForEach-Object {
+              go run ./kernel/cmd/octctl validate $_.FullName --release *> $null
+              if ($LASTEXITCODE -ne 1) { Write-Error "负例未触发校验失败: $($_.Name)"; $fail++ }
+            }
           if ($fail -gt 0) { exit 1 }
 
       - name: Warning-level fixtures (exit 0 with WARN)
