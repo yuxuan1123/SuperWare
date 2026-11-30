@@ -126,3 +126,18 @@ func (p *Plugin) busyScan(now time.Time) {
 		}
 	}
 }
+
+// inflightOver 返回超过阈值的在途调用快照（§6.5-3：阈值 =
+// request_timeout_ms/2，由调用方计算）。M3 A 段从 plugin.go 迁入
+//（与 busyScan 同属 §6.5-3 数据面）。
+func (p *Plugin) inflightOver(now time.Time, threshold time.Duration) []inflightCall {
+	p.inflightMu.Lock()
+	defer p.inflightMu.Unlock()
+	var out []inflightCall
+	for _, c := range p.inflightStart {
+		if now.Sub(c.Start) > threshold {
+			out = append(out, c)
+		}
+	}
+	return out
+}

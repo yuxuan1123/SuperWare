@@ -1,0 +1,185 @@
+package lifecycle
+
+// rpc.go：RPC 路由与调用（从 manager.go/plugin.go 拆出，M3 A 段）。
+// manager 侧：Start/Stop/CallPlugin/ensureRunning；plugin 侧：会话回调、
+// 插件→内核请求分派、Call 与 respondMethodNotFound。
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"superware/kernel/internal/errs"
+	"superware/kernel/internal/transport"
+	"superware/kernel/pkg/protocol"
+)
+
+// Start 拉起插件（plugin.start，§5.6）。
+func (m *Manager) Start(id string) *errs.Error {
+	p := m.get(id)
+	if p == nil {
+		return errs.PluginMissing(id)
+	}
+	switch p.State() {
+	case StateRegistered, StateStopped, StateIdle:
+		m.startPlugin(p)
+		return nil
+	case StateStarting, StateRunning, StateDraining:
+		return errs.PluginState(id, p.State().String())
+	}
+	return nil
+}
+
+// Stop 优雅停止（plugin.stop，§5.6；§6.7 关闭阶梯）。
+func (m *Manager) Stop(id string) *errs.Error {
+	p := m.get(id)
+	if p == nil {
+		return errs.PluginMissing(id)
+	}
+	switch p.State() {
+	case StateRunning:
+		p.fsm.Send(EvStop, EventArg{})
+		return nil
+	default:
+		return errs.PluginState(id, p.State().String())
+	}
+}
+
+// CallPlugin 路由业务调用（§5.6.2 <functions[].method> 经 plugin.call）。
+func (m *Manager) CallPlugin(pluginID, method string, params json.RawMessage,
+	timeoutMs int64) (json.RawMessage, *errs.Error) {
+	p := m.get(pluginID)
+	if p == nil {
+		return nil, errs.PluginMissing(pluginID)
+	}
+	switch p.State() {
+	case StateRunning:
+		// 可调用。
+	default:
+		// P1（E 段验收后）：lazy 插件按需拉起（§7.3「首次调用/触发才拉起」+
+		// §5.8 E_PLUGIN_DOWN 处置「按需拉起」）；disabled 不拉起；
+		// always/prewarm 非 running 维持现状（直接 E_PLUGIN_DOWN）。
+		if p.Manifest.LoadMode != "lazy" {
+			return nil, errs.PluginDown(pluginID)
+		}
+		if err := m.ensureRunning(p); err != nil {
+			return nil, err
+		}
+	}
+	if timeoutMs <= 0 {
+		timeoutMs = p.Manifest.RequestTimeoutMs()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	defer cancel()
+	res, err := p.Call(ctx, method, params)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, errs.Timeout(fmt.Sprintf("plugin.call %s/%s 超时", pluginID, method))
+		}
+		return nil, errs.Crashed(pluginID)
+	}
+	if res.Err != nil {
+		return nil, errs.New(res.Err.Code, diagOrEmpty(res.Err), res.Err.Message)
+	}
+	return res.Result, nil
+}
+
+// ensureRunning：lazy 插件按需拉起并等待 running（§7.3 首次调用/触发才拉起）。
+// 复用 startPlugin（spawn + §6.4 退避自动重拉，codeDeps 走 Plan/就绪检查）；
+// 等待超时或拉不起来返回 E_PLUGIN_DOWN（§5.8 处置「按需拉起」未果）。
+// 并发多路调用重复拉起无害：EvStart 在非等待态被状态机拒绝（illegal 计数），
+// 各调用方各自等待 running。超时时长取 manifest request_timeout_ms（文档外
+// 扩展，PROBLEMS.md 登记）。
+func (m *Manager) ensureRunning(p *Plugin) *errs.Error {
+	m.startPlugin(p)
+	deadline := time.Now().Add(time.Duration(p.Manifest.RequestTimeoutMs()) * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if p.State() == StateRunning {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return errs.PluginDown(p.ID)
+}
+
+// diagOrEmpty 提取诊断码（无则空串；用于透传插件错误，§5.8）。
+func diagOrEmpty(e *protocol.RPCError) string {
+	if e.Data != nil {
+		return e.Data.Diag
+	}
+	return ""
+}
+
+// ---- transport.Sink 会话回调（§5.2/§5.3）----
+
+// OnSessionHandshake（transport.Sink）：握手成功 → fsm。
+func (p *Plugin) OnSessionHandshake(_ []string) {
+	p.fsm.Send(EvHandshake, EventArg{})
+}
+
+// OnHandshakeRejected：token/版本不符 → 终止 + 记安全事件（§5.3），不重试。
+func (p *Plugin) OnHandshakeRejected(reason string) {
+	p.mgr.log.WarnFields(map[string]any{
+		"pluginId": p.ID, "diag": "E_HANDSHAKE_REJECTED", "security": true,
+	}, "插件 %s 握手被拒：%s（安全事件）", p.ID, reason)
+	p.kill()
+	p.killDiag = "E_HANDSHAKE_REJECTED"
+}
+
+// OnPluginRequest：插件→内核请求（§5.6.2）。
+func (p *Plugin) OnPluginRequest(id json.RawMessage, method string, params json.RawMessage) {
+	switch method {
+	case "sdk.busy":
+		p.handleBusy(id, params)
+	case "event.emit":
+		p.handleEventEmit(id, params)
+	default:
+		if strings.HasPrefix(method, "gate.") {
+			p.handleGate(id, method, params)
+			return
+		}
+		p.respondMethodNotFound(id, method)
+	}
+}
+
+// OnNotification：插件发来的通知（M0：记录即可）。
+func (p *Plugin) OnNotification(method string, _ json.RawMessage) {
+	p.mgr.log.Infof("插件 %s 通知 %s", p.ID, method)
+}
+
+// respondMethodNotFound 回 -32601（§5.8）。
+func (p *Plugin) respondMethodNotFound(id json.RawMessage, method string) {
+	if s := p.currentSession(); s != nil {
+		_ = s.Respond(id, nil, errMethodNotFound(method))
+	}
+}
+
+// Call 内核→插件业务调用（经 plugin.call 路由，§5.6.2 <functions[].method>）。
+func (p *Plugin) Call(ctx context.Context, method string, params json.RawMessage) (transport.CallResult, error) {
+	s := p.currentSession()
+	if s == nil {
+		return transport.CallResult{}, errPluginDown(p.ID)
+	}
+	if p.reject.Load() {
+		return transport.CallResult{}, errPluginState(p.ID, p.State().String())
+	}
+	p.inflight.Add(1)
+	defer p.inflight.Add(-1)
+	// §6.5-3 合规巡检：记录在途起始时间（busy 巡检读此表）。
+	seq := p.callSeq.Add(1)
+	p.inflightMu.Lock()
+	p.inflightStart[seq] = inflightCall{Method: method, Start: time.Now()}
+	p.inflightMu.Unlock()
+	defer func() {
+		p.inflightMu.Lock()
+		delete(p.inflightStart, seq)
+		p.inflightMu.Unlock()
+	}()
+	var rawParams any
+	if len(params) > 0 {
+		rawParams = json.RawMessage(params)
+	}
+	return s.Call(ctx, method, rawParams)
+}

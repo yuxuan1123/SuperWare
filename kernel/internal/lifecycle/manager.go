@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -146,7 +145,7 @@ func (m *Manager) StartAll() {
 }
 
 // Watch 启动巡检循环（§6.3：heartTicker 1s + recycleTicker 10s）。
-// 阻塞至 ctx 取消。
+// 阻塞至 ctx 取消。巡检逻辑见 health.go（M3 A 段拆分）。
 func (m *Manager) Watch(ctx context.Context) {
 	heart := time.NewTicker(watch.HeartTick)
 	defer heart.Stop()
@@ -162,140 +161,6 @@ func (m *Manager) Watch(ctx context.Context) {
 			m.recycleRound(now)
 		}
 	}
-}
-
-// heartbeatRound 心跳巡检（§6.3：存活→Ping→握手超时判定；心跳 interval 5s/timeout 15s；
-// busy 僵死判定 §6.5-2；draining 宽限期判定 §6.7）。
-func (m *Manager) heartbeatRound(now time.Time) {
-	m.mu.Lock()
-	plugins := make([]*Plugin, 0, len(m.plugins))
-	for _, p := range m.plugins {
-		plugins = append(plugins, p)
-	}
-	m.mu.Unlock()
-	for _, p := range plugins {
-		snap := p.Snapshot()
-		switch snap.State {
-		case StateStarting:
-			if now.After(snap.StartDeadline) {
-				p.fsm.Send(EvTimeout, EventArg{})
-			}
-		case StateRunning:
-			interval, timeout, err := watch.Heartbeat(
-				p.Manifest.Heartbeat.IntervalMs, p.Manifest.Heartbeat.TimeoutMs)
-			if err == nil {
-				liv := watch.Liveness{
-					LastLineAt:     snap.LastActiveAt, // §6.3：任何成功协议行都算活性证据
-					LastPongAt:     snap.LastPongAt,
-					LastPingSentAt: p.lastPingSent,
-				}
-				if watch.TimedOut(liv, now, timeout) {
-					p.fsm.Send(EvPingTimeout, EventArg{Detail: fmt.Sprintf("%v 无协议行", timeout)})
-					continue
-				}
-				if watch.DuePing(liv, now, interval) {
-					p.lastPingSent = now
-					p.sendPing()
-				}
-			}
-			// busy 僵死判定（§6.5 规则 2）。
-			if watch.BusyExpired(snap.BusyUntil, now) {
-				p.fsm.Send(EvBusyExpired, EventArg{})
-			}
-			// busy 合规巡检（§6.5 规则 3：未声明 busy 的超长在途调用）。
-			p.busyScan(now)
-		case StateDraining:
-			if now.After(snap.DrainDeadline) {
-				p.fsm.Send(EvDrainTimeout, EventArg{})
-			}
-		}
-	}
-}
-
-// sendPing 异步探活 ping（内核→插件，§5.6.2 ping 方向）。
-func (p *Plugin) sendPing() {
-	s := p.currentSession()
-	if s == nil || !s.Handshaken() {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), watch.StrongPingTimeout)
-		res, err := s.Call(ctx, "ping", nil)
-		cancel()
-		if err == nil && res.Err == nil {
-			p.fsm.Send(EvActivity, EventArg{Pong: true})
-		}
-	}()
-}
-
-// recycleRound 空闲回收判定（§6.3：idle_recycle + stopPolicy + lastActiveAt；
-// busy 期间豁免，§6.5 规则 1）。
-func (m *Manager) recycleRound(now time.Time) {
-	m.mu.Lock()
-	plugins := make([]*Plugin, 0, len(m.plugins))
-	for _, p := range m.plugins {
-		plugins = append(plugins, p)
-	}
-	m.mu.Unlock()
-	for _, p := range plugins {
-		if p.State() != StateRunning {
-			continue
-		}
-		snap := p.Snapshot()
-		if !snap.BusyUntil.IsZero() {
-			continue // §6.5 规则 1：busy 期间豁免空闲回收
-		}
-		if p.Manifest.Startup.KeepAlive {
-			continue // startup.keep_alive 永驻
-		}
-		if p.Manifest.Recycle.BackgroundTasks {
-			continue // §7.3：background_tasks:true 跳过空闲回收
-		}
-		maxIdle := p.Manifest.Recycle.MaxIdleMs
-		if maxIdle <= 0 {
-			// 未配置 max_idle_ms 时按 stopPolicy.idleMinutes（§7.2 defaults）。
-			maxIdle = int64(p.Manifest.Defaults.StopPolicy.IdleMinutes) * 60 * 1000
-		}
-		liv := watch.Liveness{LastActiveAt: snap.LastActiveAt}
-		if watch.DueRecycle(liv, now, time.Duration(maxIdle)*time.Millisecond, p.Manifest.IdleRecycle()) {
-			p.fsm.Send(EvRecycle, EventArg{})
-		}
-	}
-}
-
-// List 返回插件列表（plugin.list，§5.6：id,name,kind,type,state,loadMode）。
-func (m *Manager) List() []protocol.PluginSummary {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make([]protocol.PluginSummary, 0, len(m.plugins))
-	for _, p := range m.plugins {
-		out = append(out, protocol.PluginSummary{
-			ID:       protocol.PluginID(p.ID),
-			Name:     p.Manifest.Name,
-			Kind:     p.Manifest.Kind,
-			Type:     p.Manifest.Type,
-			State:    protocol.PluginState(p.State().String()),
-			LoadMode: protocol.LoadMode(p.Manifest.LoadMode),
-		})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
-}
-
-// Start 拉起插件（plugin.start，§5.6）。
-func (m *Manager) Start(id string) *errs.Error {
-	p := m.get(id)
-	if p == nil {
-		return errs.PluginMissing(id)
-	}
-	switch p.State() {
-	case StateRegistered, StateStopped, StateIdle:
-		m.startPlugin(p)
-		return nil
-	case StateStarting, StateRunning, StateDraining:
-		return errs.PluginState(id, p.State().String())
-	}
-	return nil
 }
 
 // ---- 依赖编排（§8.3：spawn 前 Plan → 就绪检查 → 未就绪后台安装 → 装完自动转启动）----
@@ -342,54 +207,6 @@ func (m *Manager) startPlugin(p *Plugin) {
 		return
 	}
 	m.launchDepsInstall(p, plan)
-}
-
-// KernelStats 是 kernel.stats 响应体（§5.6 表）。
-type KernelStats struct {
-	Plugins    int   `json:"plugins"`
-	Running    int   `json:"running"`
-	Crashes24h int   `json:"crashes24h"`
-	MemBytes   int64 `json:"memBytes"`
-}
-
-// Stats 汇总 kernel.stats（§5.6，M1 G 段）。
-// 口径（文档外扩展，自设计）：plugins = 登记插件数；running = fsm
-// StateRunning 数（starting/idle 不计——idle 进程已停止）；crashes24h =
-// registry 审计 24h 窗口内终止类条目（crashed 或 E_* 前缀）计数；
-// memBytes = running 插件 Job 峰值内存聚合（Unix 备用路径恒 0）。
-func (m *Manager) Stats() KernelStats {
-	now := time.Now()
-	st := KernelStats{}
-	m.mu.Lock()
-	st.Plugins = len(m.plugins)
-	for _, p := range m.plugins {
-		if p.fsm.Snapshot().State != StateRunning {
-			continue
-		}
-		st.Running++
-		st.MemBytes += p.MemBytes()
-	}
-	m.mu.Unlock()
-	_ = m.reg.Mutate(func(d *registry.Data) error {
-		for _, rec := range d.Plugins {
-			for _, a := range rec.Audit {
-				if !within24h(now, a.Ts) {
-					continue
-				}
-				if a.Evt == "crashed" || strings.HasPrefix(a.Evt, "E_") {
-					st.Crashes24h++
-				}
-			}
-		}
-		return nil
-	})
-	return st
-}
-
-// within24h 判断 ts 落在 now 前 24h 窗口内（§5.6 crashes24h 窗口语义）。
-func within24h(now, ts time.Time) bool {
-	d := now.Sub(ts)
-	return d >= 0 && d < 24*time.Hour
 }
 
 // recordDepsPlan 把 jsonHash/lockHash/cacheDir 写入 registry（§8.2）。
@@ -461,86 +278,6 @@ func (m *Manager) launchDepsInstall(p *Plugin, plan runtime.Plan) {
 			p.fsm.Send(EvStart, EventArg{})
 		}
 	}()
-}
-
-// Stop 优雅停止（plugin.stop，§5.6；§6.7 关闭阶梯）。
-func (m *Manager) Stop(id string) *errs.Error {
-	p := m.get(id)
-	if p == nil {
-		return errs.PluginMissing(id)
-	}
-	switch p.State() {
-	case StateRunning:
-		p.fsm.Send(EvStop, EventArg{})
-		return nil
-	default:
-		return errs.PluginState(id, p.State().String())
-	}
-}
-
-// CallPlugin 路由业务调用（§5.6.2 <functions[].method> 经 plugin.call）。
-func (m *Manager) CallPlugin(pluginID, method string, params json.RawMessage,
-	timeoutMs int64) (json.RawMessage, *errs.Error) {
-	p := m.get(pluginID)
-	if p == nil {
-		return nil, errs.PluginMissing(pluginID)
-	}
-	switch p.State() {
-	case StateRunning:
-		// 可调用。
-	default:
-		// P1（E 段验收后）：lazy 插件按需拉起（§7.3「首次调用/触发才拉起」+
-		// §5.8 E_PLUGIN_DOWN 处置「按需拉起」）；disabled 不拉起；
-		// always/prewarm 非 running 维持现状（直接 E_PLUGIN_DOWN）。
-		if p.Manifest.LoadMode != "lazy" {
-			return nil, errs.PluginDown(pluginID)
-		}
-		if err := m.ensureRunning(p); err != nil {
-			return nil, err
-		}
-	}
-	if timeoutMs <= 0 {
-		timeoutMs = p.Manifest.RequestTimeoutMs()
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
-	defer cancel()
-	res, err := p.Call(ctx, method, params)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, errs.Timeout(fmt.Sprintf("plugin.call %s/%s 超时", pluginID, method))
-		}
-		return nil, errs.Crashed(pluginID)
-	}
-	if res.Err != nil {
-		return nil, errs.New(res.Err.Code, diagOrEmpty(res.Err), res.Err.Message)
-	}
-	return res.Result, nil
-}
-
-// ensureRunning：lazy 插件按需拉起并等待 running（§7.3 首次调用/触发才拉起）。
-// 复用 startPlugin（spawn + §6.4 退避自动重拉，codeDeps 走 Plan/就绪检查）；
-// 等待超时或拉不起来返回 E_PLUGIN_DOWN（§5.8 处置「按需拉起」未果）。
-// 并发多路调用重复拉起无害：EvStart 在非等待态被状态机拒绝（illegal 计数），
-// 各调用方各自等待 running。超时时长取 manifest request_timeout_ms（文档外
-// 扩展，PROBLEMS.md 登记）。
-func (m *Manager) ensureRunning(p *Plugin) *errs.Error {
-	m.startPlugin(p)
-	deadline := time.Now().Add(time.Duration(p.Manifest.RequestTimeoutMs()) * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if p.State() == StateRunning {
-			return nil
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return errs.PluginDown(p.ID)
-}
-
-// diagOrEmpty 提取诊断码（无则空串；用于透传插件错误，§5.8）。
-func diagOrEmpty(e *protocol.RPCError) string {
-	if e.Data != nil {
-		return e.Data.Diag
-	}
-	return ""
 }
 
 // ShutdownAll 关闭全部插件（§6.7 阶梯：shutdown → grace → kill）。

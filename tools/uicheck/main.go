@@ -8,7 +8,7 @@
 //  4. sections-derived §12.4 末行：sections-derived.ts 与 sections.ts 一致（exec sectionsgen check）。
 //  5. color-font       §12.15/§12.6 U1：令牌白名单外禁色值字面量（#hex/rgba/hsla）与字号散写。
 //  6. token-placement  HANDOFF §1 三 token 分置：randomBytes 仅 frame.ts；OCT_CHANNEL_TOKEN
-//     仅内核 lifecycle/plugin.go（spawn 注入）；UI 侧无长 hex token 字面量。
+//     仅内核 lifecycle/proc.go（spawn 注入）；UI 侧无长 hex token 字面量。
 //  7. icon-spec        §12.13：69 枚图标与 icongen 单源一致 + 24×24/1.5px/无 fill（exec icongen check）。
 //
 // 设计说明（文档外扩展，PLAN-M2 §8 授权）：
@@ -37,18 +37,15 @@ const windowsFactory = "ui/src/main/windows.ts"
 
 // 三 token 分置白名单（HANDOFF §1）：
 //   - 会话子 token 签发点（crypto.randomBytes）：frame.ts。
-//   - 插件握手 token（OCT_CHANNEL_TOKEN）：Go 内核 spawn 注入点（唯一）。
+//   - 插件握手 token（OCT_CHANNEL_TOKEN）：Go 内核 spawn 注入点（唯一；
+//     M3 A 段起在 proc.go——原 plugin.go 拆分后注入逻辑迁至该文件）。
 const sessionTokenIssuer = "ui/src/main/frame.ts"
-const channelTokenInjector = "kernel/internal/lifecycle/plugin.go"
+const channelTokenInjector = "kernel/internal/lifecycle/proc.go"
 
 // lineLimitAllow 行数检查豁免（§12.1 每文件 <500 行；PLAN-M2 §8 白名单规则：
-// 测试文件/生成物逐案豁免并注释）。
-var lineLimitAllow = map[string]string{
-	// M1 遗留（>500 行）：§12.1 行数规则原文覆盖 ui/ 树；kernel/** 是 PLAN-M2 §8 加严面，
-	// M1 已验收产物拆分留 M3（docs/PROBLEMS.md「H 段 uicheck 行数豁免」条目）。
-	"kernel/internal/lifecycle/manager.go": "M1 遗留 558 行，M3 拆分（PROBLEMS 登记）",
-	"kernel/internal/lifecycle/plugin.go":  "M1 遗留 551 行，M3 拆分（PROBLEMS 登记）",
-}
+// 测试文件/生成物逐案豁免并注释）。M3 A 段拆分后 manager.go/plugin.go 已回落
+// <500 行，豁免清零——全仓零豁免，白名单保留为空壳（测试文件/生成物走通用豁免）。
+var lineLimitAllow = map[string]string{}
 
 // colorAllowFiles 色值/字号检查文件级豁免：
 //   - tokens.ts：tokengen 生成物（色值字面量即令牌定义本身）。

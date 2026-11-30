@@ -130,8 +130,9 @@ func TestLineViolations(t *testing.T) {
 	if fs := lineViolations("ui/src/renderer/generated/x.ts", big); len(fs) != 0 {
 		t.Fatalf("生成物未豁免: %v", fs)
 	}
-	if fs := lineViolations("kernel/internal/lifecycle/manager.go", big); len(fs) != 0 {
-		t.Fatalf("M1 遗留白名单未生效: %v", fs)
+	// M3 A 段后：kernel/** 零豁免，超限同样检出
+	if fs := lineViolations("kernel/internal/lifecycle/manager.go", big); len(fs) != 1 {
+		t.Fatalf("kernel 超限未检出（A 段后白名单清零）: %v", fs)
 	}
 }
 
@@ -203,9 +204,9 @@ func TestTokenViolationsUi(t *testing.T) {
 }
 
 func TestTokenViolationsGo(t *testing.T) {
-	// 内核注入点合法
-	if fs := tokenViolationsGo("kernel/internal/lifecycle/plugin.go", `"OCT_CHANNEL_TOKEN="+p.token`); len(fs) != 0 {
-		t.Fatalf("plugin.go 注入点误报: %v", fs)
+	// 内核注入点合法（M3 A 段起注入逻辑在 proc.go）
+	if fs := tokenViolationsGo("kernel/internal/lifecycle/proc.go", `"OCT_CHANNEL_TOKEN="+p.token`); len(fs) != 0 {
+		t.Fatalf("proc.go 注入点误报: %v", fs)
 	}
 	// 他处违规
 	fs := tokenViolationsGo("kernel/internal/ipc/server.go", `os.Getenv("OCT_CHANNEL_TOKEN")`)

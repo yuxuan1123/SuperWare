@@ -73,6 +73,54 @@ type Manifest struct {
 			IdleMinutes int    `json:"idleMinutes"`
 		} `json:"stopPolicy"`
 	} `json:"defaults"`
+
+	// ---- M3 字段（§7.2 样例 L844–857；结构校验由 validate 包把关，此处宽松解析）----
+
+	// RequiresCapabilities 能力依赖（§7.3/§9.5：只写能力维度，不写 model id）。
+	RequiresCapabilities []string `json:"requiresCapabilities"`
+
+	// Concurrency 能力维度并发上限（§9.6，缺省该能力为 1）。
+	Concurrency map[string]int `json:"concurrency"`
+
+	// DataChannel 数据面声明（§3.5/§7.2：maxFrameBytes 上限，超限 E_FRAME_TOO_LARGE）。
+	DataChannel struct {
+		MaxFrameBytes int64 `json:"maxFrameBytes"`
+	} `json:"dataChannel"`
+
+	// Conversions 转化域边声明（§10.1/§10.2：图服务聚合数据源）。
+	Conversions []Conversion `json:"conversions"`
+
+	// ProvidesModels 模型声明（§9.5：宿主登记、宿主加载）。
+	ProvidesModels []ProvidedModel `json:"providesModels"`
+}
+
+// Conversion 是一条转化边（§7.2 样例 / §10.2 边模型）。
+type Conversion struct {
+	From               []string `json:"from"`
+	To                 []string `json:"to"`
+	Method             string   `json:"method"`
+	RequiresCapability string   `json:"requiresCapability"`
+	CostMs             int64    `json:"costMs"`
+	Cacheable          bool     `json:"cacheable"`
+	Note               string   `json:"note"`
+}
+
+// ProvidedModel 是一条模型声明（§7.2 样例 / §9.5 解析优先级）。
+type ProvidedModel struct {
+	ID            string   `json:"id"`
+	Capability    string   `json:"capability"`
+	Backend       string   `json:"backend"`
+	Path          string   `json:"path"` // 只允许相对 models-root 或插件内相对（§9.7）
+	Quant         string   `json:"quant"`
+	Languages     []string `json:"languages"`
+	MinVramGB     int      `json:"minVramGB"`
+	ColdStartMs   int64    `json:"coldStartMs"`
+	QualityTier   string   `json:"qualityTier"`
+	Default       bool     `json:"default"`
+	Fallbacks     []string `json:"fallbacks"`
+	Companion     bool     `json:"companion"`
+	DownloadURL   string   `json:"downloadUrl"`
+	DownloadSHA   string   `json:"downloadSha256"`
 }
 
 // AutoRestart 返回 auto_restart（§6.4 默认 true）。
