@@ -318,7 +318,7 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 ### 完成判据
 
 - [x] `just ui-check` 全绿；`pnpm -C ui typecheck`、`pnpm -C ui test` 绿。**实测**：ui-check 全绿（tokengen/sectionsgen/icongen check + uicheck 7/7：browser-window / csp-exact / line-limit / exec:sectionsgen / color-font / token-placement / exec:icongen）；typecheck 0 错；vitest 77/77。uicheck 首跑抓到真违规 theme.css 507 行 → 拆 settings.css 后绿（PROBLEMS 登记）。uicheck 单测 7 组绿（含真实 windows.ts CSP 黄金串比对）。
-- [x] e2e.yml ui job 在自托管 runner 全绿（镜像/缓存环境变量在 job 内显式声明，不依赖 runner 全局）。**实测口径**：本机按 job 步骤序列等价模拟全绿（依赖安装以本机 D:\language store 等价、typecheck、vitest、just ui-check）；mingw64 PATH 前置（候选探测 + fail-fast）与镜像/缓存 GITHUB_ENV 显式声明按用户裁决写入；**runner 真机执行随 push 触发（判据以 CI 首跑绿灯为准，PROBLEMS 登记环境前提）**。
+- [x] e2e.yml ui job 在自托管 runner 全绿（镜像/缓存环境变量在 job 内显式声明，不依赖 runner 全局）。**实测**：runner 真机首跑全绿（e2e #6，commit `58af3d9`）——pnpm install --frozen-lockfile（npmmirror + runner 工作区上级 store）→ typecheck 0 错 → vitest 77/77 → just ui-check 全绿；mingw64 PATH 前置（候选探测 + fail-fast）与镜像/缓存 GITHUB_ENV 显式声明真机验证。**判据②「以 runner 绿灯为准」：满足**（CI 首跑调试链见 ACCEPTANCE-M2.md §4 CI 首跑记录：Fix GOROOT / cache:false / WS 15s 超时 / 负例循环修正 / exit 0 防 LASTEXITCODE 泄漏）。
 - [x] `just build`、`just test-contract`、`just validate-all`、`just sdk-check` 回归全绿（WS 化后全链路）。**实测**：build（vet+compile+race）绿（首跑 harness 偶发红一次，重跑绿——记录）；test-contract 87s 全过；validate-all 3 正例 0 error 0 warning；sdk-check 绿；`just gen` 后生成物路径 diff 干净。
 - [x] `docs/ACCEPTANCE-M2.md` 自检表全勾；PROBLEMS.md 关闭项带 commit 引用。**实测**：ACCEPTANCE-M2 成文（§18 验收行 3 项 + §12.15 机器/人工清单 + 逐段判据表 + 验收命令记录）；PROBLEMS 新增 H 段 9 条目；M2 终态冒烟 `SMOKE: PASS`（g-assets 全真 + /res/* 五路 200 + iframe 桥 listOk/denied 透传 + audit 13 行 + busy 1317ms 标红 + overlay OPEN_OK/active/bridge=OK/recycle，临时 fixture 测后已删）。
 

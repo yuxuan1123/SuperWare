@@ -1,7 +1,7 @@
 # M2 验收自检（§18 M2 行 + PLAN-M2 §8 判据④）
 
 > 依据：§18 里程碑表 M2 行；PLAN-M2 A–H 段完成判据；§12.15 UI 视觉验收清单（CI + 人工）。
-> 口径：验收命令全部本机 Windows 实测（2026-11-30）；自托管 runner 的 ui job 真机执行随 push 触发（本机按 job 步骤序列等价模拟全绿，见 §4）。
+> 口径：验收命令全部本机 Windows 实测（2026-11-30）；自托管 runner 四 job（build/verify/contract/ui）真机首跑全绿（e2e #6，commit `58af3d9`，见 §4 CI 首跑记录）。
 > M2 commit 链（新→旧）：`a2f1848`(G) → `599cb08`(F-fix) → `88bb66a`(F) → `0e844ce`(P1) → `2fd3398`(E) → `b00b4e9`(D) → `a0d7d72`(C-fix) → `6f5d733`(C) → `3be948b`(C-prep) → `c7b823a`(B) → `88b7c58`(go 基线) → `08eb4d7`(P7) → `0b970dc`(A)。
 
 ## 1. §18 M2 行验收标准（自动检查）
@@ -71,10 +71,29 @@
 | `just sdk-check` | 绿（hello×3 零协议帧 + 三端对齐） |
 | 冒烟 `pnpm -C ui smoke` | `SMOKE: PASS`（H 段终态：`g-assets` 全真〔fontLxgw/logoLoaded/homeBg/navIcons=12/iconStroke=currentColor/iconViewBox=0 0 24 24〕+ `/res/*` 五路 200 + iframe 桥 listOk=true/kernel.stats denied 透传 + audit 13 行 + busy 复现 1317ms 超阈值标红 + overlay OPEN_OK/active/bridge=OK/recycle idle→destroyed，临时 fixture 测后已删） |
 
-**e2e.yml ui job**：本机按 job 步骤序列等价模拟全绿（pnpm install --frozen-lockfile 以本机 D:\language store 等价验证、typecheck、vitest、just ui-check）；mingw64 PATH 前置 + 镜像/缓存 GITHUB_ENV 显式声明按用户裁决写入，runner 真机执行随下次 push 触发（§8 判据②标注「待 runner 首跑确认」，环境探测 fail-fast 防静默降级）。
+**e2e.yml ui job（判据②「以 runner 绿灯为准」）**：真机首跑全绿（e2e #6，commit `58af3d9`）。runner 上实际执行：pnpm install --frozen-lockfile（npmmirror 镜像 + runner 工作区上级 store）→ typecheck 0 错 → vitest 77/77 → just ui-check 全绿。mingw64 PATH 前置（候选探测 fail-fast）与镜像/缓存 GITHUB_ENV 显式声明按用户裁决写入并真机验证。
+
+### CI 首跑记录（2026-11-30，自托管 runner 真机）
+
+四 job 全绿（e2e #6 / `58af3d9`；build #6 同步全绿）：
+
+| job | 结果 | 备注 |
+| --- | --- | --- |
+| build | ✅ | vet + race 全量 + gen 幂等 + validate 正例 |
+| verify | ✅ | validate 3 正例 + 9 硬负例 exit 1 + 2 WARN fixture + perms wiring + sdk-check |
+| contract | ✅ | 坏帧矩阵 21 用例 + M1 各段用例（harness WS 连接 15s 超时保护生效，避开首跑 ConnectEx 挂起） |
+| ui | ✅ | typecheck + vitest 77/77 + ui-check 七项 |
+
+首跑暴露并已修的 CI 环境事实（详见 PROBLEMS.md §4，H-fix2/H-fix3/H-fix4/H-fix5/H-fix6）：
+
+1. runner 继承本机 GOROOT（trimmed go 1.27 残留）→ setup-go 工具链错配 → 四 job 加 Fix GOROOT step（`2b92d8f`）。
+2. setup-go GitHub cache restore 188MB 慢网超时（606s）→ `cache: false`，实测 setup-go 606s → 2s（`89a4b4b`）。
+3. harness `dialHostWS` 无连接超时，runner 上 ConnectEx 挂起拖死 600s 全局超时 → `DialContext` + 15s 超时 + 失败附 octd stderr 快照（`279abaf`）。
+4. verify 负例循环与校验器设计不符（busy-undeclared/credential-suspect 为 §7.4 WARN 级 exit 0；entry-missing 需目录模式）→ 循环传目录 + 排除 WARN fixture（`ef17e8b`）。
+5. actions/runner 对 pwsh step 尾部追加 `exit $LASTEXITCODE`，负例循环最后一个合法 exit 1 泄漏成 step 红 → 显式 `exit 0`（`58af3d9`）。
 
 ## 5. 遗留与降级（PROBLEMS.md 引用）
 
 - uicheck 行数豁免：kernel M1 遗留 `lifecycle/manager.go`(558)/`plugin.go`(551) 待 M3 拆分。
-- build.yml 与 verify/contract job 的 setup-go 仍为 1.24（go.mod 基线 1.26，靠 GOTOOLCHAIN auto 下载）——ui job 已用 1.26+GOTOOLCHAIN=local，其余 job 统一留待收尾小 commit。
+- ~~build.yml 与 verify/contract job 的 setup-go 仍为 1.24~~ **已解决（M2/H-fix 收尾）**：四处 job 统一 setup-go 1.26 + GOTOOLCHAIN=local（`1a33f2f`）。
 - §12.15「插件页无全套私有样式」依赖 M4 插件迁移时逐个走查（现无插件页资产）。

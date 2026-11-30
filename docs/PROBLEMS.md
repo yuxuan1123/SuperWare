@@ -170,6 +170,9 @@ ipc.route（宿主→内核）与 transport.routePluginRequest（插件→内核
 | Go 基线 1.26（对齐裁决） | 仓库 | §4.1 原写「基线 1.24」与 go.mod `go 1.26.0` 不符；实测 `go mod edit -go=1.24` 后 `go mod tidy` 强制拉回 1.26.0（`x/sys v0.50.0` 声明 go 1.26.0）。**裁决：回退不可行，同步文档 §4.1 基线为 1.26**（本机 go1.27.1 编译无碍；低版本工具链需自动下载或不可用）。 |
 | electron 45 缓存 env 更名 | 本机 | electron 45 的 install.js 不再读 `ELECTRON_CACHE`（改读 `electron_config_cache`），两者均已 setx 到 User 作用域（`D:\language\electron`）；pnpm 12 默认 ignore-scripts，electron postinstall 需 `pnpm-workspace.yaml` `onlyBuiltDependencies: [electron]` 放行。实测 zip 158MB 落 `D:\language\electron\<hash>\electron-v45.5.0-win32-x64.zip`，C 盘无泄漏。 |
 | 设计文档未入库 | 仓库 | 《新项目设计.md》与 `老架构1.0/` 维持 untracked（用户未要求纳入版本控制）。 |
+| runner 继承本机 GOROOT 污染 **[已解决：M2/H-fix2 `2b92d8f`]** | CI | 自托管 runner 继承用户环境 `GOROOT=D:\language\go\go127`（trimmed go 1.27 残留）；setup-go 仅对 go<1.9 设置 GOROOT，导致 1.26.11 工具链错配（"does not match go tool version"）。四处 job 的 setup-go 后新增「Fix GOROOT for setup-go」pwsh step：`(Get-Command go).Source` 反推 GOROOT 写 GITHUB_ENV 显式覆盖。 |
+| setup-go GitHub cache restore 拖慢 job **[已解决：M2/H-fix3 `89a4b4b`]** | CI | CI 首跑实测 setup-go 606s：GitHub cache restore 188MB 在慢网络下超时。自托管 runner `_tool` 已持久缓存 go 1.26.11（setup-go 日志 Found in cache），GitHub 缓存冗余 → 四处 job 加 `cache: false`，实测 setup-go 606s → 2s。 |
+| verify 负例循环 LASTEXITCODE 泄漏 **[已解决：M2/H-fix6 `58af3d9`]** | CI | actions/runner 对 `shell: pwsh` 的 step 在脚本尾自动追加 `exit $LASTEXITCODE`；负例循环全部正确 exit 1（fail=0）时最后一个 go run 的合法 exit 1 泄漏成 step 红。修法：循环尾部显式 `exit 0`（fail>0 仍 exit 1），并逐 fixture 打印 name/exit 便于诊断。同批修复：负例循环传目录（entry 存在检查仅目录模式生效）+ 排除两个 §7.4 WARN 级 fixture（busy-undeclared/credential-suspect，exit 0 设计使然，由 Warning-level 步骤单独验证，`ef17e8b`）；harness `dialHostWS` 加 15s 连接超时（runner 上 ConnectEx 挂起 9 分钟拖死 600s 全局超时，`279abaf`）。 |
 
 ## 5. perf 记录（§2.5，M0 验收）
 
