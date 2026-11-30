@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
+          # 自托管 runner 的 _tool 已持久缓存 go 1.26.11（setup-go 日志 Found in cache），
+          # GitHub 缓存冗余且 restore 188MB 在慢网络下超时拖慢每个 job。
+          cache: false
 
       # runner 可能继承本机 GOROOT（trimmed go 残留，指向其他版本），会让 setup-go
       # 装的 go 工具链错配（"does not match go tool version"）。从 go 二进制反推正确
