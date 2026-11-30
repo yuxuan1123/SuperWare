@@ -52,20 +52,28 @@ jobs:
           # （H-fix5：首跑实测 entry-missing 传文件路径时 dir="" 被跳过、exit 0）。
           # busy-undeclared / credential-suspect 是 §7.4 ⑩⑪ WARN 级告警（exit 0），
           # 由下方 Warning-level fixtures 步骤单独验证，不在此硬负例循环内。
+          # H-fix6：$fail=0 时显式 exit 0——actions/runner 对 pwsh 步骤会在脚本尾
+          # 自动追加 "exit $LASTEXITCODE"，最后一个负例的合法 exit 1 会泄漏成 step 红。
           $fail = 0
           Get-ChildItem test\fixtures\manifest-negative -Directory |
             Where-Object { $_.Name -notin @('busy-undeclared', 'credential-suspect') } |
             ForEach-Object {
               go run ./kernel/cmd/octctl validate $_.FullName --release *> $null
-              if ($LASTEXITCODE -ne 1) { Write-Error "负例未触发校验失败: $($_.Name)"; $fail++ }
+              $ec = $LASTEXITCODE
+              Write-Host "fixture=$($_.Name) exit=$ec"
+              if ($ec -ne 1) { Write-Error "负例未触发校验失败: $($_.Name)"; $fail++ }
             }
           if ($fail -gt 0) { exit 1 }
+          Write-Host "negative fixtures: all OK"
+          exit 0
 
       - name: Warning-level fixtures (exit 0 with WARN)
         shell: pwsh
         run: |
           go run ./kernel/cmd/octctl validate test\fixtures\manifest-negative\busy-undeclared\manifest.json --release
           go run ./kernel/cmd/octctl validate test\fixtures\manifest-negative\credential-suspect\manifest.json --release
+          # 显式 exit 0：同上，防 runner 尾部 LASTEXITCODE 追加行为干扰。
+          exit 0
 
       # §13.2 权限接线表静态检查：8 权限位 + IsHighRisk 调用点（M1 C 段）
       - name: Permission wiring static check
