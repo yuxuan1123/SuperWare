@@ -10,12 +10,15 @@ on:
 jobs:
   build:
     runs-on: [self-hosted, windows]
+    env:
+      # go.mod 基线 1.26（B-prep-2 裁决）；local 不触发网络下载工具链
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: "1.26"
 
       # just 是唯一构建入口（§4.1）；runner 预装或首次安装
       - name: Install just
