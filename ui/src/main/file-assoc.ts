@@ -13,24 +13,42 @@ const execFileP = promisify(execFile)
 
 /** 注册应用打开方式 + 各插件声明的后缀 OpenWithProgids。
  *  开发态 process.execPath 为 electron.exe（command 值按实际路径写，
- *  打包后即 octplugin-host.exe）；键名固定按文档。 */
+ *  打包后即 octplugin-host.exe）；键名固定按文档。
+ *  全部 reg.exe 调用走显式 argv 数组（不拼命令串、不 split）：
+ *  /d 数据作为单个 argv 元素（值内引号为普通字符），实测写入值
+ *  = `"C:\...\app.exe" "%1"`（标准打开方式格式，无反斜杠转义残留）。 */
 export async function registerFileAssoc(
   execPath: string,
   exts: string[],
-): Promise<string[]> {
-  const cmds: string[] = [
-    `add "HKCU\\Software\\Classes\\Applications\\octplugin-host.exe" /v FriendlyAppName /t REG_SZ /d "SuperWare" /f`,
-    `add "HKCU\\Software\\Classes\\Applications\\octplugin-host.exe\\shell\\open\\command" /ve /t REG_SZ /d "\\"${execPath}\\" \\"%1\\"" /f`,
+): Promise<string[][]> {
+  const calls: string[][] = [
+    ['add', 'HKCU\\Software\\Classes\\Applications\\octplugin-host.exe', '/v', 'FriendlyAppName', '/t', 'REG_SZ', '/d', 'SuperWare', '/f'],
+    [
+      'add',
+      'HKCU\\Software\\Classes\\Applications\\octplugin-host.exe\\shell\\open\\command',
+      '/ve',
+      '/t',
+      'REG_SZ',
+      '/d',
+      `"${execPath}" "%1"`,
+      '/f',
+    ],
   ]
   for (const ext of new Set(exts.map(normalizeExt).filter(Boolean))) {
-    cmds.push(
-      `add "HKCU\\Software\\Classes\\${ext}\\OpenWithProgids" /v octplugin-host.exe /t REG_NONE /f`,
-    )
+    calls.push([
+      'add',
+      `HKCU\\Software\\Classes\\${ext}\\OpenWithProgids`,
+      '/v',
+      'octplugin-host.exe',
+      '/t',
+      'REG_NONE',
+      '/f',
+    ])
   }
-  for (const args of cmds) {
-    await execFileP('reg.exe', args.split(' '))
+  for (const argv of calls) {
+    await execFileP('reg.exe', argv)
   }
-  return cmds
+  return calls
 }
 
 /** 后缀归一化：'.md' → .md（无点自动补）。 */

@@ -241,7 +241,7 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 - [x] 命令面板：Ctrl+K 唤起、manifest commands 自动进面板、needs 注入生效。**实测**：Palette.tsx Ctrl+K 唤起/Esc 关闭/搜索过滤/params 表单；needs 注入本段无选中文件上下文提供者，按「占位标注无上下文」推进（PROBLEMS.md 登记）。
 - [x] overlay：开窗透明置顶穿透、超时回收、走桥协议（无私有通道）。**实测**：冒烟 `overlay-open=OPEN_OK`、`overlay-phase=active session=e8ab004f bridge=OK`（overlay 页经 injected 桥调 plugin.list 回显成功——会话子 token 由 frame.ts 签发、白名单/审计复用 dispatchFrameRpc）、`overlay-recycle=idle/destroyed`（超时 3s → closing → destroy）。
 - [x] 文件关联：HKCU 注册键存在（`reg query` 验证）；单实例锁 + 第二实例转发（命令行触发验证）。**实测**：registerFileAssoc 按用户裁决键名 `octplugin-host.exe` + 插件 on_file_ext 后缀 OpenWithProgids 注册（冒烟环境未实际写注册表——fixture 无 on_file_ext 声明时跳过注册；routeOpenedFiles 路由逻辑由 file-assoc.test 4 项覆盖：后缀匹配/多插件转发/无匹配忽略/纯 flags 忽略）。second-instance 事件在 main() 装配（routeOpenedFiles：plugin.start lazy 拉起 + `file.opened` 事件广播转发路径）。
-- [x] 主窗 chrome 四区就位（§12.9 尺寸规格），侧栏按 tags 分组、状态栏三格内容正确。**实测**：TitleBar（36px、「─最小化/●托盘/×关闭」，中键=托盘 minimize+hide——用户裁决，§12.9 行 1345 文字未回写，PROBLEMS.md 登记）+ Sidebar（200px、搜索过滤 + PluginCard + 设置入口；tags 分组随 G 段资产/tags 数据落地）+ 状态栏（§12.9 三格）。冒烟 UI 走查通过（设置入口/插件卡片/健康面板均可寻址）。
+- [x] 主窗 chrome 四区就位（§12.9 尺寸规格），侧栏按 tags 分组、状态栏三格内容正确。**实测**：TitleBar（36px、「─最小化/●托盘/×关闭」，中键=托盘 minimize+hide——用户裁决，§12.9 行 1345 已由用户回写为「最小化 → 托盘 → 关闭」）+ Sidebar（200px、搜索过滤 + PluginCard + 设置入口；tags 分组随 G 段资产/tags 数据落地）+ 状态栏（§12.9 三格）。冒烟 UI 走查通过（设置入口/插件卡片/健康面板均可寻址）。
 
 ---
 
