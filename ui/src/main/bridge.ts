@@ -4,12 +4,14 @@ import { ipcMain, type BrowserWindow } from 'electron'
 import type { AuditRecord } from './audit'
 import type { FrameRegistry } from './frame'
 import type { KernelClient } from './kernel'
+import { touchRecent } from './tray'
 
 export const CHANNELS = {
   kernelRpc: 'kernel:rpc',
   kernelEvent: 'kernel:event',
   winMinimize: 'win:minimize',
   winToggleMaximize: 'win:toggle-maximize',
+  winTray: 'win:tray',
   winClose: 'win:close',
   frameOpen: 'frame:open',
   frameHello: 'frame:hello',
@@ -42,6 +44,81 @@ export interface BridgeDeps {
   audit: (rec: AuditRecord) => void
 }
 
+/**
+ * dispatchFrameHello：hello 帧回执（oct-frame connect 消费 token/scope）。
+ * iframe 桥（frame:hello）与 overlay 桥（§12.3 方式 3，同一桥协议）共用。
+ */
+export function dispatchFrameHello(
+  deps: BridgeDeps,
+  sessionId: string,
+): unknown {
+  const session = deps.frames.get(sessionId)
+  if (!session) {
+    return Promise.reject({ code: -32_005, message: 'E_PERMISSION_DENIED: 未知会话' })
+  }
+  return {
+    t: 'hello',
+    token: session.sessionId,
+    scope: {
+      sessionId: session.sessionId,
+      origin: session.origin,
+      whitelist: session.whitelist,
+    },
+  }
+}
+
+/**
+ * dispatchFrameRpc：rpc 帧（白名单过滤 + 审计 + 内核转调）。
+ * 成功返回 { result }；失败 reject {code, message, data}。iframe 桥与
+ * overlay 桥共用（overlay 无私有通道，§12.3 方式 3）。
+ */
+export function dispatchFrameRpc(
+  deps: BridgeDeps,
+  sessionId: string,
+  method: string,
+  params?: unknown,
+): Promise<{ result: unknown }> {
+  const verdict = deps.frames.filter(sessionId, method)
+  if (!verdict.ok) {
+    deps.audit({
+      ts: Date.now(),
+      pluginId: verdict.session?.pluginId ?? '',
+      sessionId,
+      method,
+      result: verdict.reason === 'unknown-session' ? 'unknown-session' : 'denied',
+      detail: verdict.reason,
+    })
+    return Promise.reject({
+      code: -32_005,
+      message: `E_PERMISSION_DENIED: ${verdict.reason}: ${method}`,
+    })
+  }
+  const session = verdict.session
+  return deps.kernel
+    .rpc(method, params)
+    .then((result) => {
+      deps.audit({
+        ts: Date.now(),
+        pluginId: session.pluginId,
+        sessionId,
+        method,
+        result: 'ok',
+      })
+      return { result }
+    })
+    .catch((err: { code?: number; message?: string; data?: unknown }) => {
+      deps.audit({
+        ts: Date.now(),
+        pluginId: session.pluginId,
+        sessionId,
+        method,
+        result: 'error',
+        detail: { code: err?.code, message: err?.message },
+      })
+      throw { code: err?.code ?? -32_000, message: err?.message ?? 'bridge 转调失败', data: err?.data }
+    })
+}
+
 export function registerBridge(
   kernel: KernelClient,
   getWin: () => BrowserWindow | null,
@@ -54,6 +131,17 @@ export function registerBridge(
         message: `E_PERMISSION_DENIED: 方法不在宿主白名单: ${req?.method ?? '<missing>'}`,
       })
     }
+    // 托盘「最近插件」：palette 执行 / 热键触发 / 文件拉起均经此白名单通道
+    // 调 plugin.call/start，成功即记录（§12.5 菜单最近插件）。
+    if (req.method === 'plugin.call' || req.method === 'plugin.start') {
+      const pid = (req.params as { pluginId?: string } | undefined)?.pluginId
+      if (typeof pid === 'string' && pid.length > 0) {
+        return kernel.rpc(req.method, req.params).then((res) => {
+          touchRecent(pid)
+          return res
+        })
+      }
+    }
     return kernel.rpc(req.method, req.params)
   })
 
@@ -63,6 +151,14 @@ export function registerBridge(
     if (!win) return
     if (win.isMaximized()) win.unmaximize()
     else win.maximize()
+  })
+  // §12.9「托盘」钮：最小化 + 隐藏（托盘菜单「显示」恢复）；toggleMaximize
+  // 保留给插件子窗（§12.3 方式 2 octWin.maximize）。
+  ipcMain.handle(CHANNELS.winTray, () => {
+    const win = getWin()
+    if (!win) return
+    win.minimize()
+    win.hide()
   })
   ipcMain.handle(CHANNELS.winClose, () => getWin()?.close())
 
@@ -83,18 +179,7 @@ export function registerBridge(
   })
 
   ipcMain.handle(CHANNELS.frameHello, (_event, req: { sessionId: string }) => {
-    const session = deps.frames.get(String(req?.sessionId ?? ''))
-    if (!session) return Promise.reject({ code: -32_005, message: 'E_PERMISSION_DENIED: 未知会话' })
-    // oct.hello 回执（oct-frame connect 消费 msg.token/msg.scope）。
-    return {
-      t: 'hello',
-      token: session.sessionId,
-      scope: {
-        sessionId: session.sessionId,
-        origin: session.origin,
-        whitelist: session.whitelist,
-      },
-    }
+    return dispatchFrameHello(deps, String(req?.sessionId ?? ''))
   })
 
   ipcMain.handle(
@@ -105,45 +190,7 @@ export function registerBridge(
       if (typeof method !== 'string' || method.length === 0) {
         return Promise.reject({ code: -32_602, message: 'E_INVALID_PARAMS: method' })
       }
-      const verdict = deps.frames.filter(sessionId, method)
-      if (!verdict.ok) {
-        deps.audit({
-          ts: Date.now(),
-          pluginId: verdict.session?.pluginId ?? '',
-          sessionId,
-          method,
-          result: verdict.reason === 'unknown-session' ? 'unknown-session' : 'denied',
-          detail: verdict.reason,
-        })
-        return Promise.reject({
-          code: -32_005,
-          message: `E_PERMISSION_DENIED: ${verdict.reason}: ${method}`,
-        })
-      }
-      const session = verdict.session
-      return kernel
-        .rpc(method, req.params)
-        .then((result) => {
-          deps.audit({
-            ts: Date.now(),
-            pluginId: session.pluginId,
-            sessionId,
-            method,
-            result: 'ok',
-          })
-          return { result }
-        })
-        .catch((err: { code?: number; message?: string; data?: unknown }) => {
-          deps.audit({
-            ts: Date.now(),
-            pluginId: session.pluginId,
-            sessionId,
-            method,
-            result: 'error',
-            detail: { code: err?.code, message: err?.message },
-          })
-          throw { code: err?.code ?? -32_000, message: err?.message ?? 'bridge 转调失败' }
-        })
+      return dispatchFrameRpc(deps, sessionId, method, req.params)
     },
   )
 

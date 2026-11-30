@@ -38,6 +38,19 @@ export interface CreateWindowOpts {
   webPreferences?: WebPreferences
   width?: number
   height?: number
+  /** 窗口级选项（overlay 等特殊形态；主窗不传走默认）。 */
+  winOpts?: {
+    frame?: boolean
+    transparent?: boolean
+    fullscreen?: boolean
+    alwaysOnTop?: boolean
+    skipTaskbar?: boolean
+    resizable?: boolean
+    focusable?: boolean
+    opacity?: number
+  }
+  /** false：跳过默认 renderer 加载（overlay 窗自行 loadURL 插件页）。 */
+  autoLoad?: boolean
 }
 
 /**
@@ -77,11 +90,20 @@ export function createWindow(opts: CreateWindowOpts = {}): BrowserWindow {
     minWidth: 800,
     minHeight: 600,
     show: false,
-    backgroundColor: '#f6f2ec',
+    backgroundColor: opts.winOpts?.transparent ? '#00000000' : '#f6f2ec',
+    frame: opts.winOpts?.frame,
+    transparent: opts.winOpts?.transparent,
+    fullscreen: opts.winOpts?.fullscreen,
+    alwaysOnTop: opts.winOpts?.alwaysOnTop,
+    skipTaskbar: opts.winOpts?.skipTaskbar,
+    resizable: opts.winOpts?.resizable,
+    focusable: opts.winOpts?.focusable,
+    opacity: opts.winOpts?.opacity,
     webPreferences,
   })
   installCsp(win)
   win.once('ready-to-show', () => win.show())
+  if (opts.autoLoad === false) return win
   if (process.env['ELECTRON_RENDERER_URL']) {
     void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {

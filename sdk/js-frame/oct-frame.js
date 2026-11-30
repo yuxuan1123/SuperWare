@@ -158,15 +158,19 @@
 
   /**
    * connect：等待宿主 oct.hello（含会话子 token），建立 Client。
-   * opts: {host, listen, origin, helloTimeoutMs}
+   * opts: {host, listen, origin, injected, helloTimeoutMs}
    * 浏览器 sandbox iframe（opaque origin）：host=window.parent（仅发消息），
    * listen=window（收消息）；不得跨 origin 访问 parent 属性。
+   * overlay 窗（§12.3 方式 3）：injected 由 overlay preload 注入
+   * （{postMessage, addEventListener, removeEventListener}，收发同一对象），
+   * 与普通插件同一桥协议。
    */
   function connect(opts) {
     opts = opts || {};
     var hasWindow = typeof window !== "undefined";
-    var host = opts.host || (hasWindow ? window.parent : null);
-    var listen = opts.listen || opts.host || (hasWindow ? window : null);
+    var injected = opts.injected || null;
+    var host = injected || opts.host || (hasWindow ? window.parent : null);
+    var listen = injected || opts.listen || opts.host || (hasWindow ? window : null);
     var origin = opts.origin || "*";
     var timeout = opts.helloTimeoutMs || 5000;
     return new Promise(function (resolve, reject) {

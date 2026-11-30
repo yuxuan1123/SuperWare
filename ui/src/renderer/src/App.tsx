@@ -7,9 +7,12 @@
 import { useEffect, useState } from 'react'
 import { openFrame, makeEventForwarder } from './frame-bridge'
 import { useKernelStore } from './store/kernel'
-import { PluginCard, StatusBar, EmptyState } from './components'
+import { StatusBar, EmptyState } from './components'
+import { TitleBar } from './layout/TitleBar'
+import { Sidebar } from './layout/Sidebar'
 import { SECTIONS, DEFAULT_ROUTE, deriveMainTitle } from '../generated/sections-derived'
 import { SettingsPage } from './pages/Settings/SettingsPage'
+import { Palette } from './palette/Palette'
 
 interface PluginSummary {
   id?: string
@@ -69,21 +72,6 @@ function PluginHost({ pluginId }: { pluginId: string }): React.JSX.Element {
   return <FrameMount iframe={opened.iframe} />
 }
 
-/** 侧栏项状态点：映射 plugin.state → Tag 变体（§12.10 Tag 语义）。 */
-function stateToTag(state?: string): 'on' | 'off' | 'done' | 'warn' {
-  switch (state) {
-    case 'running':
-      return 'on'
-    case 'stopped':
-      return 'off'
-    case 'crashed':
-    case 'error':
-      return 'warn'
-    default:
-      return 'off'
-  }
-}
-
 /** 主窗标题：默认 + 设置页面板名后缀（sectionsgen 派生，禁手写）。 */
 function titleFromHash(): string {
   const hash = window.location.hash.replace(/^#/, '')
@@ -98,8 +86,20 @@ export default function App(): React.JSX.Element {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [view, setView] = useState<'home' | 'settings'>('home')
   const [winTitle, setWinTitle] = useState<string>(titleFromHash)
+  const [paletteOpen, setPaletteOpen] = useState(false)
 
   useEffect(() => useKernelStore.getState().init(), [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      // §12.5：Ctrl+K 命令面板（Esc 关闭由 Palette 内部处理）。
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPaletteOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   useEffect(() => {
     const sync = (): void => {
       const hash = window.location.hash.replace(/^#/, '')
@@ -122,53 +122,23 @@ export default function App(): React.JSX.Element {
 
   return (
     <div className="app-frame">
-      <header className="titlebar">
-        <span className="titlebar-logo" aria-hidden="true">
-          ◇
-        </span>
-        <span className="titlebar-title">{winTitle}</span>
-        <div className="titlebar-ctrls">
-          <button type="button" className="titlebar-btn" aria-label="最小化">
-            ─
-          </button>
-          <button type="button" className="titlebar-btn" aria-label="最大化">
-            □
-          </button>
-          <button type="button" className="titlebar-btn is-close" aria-label="关闭">
-            ×
-          </button>
-        </div>
-      </header>
+      <TitleBar
+        title={winTitle}
+        onMinimize={() => void window.octHost.win.minimize()}
+        onTray={() => void window.octHost.win.tray()}
+        onClose={() => void window.octHost.win.close()}
+      />
       <div className="app-body">
-        <aside className="sidebar">
-          <div className="sidebar-search">
-            <input className="field-input" placeholder="搜索插件（F 段）" disabled />
-          </div>
-          <ul className="sidebar-list">
-            {plugins.map((p) => (
-              <li key={p.id} style={{ listStyle: 'none' }}>
-                <PluginCard
-                  name={p.name ?? p.id ?? ''}
-                  status={stateToTag(p.state)}
-                  active={activeId === p.id}
-                  onSelect={() => {
-                    setActiveId(p.id ?? null)
-                    backHome()
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-          <div className="sidebar-foot">
-            <button
-              type="button"
-              className={`btn btn-ghost${view === 'settings' ? ' is-active' : ''}`}
-              onClick={openSettings}
-            >
-              设置
-            </button>
-          </div>
-        </aside>
+        <Sidebar
+          plugins={plugins as { id: string; name: string; state?: string }[]}
+          activeId={activeId}
+          settingsOpen={view === 'settings'}
+          onSelect={(id) => {
+            setActiveId(id)
+            backHome()
+          }}
+          onOpenSettings={openSettings}
+        />
         <main className="content">
           {view === 'settings' ? (
             <SettingsPage />
@@ -179,7 +149,7 @@ export default function App(): React.JSX.Element {
               <h2 className="welcome-title">SuperWare 宿主</h2>
               <EmptyState
                 icon={<span aria-hidden="true">◇</span>}
-                message="选中左侧插件打开其 UI；点「设置」打开设置面板（F 段：命令面板）"
+                message="选中左侧插件打开其 UI；点「设置」打开设置面板；Ctrl+K 命令面板"
               />
             </div>
           )}
@@ -190,6 +160,7 @@ export default function App(): React.JSX.Element {
         pluginSummary={connected ? `内核已连接 :${port ?? '?'}` : '内核未连接（重连中…）'}
         version="octplugin-host 2.0.0"
       />
+      {paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
     </div>
   )
 }

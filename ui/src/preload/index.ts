@@ -24,7 +24,15 @@ const octHost = {
   win: {
     minimize: (): Promise<void> => ipcRenderer.invoke('win:minimize'),
     toggleMaximize: (): Promise<void> => ipcRenderer.invoke('win:toggle-maximize'),
+    tray: (): Promise<void> => ipcRenderer.invoke('win:tray'),
     close: (): Promise<void> => ipcRenderer.invoke('win:close'),
+    // overlay 三件（§12.3 方式 3；主窗侧入口，参数为 overlay 插件 id）。
+    openOverlay: (pluginId: string): Promise<void> =>
+      ipcRenderer.invoke('overlay:open', pluginId),
+    closeOverlay: (pluginId: string): Promise<void> =>
+      ipcRenderer.invoke('overlay:close-any', pluginId),
+    overlayPhase: (pluginId: string): Promise<string> =>
+      ipcRenderer.invoke('overlay:phase-any', pluginId),
   },
   // iframe 桥（§12.3 方式 1）：渲染层是透明管道，主进程 frame.ts 做
   // sessionId/白名单/审计校验。hello 回执含会话子 token（frame.ts 签发），
@@ -54,6 +62,10 @@ const octHost = {
     get: (key: string): Promise<unknown> => ipcRenderer.invoke('settings:get', key),
     set: (key: string, value: unknown): Promise<boolean> =>
       ipcRenderer.invoke('settings:set', key, value),
+  },
+  // 命令面板（§12.5：manifest commands 聚合；主进程 palette.ts）。
+  palette: {
+    list: (): Promise<unknown> => ipcRenderer.invoke('palette:list'),
   },
 }
 

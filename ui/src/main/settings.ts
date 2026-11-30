@@ -6,7 +6,8 @@
 // 待内核 RPC 落地后替换 write 路径，面板契约不变。
 import { ipcMain } from 'electron'
 
-/** 设置键（§12.4 A–L 面板的最小键集；未知键拒绝）。 */
+/** 设置键（§12.4 A–L 面板的最小键集 + clipboardSyncMs；未知键拒绝）。
+ *  clipboardSyncMs 为 F 段剪贴板轮询间隔（§12.5，文档外扩展键）。 */
 export type SettingsKey =
   | 'mirrorIndex'
   | 'mirrorCacheDir'
@@ -18,6 +19,7 @@ export type SettingsKey =
   | 'modelsRoot'
   | 'memoryLimitMb'
   | 'capabilityLimit'
+  | 'clipboardSyncMs'
 
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'mirrorIndex',
@@ -30,6 +32,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'modelsRoot',
   'memoryLimitMb',
   'capabilityLimit',
+  'clipboardSyncMs',
 ])
 
 const mem = new Map<string, unknown>([
@@ -43,6 +46,7 @@ const mem = new Map<string, unknown>([
   ['modelsRoot', ''],
   ['memoryLimitMb', 4096],
   ['capabilityLimit', 100],
+  ['clipboardSyncMs', 3000],
 ])
 
 /** 键是否可写：精确键白名单，或 perPlugin:<id>.<field> 前缀（§12.4 C/F 面板）。 */

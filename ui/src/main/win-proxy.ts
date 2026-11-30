@@ -15,17 +15,38 @@ export interface PluginWindowOpts {
   frameless?: boolean
   /** 内核静态服务 origin（http://127.0.0.1:<port>）。 */
   origin: string
+  /** singleton 默认 true（§12.5 HotkeyWindowDecl）：同一 pluginId+page 复用窗口。 */
+  singleton?: boolean
 }
 
+const singletonWins = new Map<string, BrowserWindow>()
+
 export function openPluginWindow(opts: PluginWindowOpts): BrowserWindow {
+  const key = `${opts.pluginId}/${opts.page}`
+  const existing = singletonWins.get(key)
+  if (existing && opts.singleton !== false && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore()
+    existing.focus()
+    return existing
+  }
   const win = createWindow({
     width: opts.width ?? 480,
     height: opts.height ?? 320,
-    webPreferences: { preload: join(__dirname, '../preload/win.js') },
+    webPreferences: {
+      preload: join(__dirname, '../preload/win.js'),
+      // preload 读 process.argv 获得本窗 pluginId（octWin.openOverlay 缺省目标）。
+      additionalArguments: [`--oct-plugin-id=${opts.pluginId}`],
+    },
   })
   win.setTitle(opts.title)
   if (opts.frameless) {
     win.setMenuBarVisibility(false)
+  }
+  if (opts.singleton !== false) {
+    singletonWins.set(key, win)
+    win.on('closed', () => {
+      if (singletonWins.get(key) === win) singletonWins.delete(key)
+    })
   }
   void win.loadURL(`${opts.origin}/plugin/${opts.pluginId}/ui/${opts.page}`)
   return win

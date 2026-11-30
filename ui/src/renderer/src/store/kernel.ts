@@ -12,6 +12,14 @@ export interface HealthEvent {
   thresholdMs?: number
 }
 
+/** 热键冲突（§12.5 E_HOTKEY_CONFLICT；F 段 L 面板标红数据源）。 */
+export interface HotkeyConflict {
+  pluginId: string
+  hotkeyId: string
+  combo: string
+  reason: string
+}
+
 export interface KernelState {
   connected: boolean
   port: number | null
@@ -19,6 +27,8 @@ export interface KernelState {
   stats: unknown | null
   /** 最近 plugin.health 事件（≤50 条，新在前；J 面板诊断源）。 */
   healthEvents: HealthEvent[]
+  /** 最近一次热键注册冲突清单（§12.5；L 面板标红）。 */
+  hotkeyConflicts: HotkeyConflict[]
   init: () => () => void
 }
 
@@ -28,6 +38,7 @@ export const useKernelStore = create<KernelState>((set) => ({
   plugins: [],
   stats: null,
   healthEvents: [],
+  hotkeyConflicts: [],
   init: () => {
     const off = window.octHost.onEvent((ev) => {
       if (ev.source === 'host' && ev.type === 'kernel.status') {
@@ -38,6 +49,10 @@ export const useKernelStore = create<KernelState>((set) => ({
       if (ev.source === 'host' && ev.type === 'state-resync') {
         const d = ev.data as { plugins: unknown[]; stats: unknown }
         set({ connected: true, plugins: d.plugins ?? [], stats: d.stats ?? null })
+        return
+      }
+      if (ev.source === 'host' && ev.type === 'hotkeys.conflicts') {
+        set({ hotkeyConflicts: (ev.data as HotkeyConflict[]) ?? [] })
         return
       }
       if (ev.type === 'plugin.health') {

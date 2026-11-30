@@ -2,6 +2,11 @@
 // 绝不暴露完整 node/ipcRenderer（与主窗 preload 同原则）。
 import { clipboard, contextBridge, ipcRenderer } from 'electron'
 
+// 本窗插件 id（win-proxy additionalArguments 注入；缺省空串 → 无缺省目标）。
+const pluginIdArg = (process.argv.find((a) => a.startsWith('--oct-plugin-id=')) ?? '').slice(
+  '--oct-plugin-id='.length,
+)
+
 const octWin = {
   minimize: (): Promise<void> => ipcRenderer.invoke('win:minimize'),
   maximize: (): Promise<void> => ipcRenderer.invoke('win:toggle-maximize'),
@@ -9,13 +14,13 @@ const octWin = {
   copyText: async (text: string): Promise<void> => {
     clipboard.writeText(String(text))
   },
-  // overlay 三件属 F 段（宿主 overlay 能力落地后接线；当前 stub 占位）。
-  openOverlay: (): Promise<never> =>
-    Promise.reject(new Error('E_METHOD_NOT_FOUND: openOverlay（F 段落地）')),
-  closeOverlay: (): Promise<never> =>
-    Promise.reject(new Error('E_METHOD_NOT_FOUND: closeOverlay（F 段落地）')),
-  overlayPhase: (): Promise<never> =>
-    Promise.reject(new Error('E_METHOD_NOT_FOUND: overlayPhase（F 段落地）')),
+  // overlay 三件（§12.3 方式 3）：宿主 overlay 能力落地（F 段）后接线。
+  openOverlay: (pluginId?: string): Promise<void> =>
+    ipcRenderer.invoke('overlay:open', String(pluginId ?? pluginIdArg)),
+  closeOverlay: (pluginId?: string): Promise<void> =>
+    ipcRenderer.invoke('overlay:close-any', String(pluginId ?? pluginIdArg)),
+  overlayPhase: (pluginId?: string): Promise<string> =>
+    ipcRenderer.invoke('overlay:phase-any', String(pluginId ?? pluginIdArg)),
   onMaxState: (): Promise<never> =>
     Promise.reject(new Error('E_METHOD_NOT_FOUND: onMaxState（F 段落地）')),
 }

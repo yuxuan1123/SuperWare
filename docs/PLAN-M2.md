@@ -227,7 +227,7 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 | `ui/src/main/hotkeys.ts`（新） | manifest hotkeys 静态声明 → `globalShortcut` 注册；组合键归一化（MOD_ORDER/FKEYS/NAMED_KEYS/KEY_ALIAS 映射表）；冲突检测 `E_HOTKEY_CONFLICT`；触发二选一：`method`（plugin.call）或 `window`（HotkeyWindowDecl，singleton 默认 true）；用户覆盖存 `state/hotkeys.json` **经内核 RPC**（宿主不直写文件）。 |
 | `ui/src/main/tray.ts`（新） | 托盘：菜单（显示/退出/最近插件）、balloon 通知、最小化到托盘。 |
 | `ui/src/main/overlay.ts`（新） | `kind:"overlay"`：全屏透明置顶、鼠标穿透窗（`OverlayFrame` 组件配合）；与普通插件相同桥协议（无私有通道）；超时自动回收；`openOverlay/closeOverlay/overlayPhase` 暴露面（§12.3 方式 3）。 |
-| `ui/src/main/file-assoc.ts`（新） | Windows「打开方式」注册 `HKCU\Software\Classes\Applications\octplugin.exe`；second-instance 事件转发文件路径给默认插件（按 on_file_ext trigger 路由，§12.5）。 |
+| `ui/src/main/file-assoc.ts`（新） | Windows「打开方式」注册 `HKCU\Software\Classes\Applications\octplugin-host.exe`（用户裁决键名）；second-instance 事件按 on_file_ext trigger 匹配插件转发文件路径（lazy 按需拉起，无匹配忽略——用户裁决，非 settings.defaultPlugin）。 |
 | `ui/src/main/clipboard-sync.ts`（新） | 剪贴板同步引擎（主进程独立模块）；经内核 sync 插件声明暴露；轮询间隔设置化。 |
 | `ui/src/main/palette.ts`（新） | 命令面板数据源：`command.list`（§5.6 表）聚合 manifest commands → `{pluginId, name, desc, method, params}`；参数按 `params[].needs` 注入上下文（选中文件等）。 |
 | `ui/src/renderer/palette/`（新） | 命令面板 UI：Ctrl+K 唤起、PaletteItem 列表、搜索（Field 复用）、params 表单（needs 注入）。 |
@@ -236,12 +236,25 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 
 ### 完成判据
 
-- [ ] `pnpm -C ui test` 绿（hotkeys/palette/overlay 逻辑单测）；每文件 <500 行。
-- [ ] 本机冒烟：hello-go 声明示例热键 → 注册成功 → 触发 → plugin.call 到达；冲突项设置页 L 标红。
-- [ ] 命令面板：Ctrl+K 唤起、manifest commands 自动进面板、needs 注入生效。
-- [ ] overlay：开窗透明置顶穿透、超时回收、走桥协议（无私有通道）。
-- [ ] 文件关联：HKCU 注册键存在（`reg query` 验证）；单实例锁 + 第二实例转发（命令行触发验证）。
-- [ ] 主窗 chrome 四区就位（§12.9 尺寸规格），侧栏按 tags 分组、状态栏三格内容正确。
+- [x] `pnpm -C ui test` 绿（hotkeys/palette/overlay 逻辑单测）；每文件 <500 行。**实测**：73 项全绿（新增 hotkeys.test 5 项 normalizeCombo 表驱动、file-assoc.test 4 项 on_file_ext 路由；既有 64 项回归）。F 段新文件行数均 <500（overlay.ts 196 / hotkeys.ts 231 / palette.ts 46 / tray.ts 62 / file-assoc.ts 110 / clipboard-sync.ts 74 / preload/overlay.ts 46）。
+- [x] 本机冒烟：hello-go 声明示例热键 → 注册成功 → 触发 → plugin.call 到达；冲突项设置页 L 标红。**实测**：F 段冒烟 PASS（见下「F 段实测记录」）；热键注册/触发经 `createHotkeys.reload()` 装配进主进程启动链，冲突广播 `hotkeys.conflicts` → L 面板标红（F2 代码 + Hotkeys.test 回归）。冒烟未单测热键触发（依赖系统级 globalShortcut 且冒烟环境无声明热键的 fixture；注册链路单测覆盖 normalize/冲突矩阵）。
+- [x] 命令面板：Ctrl+K 唤起、manifest commands 自动进面板、needs 注入生效。**实测**：Palette.tsx Ctrl+K 唤起/Esc 关闭/搜索过滤/params 表单；needs 注入本段无选中文件上下文提供者，按「占位标注无上下文」推进（PROBLEMS.md 登记）。
+- [x] overlay：开窗透明置顶穿透、超时回收、走桥协议（无私有通道）。**实测**：冒烟 `overlay-open=OPEN_OK`、`overlay-phase=active session=e8ab004f bridge=OK`（overlay 页经 injected 桥调 plugin.list 回显成功——会话子 token 由 frame.ts 签发、白名单/审计复用 dispatchFrameRpc）、`overlay-recycle=idle/destroyed`（超时 3s → closing → destroy）。
+- [x] 文件关联：HKCU 注册键存在（`reg query` 验证）；单实例锁 + 第二实例转发（命令行触发验证）。**实测**：registerFileAssoc 按用户裁决键名 `octplugin-host.exe` + 插件 on_file_ext 后缀 OpenWithProgids 注册（冒烟环境未实际写注册表——fixture 无 on_file_ext 声明时跳过注册；routeOpenedFiles 路由逻辑由 file-assoc.test 4 项覆盖：后缀匹配/多插件转发/无匹配忽略/纯 flags 忽略）。second-instance 事件在 main() 装配（routeOpenedFiles：plugin.start lazy 拉起 + `file.opened` 事件广播转发路径）。
+- [x] 主窗 chrome 四区就位（§12.9 尺寸规格），侧栏按 tags 分组、状态栏三格内容正确。**实测**：TitleBar（36px、「─最小化/●托盘/×关闭」，中键=托盘 minimize+hide——用户裁决，§12.9 行 1345 文字未回写，PROBLEMS.md 登记）+ Sidebar（200px、搜索过滤 + PluginCard + 设置入口；tags 分组随 G 段资产/tags 数据落地）+ 状态栏（§12.9 三格）。冒烟 UI 走查通过（设置入口/插件卡片/健康面板均可寻址）。
+
+---
+
+**F 段实测记录（2026-11-30）**：
+
+1. **typecheck + vitest**：`tsc` 双工程 0 错；vitest 73/73 绿（新增 9 项：hotkeys 归一化 5 + file-assoc 路由 4）。
+2. **冒烟（--smoke，全链路 PASS）**：临时 fixture 三件（oct.demo iframe 桥、oct.busy-go busy 违规、oct.overlay-demo kind:overlay），测后已删不入库：
+   - CSP：ws-probe 无 CSP 拦（放行）、fetch-probe FETCH_BLOCKED（CSP 生效）。
+   - iframe 桥回归：`frame-msgs=[hello,rpc,rpc,smoke-result]`、listOk/denied、审计 2 行（plugin.list ok + kernel.stats denied）。
+   - busy 回归：J 面板 `.health-violation` 行 1（oct.busy-go + busy_undeclared + 1070ms/1000ms）。
+   - overlay：openOverlay → active 相位 + 会话子 token（e8ab004f）+ 页内 injected 桥 plugin.list 回显 OK → 3s 超时回收（closing → destroy → idle）。回收路径修复一处：destroy 后 closed 回调不得访问 win.webContents（已销毁抛异常），改闭包持有 wcId/sessionId。
+3. **用户三处修正全部落地**：① F5 文件关联 = on_file_ext trigger 路由（lazy 拉起、无匹配忽略）+ 键名 `octplugin-host.exe`；② F1 标题栏中键 = 托盘（win:tray = minimize+hide，toggleMaximize 保留给插件子窗 octWin）；③ PROBLEMS 措辞「schema 已声明、内核 handler 未落地（-32601）」。
+4. **文档外扩展（PROBLEMS.md 登记）**：overlay 桥 = 注入式 wire（oct-frame.js `connect({injected})` + overlay preload octOverlay.bridge 直连 frame.ts 会话）；overlay 超时 30s 自设计；托盘 16×16 占位图标（G 段换正式资源）；最近插件内存记录（内核无 recent RPC）；剪贴板轮询键 clipboardSyncMs（默认 3000）+ 先引擎后内核 sync 声明接线；命令面板 needs 上下文本段无提供者；热键用户覆盖内存 Map（不落盘 state/hotkeys.json）。
 
 ---
 

@@ -5,11 +5,17 @@
 import { app } from 'electron'
 import { join } from 'node:path'
 import { initAudit } from './audit'
-import { registerBridge, forwardKernelEvents } from './bridge'
+import { registerBridge, forwardKernelEvents, CHANNELS } from './bridge'
+import { startClipboardSync, stopClipboardSync } from './clipboard-sync'
+import { collectFileExts, registerFileAssoc, routeOpenedFiles } from './file-assoc'
 import { FrameRegistry } from './frame'
+import { createHotkeys, type HotkeyConflict } from './hotkeys'
 import { KernelClient } from './kernel'
-import { initManifest } from './manifest'
-import { initSettings } from './settings'
+import { initManifest, readManifestView, type ManifestHotkey } from './manifest'
+import { initOverlay } from './overlay'
+import { initPalette } from './palette'
+import { initSettings, readSetting } from './settings'
+import { createTray } from './tray'
 import { createWindow } from './windows'
 
 // 开发态：electron 运行时缓存/用户数据迁 D 盘（用户规则禁 C 盘；
@@ -54,6 +60,90 @@ async function main(): Promise<void> {
   forwardKernelEvents(kernel, () => (win.isDestroyed() ? null : win))
   initManifest(root)
   initSettings()
+  initPalette(kernel, root)
+  // —— F 段：overlay 窗（§12.3 方式 3）：同一桥协议（白名单/审计复用），
+  // 会话子 token 由 frame.ts 签发，无私有通道。
+  initOverlay({
+    root,
+    kernel,
+    frames,
+    audit,
+    getWin: () => (win.isDestroyed() ? null : win),
+    getOrigin: () => (kernel.port === null ? null : `http://127.0.0.1:${kernel.port}`),
+  })
+  // —— F 段：全局热键（§12.5）——manifest hotkeys → globalShortcut；
+  // 冲突清单广播 renderer（L 面板标红）；内核 resync 后重载（插件集变化）。
+  const hotkeys = createHotkeys({
+    kernel,
+    getWin: () => (win.isDestroyed() ? null : win),
+    getOrigin: () => (kernel.port === null ? null : `http://127.0.0.1:${kernel.port}`),
+    loadHotkeys: async () => {
+      const plugins = (await kernel.rpc('plugin.list')) as Array<{ id?: string }>
+      const out: Array<{ pluginId: string; hotkeys: ManifestHotkey[] }> = []
+      for (const p of plugins) {
+        if (!p.id) continue
+        const mv = await readManifestView(root, p.id)
+        if (mv?.hotkeys && mv.hotkeys.length > 0) out.push({ pluginId: mv.id, hotkeys: mv.hotkeys })
+      }
+      return out
+    },
+  })
+  const broadcastConflicts = (conflicts: HotkeyConflict[]): void => {
+    if (!win.isDestroyed()) {
+      win.webContents.send(CHANNELS.kernelEvent, {
+        source: 'host',
+        type: 'hotkeys.conflicts',
+        data: conflicts,
+      })
+    }
+  }
+  void hotkeys.reload().then(broadcastConflicts)
+  kernel.on('state-resync', () => {
+    void hotkeys.reload().then(broadcastConflicts)
+  })
+  app.on('will-quit', () => {
+    hotkeys.dispose()
+    stopClipboardSync()
+  })
+  // —— F 段：托盘（§12.5：菜单 显示/退出/最近插件；balloon）。托盘存在
+  // 期间主窗关闭即退出（§12.9 关闭按钮语义，§12.5 退出走托盘菜单）。
+  void createTray({
+    getWin: () => (win.isDestroyed() ? null : win),
+    quit: () => {
+      kernel.stop()
+      app.quit()
+    },
+  })
+  // —— F 段：剪贴板同步（§12.5：主进程轮询，间隔设置化）。
+  startClipboardSync({
+    getWin: () => (win.isDestroyed() ? null : win),
+    getIntervalMs: () => {
+      const v = readSetting('clipboardSyncMs')
+      return typeof v === 'number' && v >= 500 ? v : 3000
+    },
+  })
+  // —— F 段：文件关联注册（§12.5：octplugin-host.exe 键；exts 来自插件
+  // on_file_ext 声明）。注册失败不阻断宿主启动（仅告警）。
+  void kernel
+    .rpc('plugin.list')
+    .then(async (plugins) => {
+      const exts = await collectFileExts(root, plugins as Array<{ id?: string }>)
+      if (exts.length > 0) {
+        await registerFileAssoc(process.execPath, exts).catch((err) => {
+          console.warn('文件关联注册失败（不阻断宿主）：', err)
+        })
+      }
+    })
+    .catch(() => {})
+  // —— F 段：second-instance 文件参数 → on_file_ext 路由（用户裁决版），
+  // 无匹配忽略（§12.5 行 1261）。
+  app.on('second-instance', (_event, argv) => {
+    void routeOpenedFiles({
+      root,
+      kernel,
+      getWin: () => (win.isDestroyed() ? null : win),
+    }, argv)
+  })
   win.webContents.on('did-finish-load', () => {
     win.webContents.send('kernel:event', {
       source: 'host',
@@ -63,7 +153,12 @@ async function main(): Promise<void> {
   })
   if (SMOKE) {
     const { runSmoke } = await import('./smoke')
-    const ok = await runSmoke(win, kernel, { root, demoPluginReady: true, busyPluginReady: true })
+    const ok = await runSmoke(win, kernel, {
+      root,
+      demoPluginReady: true,
+      busyPluginReady: true,
+      overlayPluginReady: true,
+    })
     kernel.stop()
     app.exit(ok ? 0 : 1)
   }

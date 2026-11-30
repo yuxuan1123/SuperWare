@@ -374,6 +374,46 @@ body {
 .health-violation {
   color: var(--cinnabar);
 }
+
+/* ---- §12.5 命令面板浮层（Ctrl+K；mask 复用 dialog-mask） ---- */
+.palette-pop {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 560px;
+  max-width: calc(100vw - 40px);
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  border-radius: var(--rd-7);
+  box-shadow: var(--shadow);
+  padding: var(--sp-10);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+  z-index: 100;
+}
+.palette-list {
+  max-height: 320px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.palette-params {
+  border-top: 1px solid var(--card-line);
+  padding-top: var(--sp-10);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+}
+.palette-actions {
+  display: flex;
+  gap: var(--sp-10);
+  justify-content: flex-end;
+}
 .health-table {
   width: 100%;
   border-collapse: collapse;

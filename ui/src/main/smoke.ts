@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import type { KernelClient } from './kernel'
+import { closeOverlay, getOverlayWindow, overlaySessionOf, phaseOf, setOverlayTimeout } from './overlay'
 
 export interface SmokeCtx {
   root: string
@@ -22,6 +23,8 @@ export interface SmokeCtx {
   /** E 段：plugins/oct.busy-go 临时 fixture（echo 挂 15s 不声明 busy，
    * request_timeout_ms=2000 → 阈值 1s）是否已就位。 */
   busyPluginReady: boolean
+  /** F 段：plugins/oct.overlay-demo 临时 fixture（kind:overlay + 桥回显）是否已就位。 */
+  overlayPluginReady: boolean
 }
 
 export async function runSmoke(
@@ -177,11 +180,57 @@ export async function runSmoke(
     }
   }
 
+  // —— F 段：overlay 窗（§12.3 方式 3：kind 校验 → 开窗 → 桥协议回显 →
+  // 超时自动回收）——
+  let overlayPass = false
+  if (ctx.overlayPluginReady) {
+    setOverlayTimeout(3000)
+    const openResult = (await win.webContents.executeJavaScript(
+      `window.octHost.win.openOverlay('oct.overlay-demo')
+        .then(() => 'OPEN_OK').catch((e) => 'OPEN_ERR:' + String(e))`,
+    )) as string
+    console.log(`SMOKE: overlay-open=${openResult}`)
+    // 超时前（3s）查询 active 相位 + 桥回显（1.5s 足够握手 + plugin.list）。
+    await new Promise((r) => setTimeout(r, 1500))
+    const phase = phaseOf('oct.overlay-demo')
+    const ovWin = getOverlayWindow('oct.overlay-demo')
+    const session = ovWin ? overlaySessionOf(ovWin.webContents) : undefined
+    const bridgeOk = ovWin
+      ? ((await ovWin.webContents.executeJavaScript(
+          'window.__overlayBridgeOk',
+        ).catch(() => null)) as string | null)
+      : null
+    console.log(
+      `SMOKE: overlay-phase=${phase} session=${session ? session.sessionId.slice(0, 8) : 'NONE'} bridge=${bridgeOk}`,
+    )
+    // 桥协议断言：overlay 页经 injected 桥（同一 FrameRegistry 会话）调
+    // plugin.list 回显成功 = 无私有通道。
+    const bridgePass =
+      openResult === 'OPEN_OK' &&
+      phase === 'active' &&
+      session !== undefined &&
+      session.pluginId === 'oct.overlay-demo' &&
+      bridgeOk === 'OK'
+    // 超时回收断言（§12.3）：3s 超时 → closing → destroy → idle。
+    await new Promise((r) => setTimeout(r, 3500))
+    const phaseAfter = phaseOf('oct.overlay-demo')
+    const winGone = getOverlayWindow('oct.overlay-demo') === undefined
+    console.log(`SMOKE: overlay-recycle=${phaseAfter}/${winGone ? 'destroyed' : 'ALIVE'}`)
+    overlayPass = bridgePass && phaseAfter === 'idle' && winGone
+    // 恢复默认超时（30s）。
+    setOverlayTimeout(30_000)
+    await closeOverlay('oct.overlay-demo').catch(() => {})
+    if (!overlayPass) {
+      console.error('SMOKE: FAIL - overlay 桥协议回显或超时回收未满足')
+    }
+  }
+
   const ok =
     wsPass &&
     cspActive &&
     (!ctx.demoPluginReady || framePass) &&
-    (!ctx.busyPluginReady || busyPass)
+    (!ctx.busyPluginReady || busyPass) &&
+    (!ctx.overlayPluginReady || overlayPass)
   if (!wsPass) {
     console.error('SMOKE: FAIL - renderer WS 被 CSP 拦（connect-src 需补 http://127.0.0.1:* 双 scheme）')
   }
