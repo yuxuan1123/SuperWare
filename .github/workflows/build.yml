@@ -20,6 +20,17 @@ jobs:
         with:
           go-version: "1.26"
 
+      # runner 可能继承本机 GOROOT（trimmed go 残留，指向其他版本），会让 setup-go
+      # 装的 go 工具链错配（"does not match go tool version"）。从 go 二进制反推正确
+      # GOROOT 显式覆盖，保证后续 go 步骤用 1.26 工具链。
+      - name: Fix GOROOT for setup-go
+        shell: pwsh
+        run: |
+          $go = (Get-Command go).Source
+          $goroot = Split-Path -Parent (Split-Path -Parent $go)
+          Add-Content -Path $env:GITHUB_ENV -Value "GOROOT=$goroot"
+          Write-Host "GOROOT -> $goroot"
+
       # just 是唯一构建入口（§4.1）；runner 预装或首次安装
       - name: Install just
         run: |
