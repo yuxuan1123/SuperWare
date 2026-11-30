@@ -29,6 +29,12 @@ ui-check-sections:
 ui-check-icons:
     go run ./tools/icongen check
 
+# UI 一站式检查（PLAN-M2 §8 七项单一入口，§12.15 机器可查 + §18 M2 验收行，CI 用）：
+# uicheck（BrowserWindow 散写/CSP 精确/行数/色值字号/三 token 分置 + 内部 exec
+# sectionsgen check 与 icongen check）+ tokengen 令牌一致。
+ui-check: ui-check-tokens ui-check-sections ui-check-icons
+    go run ./tools/uicheck
+
 # 全套构建门禁（§4.4）：vet + 编译 + race 测试
 # 注意：本机缺 gcc 时 -race 不可跑，CI 自托管 runner 需预装 mingw（见 docs/PROBLEMS.md）
 build: vet compile test

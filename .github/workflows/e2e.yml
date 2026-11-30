@@ -1,8 +1,9 @@
 # e2e：契约层端到端验证（设计文档 §4.4 三阶段之第 2/3 阶段：verify + e2e）
 # 步骤：octctl validate 正/负例 → 权限接线表静态检查 → SDK 化检查 →
-#       contract harness 坏帧矩阵（21 用例 + T7 正例 + M1 各段用例）+ 三端 SDK 单测。
-# 前置：runner 需预装 python/node/uv（§14.2：缺解释器的语言用例 SKIP 并标红；
-#       M1 D 段起 hello-py 带 codeDeps，py 用例需要真实 uv 装依赖，§8.3）。
+#       contract harness 坏帧矩阵（21 用例 + T7 正例 + M1 各段用例）+ 三端 SDK 单测
+#       + ui job（M2 H 段：typecheck/vitest/just ui-check，§12.15 机器可查）。
+# 前置：runner 需预装 python/node/uv/pnpm/mingw64（§14.2：缺解释器的语言用例 SKIP
+#       并标红；M1 D 段起 hello-py 带 codeDeps，py 用例需要真实 uv 装依赖，§8.3）。
 name: e2e
 
 on:
@@ -86,3 +87,64 @@ jobs:
         shell: pwsh
         run: |
           Set-Location sdk\python; uv run --no-project python oct_sdk_test.py
+
+  # ui：宿主 UI 门禁（PLAN-M2 §8 H 段，§12.15 机器可查 + §18 M2 验收行）。
+  # 前置：runner 需预装 pnpm 与 mingw64（见 docs/PROBLEMS.md「H 段 CI 环境」）。
+  # Electron 冒烟（真实窗口）不跑——人工在每段完成时本机执行并记录 ACCEPTANCE-M2。
+  ui:
+    runs-on: [self-hosted, windows]
+    steps:
+      - uses: actions/checkout@v4
+
+      # go.mod 基线 1.26（B-prep-2 裁决）；GOTOOLCHAIN=local 不触发网络下载工具链。
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+
+      - name: Install just
+        run: |
+          just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
+
+      # 用户裁决（H 段）：PATH 显式前置 mingw64\bin——go/race 相关步骤在精简 CI
+      # 环境会因 cgo（gcc）缺失失败，不依赖 runner 全局 PATH。按候选路径探测，
+      # 找不到即失败（fail-fast，不静默降级）。
+      - name: Prepend mingw64\bin to PATH (cgo for go/race)
+        shell: pwsh
+        run: |
+          $candidates = @("D:\language\mingw64\bin", "C:\mingw64\bin", "C:\msys64\mingw64\bin", "C:\tools\mingw64\bin")
+          $hit = $candidates | Where-Object { Test-Path (Join-Path $_ "gcc.exe") } | Select-Object -First 1
+          if (-not $hit) {
+            Write-Error "mingw64 not found (gcc.exe missing). Runner must preinstall mingw64 (docs/PROBLEMS.md)."
+            exit 1
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $hit
+          Write-Host "mingw64 prepended: $hit"
+
+      - name: Install pnpm
+        run: |
+          pnpm --version 2>$null || winget install --id pnpm.pnpm --accept-source-agreements --accept-package-agreements --silent
+
+      # 镜像/缓存环境变量在 job 内显式声明（§8 判据：不依赖 runner 全局）。
+      # 缓存落 runner 工作区上级（跨 job 稳定，不假设盘符）。
+      - name: Declare mirrors and caches
+        shell: pwsh
+        run: |
+          $cacheRoot = Split-Path -Parent $env:RUNNER_WORKSPACE
+          Add-Content -Path $env:GITHUB_ENV -Value "npm_config_registry=https://registry.npmmirror.com"
+          Add-Content -Path $env:GITHUB_ENV -Value "ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/"
+          Add-Content -Path $env:GITHUB_ENV -Value "ELECTRON_CACHE=$cacheRoot\electron-cache"
+          Add-Content -Path $env:GITHUB_ENV -Value "npm_config_store_dir=$cacheRoot\pnpm-store"
+          Write-Host "cache root: $cacheRoot"
+
+      - name: Install UI dependencies
+        run: pnpm -C ui install --frozen-lockfile
+
+      - name: Typecheck (tsc --noEmit)
+        run: pnpm -C ui typecheck
+
+      - name: Unit tests (vitest)
+        run: pnpm -C ui test
+
+      # 单一入口聚合七项（uicheck + tokengen/sectionsgen/icongen check）
+      - name: UI static checks (just ui-check)
+        run: just ui-check

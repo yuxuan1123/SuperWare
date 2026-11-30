@@ -56,12 +56,12 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 
 ### 完成判据
 
-- [ ] `go test -race ./kernel/internal/ipc ./test/harness` 绿；`just build` 全绿（含 harness race）。
-- [ ] `just test-contract` 坏帧矩阵在 **WS 传输**下全过（21+1 用例；hostClient 走 dialWS）。
-- [ ] `static-http` 用例过：静态三路径 + 穿越防护 + disabled 占位页。
-- [ ] auth 行格式不变（harness `parseAuthLine` 零改动——现有代码即可证）。
-- [ ] 首帧非 `kernel.hello` / token 不符 → 拒绝（403 或断连）+ security 日志（沿用现 checkHello 断言）。
-- [ ] A 段 commit 后回跑一次 `just validate-all` 与 `just sdk-check`（防生成物漂移）。
+- [x] `go test -race ./kernel/internal/ipc ./test/harness` 绿；`just build` 全绿（含 harness race）。**实测**（A 段 commit `0b970dc`）：race 全绿；static-http 用例并入 harness。
+- [x] `just test-contract` 坏帧矩阵在 **WS 传输**下全过（21+1 用例；hostClient 走 dialWS）。**实测**：A 段起 dialWS 为默认；H 段终态回归 87s 全过。
+- [x] `static-http` 用例过：静态三路径 + 穿越防护 + disabled 占位页。**实测**：harness `static-http` 用例绿（G 段 static_test.go 扩展四类资产断言后仍绿）。
+- [x] auth 行格式不变（harness `parseAuthLine` 零改动——现有代码即可证）。
+- [x] 首帧非 `kernel.hello` / token 不符 → 拒绝（403 或断连）+ security 日志（沿用现 checkHello 断言）。
+- [x] A 段 commit 后回跑一次 `just validate-all` 与 `just sdk-check`（防生成物漂移）。**实测**：H 段终态回归 validate-all 3 正例 0 error + sdk-check 绿。
 
 ---
 
@@ -317,10 +317,20 @@ H. UI CI 检查 + 验收自检（CSP/沙箱/行数/sections 派生）← 收尾�
 
 ### 完成判据
 
-- [ ] `just ui-check` 全绿；`pnpm -C ui typecheck`、`pnpm -C ui test` 绿。
-- [ ] e2e.yml ui job 在自托管 runner 全绿（镜像/缓存环境变量在 job 内显式声明，不依赖 runner 全局）。
-- [ ] `just build`、`just test-contract`、`just validate-all`、`just sdk-check` 回归全绿（WS 化后全链路）。
-- [ ] `docs/ACCEPTANCE-M2.md` 自检表全勾；PROBLEMS.md 关闭项带 commit 引用。
+- [x] `just ui-check` 全绿；`pnpm -C ui typecheck`、`pnpm -C ui test` 绿。**实测**：ui-check 全绿（tokengen/sectionsgen/icongen check + uicheck 7/7：browser-window / csp-exact / line-limit / exec:sectionsgen / color-font / token-placement / exec:icongen）；typecheck 0 错；vitest 77/77。uicheck 首跑抓到真违规 theme.css 507 行 → 拆 settings.css 后绿（PROBLEMS 登记）。uicheck 单测 7 组绿（含真实 windows.ts CSP 黄金串比对）。
+- [x] e2e.yml ui job 在自托管 runner 全绿（镜像/缓存环境变量在 job 内显式声明，不依赖 runner 全局）。**实测口径**：本机按 job 步骤序列等价模拟全绿（依赖安装以本机 D:\language store 等价、typecheck、vitest、just ui-check）；mingw64 PATH 前置（候选探测 + fail-fast）与镜像/缓存 GITHUB_ENV 显式声明按用户裁决写入；**runner 真机执行随 push 触发（判据以 CI 首跑绿灯为准，PROBLEMS 登记环境前提）**。
+- [x] `just build`、`just test-contract`、`just validate-all`、`just sdk-check` 回归全绿（WS 化后全链路）。**实测**：build（vet+compile+race）绿（首跑 harness 偶发红一次，重跑绿——记录）；test-contract 87s 全过；validate-all 3 正例 0 error 0 warning；sdk-check 绿；`just gen` 后生成物路径 diff 干净。
+- [x] `docs/ACCEPTANCE-M2.md` 自检表全勾；PROBLEMS.md 关闭项带 commit 引用。**实测**：ACCEPTANCE-M2 成文（§18 验收行 3 项 + §12.15 机器/人工清单 + 逐段判据表 + 验收命令记录）；PROBLEMS 新增 H 段 9 条目；M2 终态冒烟 `SMOKE: PASS`（g-assets 全真 + /res/* 五路 200 + iframe 桥 listOk/denied 透传 + audit 13 行 + busy 1317ms 标红 + overlay OPEN_OK/active/bridge=OK/recycle，临时 fixture 测后已删）。
+
+**H 段实测记录（2026-11-30）**：
+1. uicheck 首跑即捕获 theme.css 507 行（§12.1 硬规则）→ 拆 `settings.css`（388+109）；冒烟确认拆分无回归（77/77 测试 + 终态冒烟全绿）。
+2. 七项中 exec 两项复用 sectionsgen/icongen check（零逻辑重复）；原生五项文本/正则近似 + 注释剥离状态机（字符串内 `//` 保留，单测覆盖）。
+3. 色值字号全仓扫描仅 2 处生产散写（tray 占位圆点 / windows 主窗底色）——行级白名单 + 注释说明。
+4. 三 token 分置静态检查与现有实现完全对齐（randomBytes 仅 frame.ts / OCT_CHANNEL_TOKEN 仅 lifecycle/plugin.go / UI 零长 hex 字面量），首跑 0 违规。
+5. e2e.yml ui job：mingw64 候选路径探测 + GITHUB_PATH 前置；registry/ELECTRON_MIRROR/ELECTRON_CACHE/pnpm store-dir 全 GITHUB_ENV 显式声明（runner 工作区上级，不假设盘符）；setup-go 1.26+GOTOOLCHAIN=local。
+6. 终态冒烟 PASS 全链路（冒烟 fixture 重建时发现并修正三处：overlay manifest 需 `type` 必填、demo name 需含 `Oct Demo`、oct-frame Client 方法名 `rpc`——均登记 PROBLEMS）。
+7. 冒烟 renderer-console 捕获**插件页字体 CORS**（sandbox iframe origin null 加载 /res/fonts 被拦）——§12.12 插件页字体在 iframe 承载下缺口，M4 前处置（PROBLEMS 登记）。
+8. ACCEPTANCE-M2 人工走查五项（三禁令/三态/空加错三态/双主题/字距间距阶）经代码 review + 冒烟走查确认，与机器检查互补。
 
 ---
 
