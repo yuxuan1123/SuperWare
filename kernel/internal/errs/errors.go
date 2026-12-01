@@ -154,6 +154,14 @@ func DepsMissing(msg string) *Error {
 	return New(protocol.CodeEDepsMissing, protocol.DiagEDepsMissing, msg)
 }
 
+// PluginError 包装插件回传错误（§5.8 L591：插件错误一律 -32003/-32004
+// 家族，自定义子码走 data.pluginCode；diag 缺失/未知时兜底 E_PLUGIN_STATE，
+// 外来输入不得触发 errs.New 单源守卫 panic）。
+func PluginError(code int, message string) *Error {
+	return New(protocol.CodeEPluginState, protocol.DiagEPluginState,
+		"插件错误: "+message).WithDetail("pluginCode", code)
+}
+
 // ModelNotReady：模型未加载，先走 gate.model_ensure（§5.8/§9.5）。
 func ModelNotReady(id string) *Error {
 	return New(protocol.CodeEModelNotReady, protocol.DiagEModelNotReady, "模型未就绪: "+id)

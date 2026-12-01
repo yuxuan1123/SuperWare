@@ -46,6 +46,13 @@ type Manager struct {
 	// models 模型登记视图（§9.5 聚合 + pin）与生效 models-root（§9.7）。
 	models     *models.Store
 	modelsRoot models.Root
+	// caps 能力信号量（§9.6：capActive/capReserved，超限排队）。
+	caps *models.Sem
+	// ens 模型就绪注入（D 段 mock 假加载；M4 换 backend 真对接）。
+	ens *resources.MockEnsurer
+	// handoverBusy 交接窗口占用（§9.6 窗口内二次 switch → E_HANDOVER_BUSY）。
+	handoverMu   sync.Mutex
+	handoverBusy bool
 
 	mu         sync.Mutex
 	plugins    map[string]*Plugin
@@ -53,20 +60,23 @@ type Manager struct {
 }
 
 // NewManager 创建管理器（§6.1 ⑥⑦ 之后由 app 装配）。
+// ens 是模型就绪注入（D 段 mock；app 层同一实例注入 resources.Manager）。
 func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
-	rt *runtime.Manager, res *resources.Manager, log *logx.Logger,
-	emit func(protocol.EventParams)) *Manager {
+	rt *runtime.Manager, res *resources.Manager, ens *resources.MockEnsurer,
+	log *logx.Logger, emit func(protocol.EventParams)) *Manager {
 	m := &Manager{
 		root:       root,
 		reg:        reg,
 		gate:       gate,
 		rt:         rt,
 		res:        res,
+		ens:        ens,
 		log:        log,
 		emit:       emit,
 		graph:      conversions.NewGraph(),
 		cache:      conversions.NewCache(filepath.Join(root, "state", "cache", "conversions")),
 		models:     models.NewStore(func(f string, a ...any) { log.Warnf("models: "+f, a...) }),
+		caps:       models.NewSem(),
 		plugins:    map[string]*Plugin{},
 		installing: map[string]bool{},
 	}

@@ -333,6 +333,16 @@ func (p *Plugin) gateNetRequest(id json.RawMessage, params json.RawMessage) {
 
 // ---- gate.model_*（local_model 位，§9.5/§13.2：gate.model_* 全部 Check）----
 
+// modelOpCtx 构造插件侧模型操作超时 ctx（§7.3：排队超 request_timeout_ms
+// 报 E_TIMEOUT——拍板，与 §7.3 一致；未声明取 30s 默认，与 §7.2 示例一致）。
+func (p *Plugin) modelOpCtx() (context.Context, context.CancelFunc) {
+	timeout := p.Manifest.Limits.RequestTimeoutMs
+	if timeout <= 0 {
+		timeout = 30000
+	}
+	return context.WithTimeout(context.Background(), time.Duration(timeout)*time.Millisecond)
+}
+
 func (p *Plugin) gateModelAcquire(id json.RawMessage, params json.RawMessage) {
 	if err := p.mgr.gate.Check(p.ID, perms.PermLocalModel); err != nil {
 		p.respondGate(id, nil, err)
@@ -342,12 +352,14 @@ func (p *Plugin) gateModelAcquire(id json.RawMessage, params json.RawMessage) {
 		ModelID string `json:"modelId"`
 	}
 	_ = json.Unmarshal(params, &q)
-	e, err := p.mgr.res.Acquire(context.Background(), q.ModelID)
-	if err != nil {
-		p.respondGate(id, nil, err)
+	ctx, cancel := p.modelOpCtx()
+	defer cancel()
+	state, e := p.mgr.AcquireModel(ctx, q.ModelID)
+	if e != nil {
+		p.respondGate(id, nil, e)
 		return
 	}
-	p.respondGate(id, map[string]any{"modelId": e.ID, "state": e.State()}, nil)
+	p.respondGate(id, map[string]any{"modelId": q.ModelID, "state": state}, nil)
 }
 
 func (p *Plugin) gateModelRelease(id json.RawMessage, params json.RawMessage) {
@@ -359,8 +371,8 @@ func (p *Plugin) gateModelRelease(id json.RawMessage, params json.RawMessage) {
 		ModelID string `json:"modelId"`
 	}
 	_ = json.Unmarshal(params, &q)
-	p.mgr.res.Release(q.ModelID)
-	p.respondGate(id, map[string]any{}, nil)
+	p.mgr.ReleaseModel(q.ModelID)
+	p.respondGate(id, map[string]any{"modelId": q.ModelID, "state": p.mgr.ModelState(q.ModelID)}, nil)
 }
 
 func (p *Plugin) gateModelEnsure(id json.RawMessage, params json.RawMessage) {
@@ -372,13 +384,16 @@ func (p *Plugin) gateModelEnsure(id json.RawMessage, params json.RawMessage) {
 		ModelID string `json:"modelId"`
 	}
 	_ = json.Unmarshal(params, &q)
-	e, err := p.mgr.res.Acquire(context.Background(), q.ModelID)
-	if err != nil {
-		p.respondGate(id, nil, err)
+	// ensure = 就绪一次，不长期持有（§9.5）：Acquire 后立即 Release，
+	// resident 策略下模型保持 ready（§9.3）。
+	ctx, cancel := p.modelOpCtx()
+	defer cancel()
+	if _, e := p.mgr.AcquireModel(ctx, q.ModelID); e != nil {
+		p.respondGate(id, nil, e)
 		return
 	}
-	p.mgr.res.Release(q.ModelID) // ensure = 就绪一次，不长期持有（§9.5）
-	p.respondGate(id, map[string]any{"modelId": e.ID}, nil)
+	p.mgr.ReleaseModel(q.ModelID)
+	p.respondGate(id, map[string]any{"modelId": q.ModelID}, nil)
 }
 
 func (p *Plugin) gateModelList(id json.RawMessage, _ json.RawMessage) {
@@ -387,11 +402,8 @@ func (p *Plugin) gateModelList(id json.RawMessage, _ json.RawMessage) {
 		return
 	}
 	var models []map[string]any
-	for _, e := range p.mgr.res.Entries() {
-		if e.Kind.String() != "model" {
-			continue
-		}
-		models = append(models, map[string]any{"modelId": e.ID, "state": e.State()})
+	for _, e := range p.mgr.ModelsList() {
+		models = append(models, map[string]any{"modelId": e.ID, "state": e.State})
 	}
 	p.respondGate(id, map[string]any{"models": models}, nil)
 }

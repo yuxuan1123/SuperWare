@@ -81,7 +81,17 @@ func (m *Manager) CallPlugin(pluginID, method string, params json.RawMessage,
 		return nil, errs.Crashed(pluginID)
 	}
 	if res.Err != nil {
-		return nil, errs.New(res.Err.Code, diagOrEmpty(res.Err), res.Err.Message)
+		diag := diagOrEmpty(res.Err)
+		// §5.8 L591：插件错误只允许 -32003/-32004 家族 + data.pluginCode。
+		// diag 在单源且 code↔diag 匹配时透传；否则兜底包装（外来输入不得
+		// panic，缺 diag 补 E_PLUGIN_STATE）。
+		if c, ok := protocol.CodeByDiag[diag]; ok && (res.Err.Code == 0 || res.Err.Code == c) {
+			if res.Err.Code == 0 {
+				res.Err.Code = c
+			}
+			return nil, errs.New(res.Err.Code, diag, res.Err.Message)
+		}
+		return nil, errs.PluginError(res.Err.Code, res.Err.Message)
 	}
 	return res.Result, nil
 }

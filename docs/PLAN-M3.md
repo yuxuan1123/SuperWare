@@ -189,14 +189,17 @@ A 段先行理由：M3 每一段都要改 lifecycle/manifest，先把超限文�
 
 ### 完成判据
 
-- [ ] handover_test 全绿：窗口 `max(base, coldStart+5s)`/300s 硬上限/显存账三格
+- [x] handover_test 全绿：窗口 `max(base, coldStart+5s)`/300s 硬上限/显存账三格
       （预算内 overlap、超预算 serial、OCT_VRAM_GB 未设 serial）
-- [ ] quant_test 全绿：24/12/8 三档映射 + 不足退 fallbacks + 探测失败退 fallbacks
-- [ ] caps_test 全绿：声明提升/缺省 1/排队超时 E_TIMEOUT
-- [ ] harness `switch-handover`：mock 双模型 switch → phase 推进 → 完成；显存超预算 →
+- [x] quant_test 全绿：24/12/8 三档映射 + 不足退 fallbacks + 探测失败退 fallbacks
+- [x] caps_test 全绿：声明提升/缺省 1/排队超时 E_TIMEOUT
+- [x] harness `switch-handover`：mock 双模型 switch → phase 推进 → 完成；显存超预算 →
       mode:serial 断言（§18 验收行「handover 测试」✅）
-- [ ] gate.model_ensure 端到端：插件 SDK ensure → 内核 mock ensurer 就绪 → acquire 成功
-- [ ] `just build`（race 全量）+ `just test-contract` 回归绿
+      （TestModelsSwitchOverlap / SerialBudget / SerialUnset + TestModelEnsureEndToEnd，
+      harness 全量 94s 绿）
+- [x] gate.model_ensure 端到端：插件 SDK ensure → 内核 mock ensurer 就绪 → acquire 成功
+- [x] `just build`（race 全量）+ `just test-contract` 回归绿
+      （kernel+sdk+harness 全量回归；race 全仓见 D-7 自检记录）
 
 ---
 

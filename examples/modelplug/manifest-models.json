@@ -11,7 +11,14 @@
     "name": "SuperWare Team"
   },
   "tags": ["example", "m3"],
-  "permissions": [],
+  "permissions": ["local_model"],
+  "functions": [
+    {
+      "name": "oct.models-fixture.ensure",
+      "method": "ensure",
+      "desc": "D 段 gate.model_ensure 端到端：SDK ensure → 内核 mock ensurer 就绪"
+    }
+  ],
   "load_mode": "lazy",
   "limits": {
     "request_timeout_ms": 3000

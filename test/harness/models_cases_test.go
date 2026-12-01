@@ -71,7 +71,9 @@ func modelsList(t *testing.T, hc *hostClient) []modelEntry {
 // TestModelsList：§9.5 宿主登记聚合 + §5.6 list 条目字段齐全（quant/state/companion/
 // default/fallbacks/downloadUrl）+ default 解析（作者 default 唯一时生效）。
 func TestModelsList(t *testing.T) {
-	inst := startModelsOctd(t)
+	// D 段：显存探测失败 MUST 退 fallbacks（§9.6）——注入 OCT_VRAM_GB=24
+	// 使探测成功，保持 C 段作者 default 断言（7b）。
+	inst := startModelsOctdEnv(t, map[string]string{"OCT_VRAM_GB": "24"}, nil)
 	hc := inst.client
 	list := modelsList(t, hc)
 	if len(list) != 4 {
@@ -107,7 +109,8 @@ func TestModelsList(t *testing.T) {
 // TestModelsPin：§9.5 第一档——pin 覆盖作者 default，且持久化 registry.json
 //（重启 octd 后 pin 仍生效）。
 func TestModelsPin(t *testing.T) {
-	inst := startModelsOctd(t)
+	// 同上：注入 OCT_VRAM_GB=24 保持 C 段 pin 语义断言（pin 前 7b default）。
+	inst := startModelsOctdEnv(t, map[string]string{"OCT_VRAM_GB": "24"}, nil)
 	hc := inst.client
 
 	// pin 前：translate default = 作者 7b。
@@ -156,7 +159,7 @@ func TestModelsPin(t *testing.T) {
 	// 持久化：关掉 octd 重启（同一 root），pin 从 registry.json 恢复。
 	_ = inst.cmd.Process.Kill()
 	_, _ = inst.cmd.Process.Wait()
-	restarted := startOctd(t, inst.root, "normal", nil)
+	restarted := startOctd(t, inst.root, "normal", map[string]string{"OCT_VRAM_GB": "24"})
 	list2 := modelsList(t, restarted.client)
 	for _, e := range list2 {
 		if e.Capability == "translate" && e.ID == "qwen2.5:3b" && !e.Default {

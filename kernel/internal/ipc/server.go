@@ -333,6 +333,45 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 			return nil, e
 		}
 		return respondOK(env.ID, map[string]any{}), nil
+	case "registry.models.acquire":
+		// §5.6/§9.6：引用计数获取 + 能力信号量排队（宿主面超时固定预算，
+		// PROBLEMS 已登记）；不存在模型 → E_INVALID_PARAMS。
+		var ma struct {
+			ModelID string `json:"modelId"`
+		}
+		_ = json.Unmarshal(env.Params, &ma)
+		ctx, cancel := context.WithTimeout(context.Background(), lifecycle.HostModelOpTimeout)
+		defer cancel()
+		state, e := s.mgr.AcquireModel(ctx, ma.ModelID)
+		if e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, map[string]any{"state": state}), nil
+	case "registry.models.release":
+		var mr struct {
+			ModelID string `json:"modelId"`
+		}
+		_ = json.Unmarshal(env.Params, &mr)
+		s.mgr.ReleaseModel(mr.ModelID)
+		// 状态随资源实况回读（resident 保持 ready；卸载回 unregistered）。
+		return respondOK(env.ID, map[string]any{"state": s.mgr.ModelState(mr.ModelID)}), nil
+	case "registry.models.switch":
+		// §9.6 handover：立即响应 {mode,phase:"preparing"}，推进经
+		// models.handover.* 事件广播（§5.7）；窗口内二次 switch →
+		// E_HANDOVER_BUSY。
+		var ms struct {
+			Capability string `json:"capability"`
+			ToModelID  string `json:"toModelId"`
+		}
+		_ = json.Unmarshal(env.Params, &ms)
+		res, e := s.mgr.SwitchModel(ms.Capability, ms.ToModelID)
+		if e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, map[string]any{"handover": res}), nil
+	case "registry.capabilities.list":
+		// §5.6：能力视图（name/default/fallbacks/limit，§9.6 limit = 信号量上限）。
+		return respondOK(env.ID, s.mgr.CapabilitiesList()), nil
 	case "config.get":
 		// §5.6：config 键读（C 段范围 = modelsRoot）。
 		var cg struct {

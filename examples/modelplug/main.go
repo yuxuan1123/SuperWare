@@ -1,12 +1,32 @@
-// modelplug：M3 C 段模型登记 fixture（§9.5）——空 handler 插件，只承载
-// providesModels 声明（宿主登记、宿主加载，插件进程本身不加载权重）。
-// 登记后 registry.models.list 聚合其声明；不接任何业务调用。
+// modelplug：M3 C/D 段模型治理 fixture（§9.5/§9.6）——只承载 providesModels
+// 声明（宿主登记、宿主加载，插件进程本身不加载权重）+ 一个 ensure 业务方法
+//（D 段 gate.model_ensure 端到端：SDK ensure → 内核 mock ensurer 就绪）。
 package main
 
 import (
+	"context"
+	"encoding/json"
+
 	sdk "superware/sdk/go"
 )
 
 func main() {
-	sdk.Main(map[string]sdk.Handler{}, sdk.MainOpts{})
+	sdk.Main(map[string]sdk.Handler{
+		"ensure": func(params json.RawMessage, ch *sdk.Channel) (any, error) {
+			var q struct {
+				ModelID string `json:"modelId"`
+			}
+			if len(params) > 0 {
+				_ = json.Unmarshal(params, &q)
+			}
+			if q.ModelID == "" {
+				q.ModelID = "qwen2.5:7b" // 缺省：fixture 作者 default
+			}
+			res, err := ch.Gate().ModelEnsure(context.Background(), map[string]any{"modelId": q.ModelID})
+			if err != nil {
+				return nil, err // 内核错误原样透传（code/diag 保真）
+			}
+			return res, nil
+		},
+	}, sdk.MainOpts{})
 }

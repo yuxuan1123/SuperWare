@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -96,4 +97,40 @@ func splitPathSegs(p string) []string {
 
 func isASCIIAlpha(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// ErrModelEnvRef：env: 前缀模型路径 D 段 mock ensurer 暂不支持（拍板补充 ②：
+// ResolveModelPath 遇 KindEnvRef 返回明确错误，不得擅自实现 env: 解析；
+// 是否授权 env: 语义挂后续里程碑，PROBLEMS 已登记）。
+var ErrModelEnvRef = fmt.Errorf("env: 前缀模型路径暂不支持解析（D 段 mock ensurer 边界，挂后续里程碑待议）")
+
+// ResolveModelPath 把 providesModels.path 解析为绝对路径（§9.7 归属语义）。
+// 归属判定复用 ClassifyModelPath（拍板补充 ①：单一来源，禁止两处各自实现）：
+//   - KindModelsRoot → models-root 下相对（root.Dir + path）；
+//   - KindPluginRelative → 插件内相对（pluginDir + path[2:]，插件目录 =
+//     manifest 所在目录，打包后子目录以 manifest 为准）；
+//   - KindEnvRef → ErrModelEnvRef（D 段 mock 边界）。
+//
+// ClassifyModelPath 已保证越界拒绝，Join 不会再逃出归属根；仍以 Join 结果
+// 前缀校验兜底（防御性，§9.7 封闭根）。
+func ResolveModelPath(root Root, pluginDir, path string) (string, error) {
+	kind, err := ClassifyModelPath(path)
+	if err != nil {
+		return "", err
+	}
+	base, rel := root.Dir, path
+	switch kind {
+	case KindModelsRoot:
+		// root.Dir + path
+	case KindPluginRelative:
+		base, rel = pluginDir, path[2:]
+	case KindEnvRef:
+		return "", ErrModelEnvRef
+	}
+	full := filepath.Join(base, rel)
+	// 防御性兜底：归一化后仍须在根内（§9.7 封闭根）。
+	if !strings.HasPrefix(full, base+string(filepath.Separator)) && full != base {
+		return "", &ErrModelPath{path, "解析结果逃出归属根（防御性拦截）"}
+	}
+	return full, nil
 }
