@@ -47,12 +47,19 @@
 | `GOOS=linux go build ./...` | ✅ exit 0（E 段 UDS 分支编译守门） |
 | `go test -run TestContractMatrix -count=1`（flaky 单跑取证） | ✅ 96.9s 全过（见 §3） |
 
-## 5. CI 四 job（push 后回填）
+## 5. CI 四 job（2026-12-01 真机，push `a1377d7` 触发）
 
-- [ ] build：Go 构建 + 测试
-- [ ] verify：负例循环 + 权限接线表
-- [ ] contract：harness 坏帧矩阵 + M3 新用例
-- [ ] ui：uicheck 七项 + 前端 typecheck/test
+| job | run | 结果 |
+| --- | --- | --- |
+| build | [46581314028](https://github.com/yuxuan1123/SuperWare/actions/runs/46581314028) | ✅ success |
+| verify | [46581314036](https://github.com/yuxuan1123/SuperWare/actions/runs/46581314036) | ✅ success |
+| contract | 同上（e2e run） | ✅ success |
+| ui | 同上（e2e run） | ✅ success（**首跑失败 → rerun 后 success**） |
+
+**ui 首跑失败记录（非代码问题，已定位并重跑通过）**：setup-go action 本体从
+`codeload.github.com` 下载超时（HttpClient 100s 超时，3 次重试失败）；此时 runner
+本地尚无 setup-go v5 缓存。build job 先跑成功、runner 缓存落盘后 rerun ui，
+不再下载 → success。登记 PROBLEMS「M3 F 段 setup-go action 下载超时」。
 
 ## 6. PROBLEMS 关闭核查与 M4 前待办
 

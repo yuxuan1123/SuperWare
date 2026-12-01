@@ -253,7 +253,7 @@ A 段先行理由：M3 每一段都要改 lifecycle/manifest，先把超限文�
 - [x] §18 M3 验收行 3 项全绿：graph.path 正确性测试 / handover 测试 / 无绝对路径 CI 检查
 - [x] `just build`（race 全量）、`just test-contract`、`just validate-all`、`just sdk-check`、
       `just ui-check` 回归全绿
-- [ ] CI 四 job 真机全绿（build/verify/contract/ui）
+- [x] CI 四 job 真机全绿（build/verify/contract/ui）
 - [x] ACCEPTANCE-M3 成文（每段判据勾选 + 命令记录 + PROBLEMS 关闭带 commit）
 
 ---
