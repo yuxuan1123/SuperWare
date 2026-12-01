@@ -31,7 +31,8 @@ type Manager struct {
 
 // NewManager 创建管理器。toolRunner 为 nil 时 Acquire(tool) 返回
 // E_TOOL_UNAVAILABLE（C 段 gate.spawn 注入真实 runner）；modelEnsurer
-// 为 nil 时 Acquire(model) 返回 E_MODEL_NOT_READY（M3 接权重加载）。
+// 为 nil 时 Acquire(model) 返回 E_MODEL_NOT_READY（M3 接权重加载；
+// M4 B 段接口型：mock / process 双实现）。
 func NewManager(log *logx.Logger, toolRunner ToolRunner, modelEnsurer ModelEnsurer) *Manager {
 	m := &Manager{
 		log:     log,
@@ -82,6 +83,13 @@ func (m *Manager) Register(id string, kind Kind, policy StopPolicy, backend stri
 	return e, nil
 }
 
+// SetEnsurer 后置注入/替换模型 ensurer（M4 B 段：app 先装配 Manager，
+// lifecycle 构造进程型 ensurer（依赖 models 视图）后经此注入）。
+// 须在 Run（任何 Acquire 之前）调用，单线程装配时序，不加锁。
+func (m *Manager) SetEnsurer(ens ModelEnsurer) {
+	m.ens = ens
+}
+
 // Acquire 引用计数 +1，按 Kind 触发生命周期（§9.2 伪代码）：
 //
 //	model && Backend!="" → Acquire(Backend) + ensureModel；
@@ -103,7 +111,7 @@ func (m *Manager) Acquire(ctx context.Context, id string) (*Entry, error) {
 			m.Release(e.backend) // 回滚级联
 			return nil, errs.ModelNotReady(id)
 		}
-		if err := m.ens(ctx, id); err != nil {
+		if err := m.ens.Ensure(ctx, id); err != nil {
 			m.Release(e.backend)
 			return nil, err
 		}
@@ -127,7 +135,7 @@ func (m *Manager) Acquire(ctx context.Context, id string) (*Entry, error) {
 			e.mu.Unlock()
 			return nil, errs.ModelNotReady(id)
 		}
-		if err := m.ens(ctx, id); err != nil {
+		if err := m.ens.Ensure(ctx, id); err != nil {
 			e.mu.Unlock()
 			return nil, err
 		}
@@ -246,15 +254,20 @@ func (m *Manager) applyStopPolicy(e *Entry) {
 }
 
 // unloadModel 模型卸载：ready→unregistered，权重保留（§9.3 不删盘）。
-// 返回是否发生卸载（未 ready 时 false）。
+// M4 B 段：卸载同步通知 ensurer（release 帧，§9.2 unload 动作——文档外
+// 扩展，PROBLEMS 登记）。返回是否发生卸载（未 ready 时 false）。
 func (m *Manager) unloadModel(e *Entry) bool {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if e.model != ModelReady {
+		e.mu.Unlock()
 		return false
 	}
 	e.model = ModelUnregistered
+	e.mu.Unlock()
 	m.log.Infof("模型 %s 已卸载（权重保留，§9.3）", e.ID)
+	if m.ens != nil {
+		m.ens.Unload(e.ID) // 锁外调用：进程型 ensurer 有独立 IO/超时预算
+	}
 	return true
 }
 
@@ -349,11 +362,15 @@ func (m *Manager) sweepOneEntry(e *Entry, now time.Time) {
 }
 
 // Close 停止全部 tool 进程并停巡检（幂等；内核退出兜底）。
+// M4 B 段：同时通知 ensurer 回收 backend 进程（shutdown 帧，§6.7）。
 func (m *Manager) Close() {
 	m.stopOnce.Do(func() {
 		close(m.stopCh)
 		<-m.done
 	})
+	if m.ens != nil {
+		m.ens.Close()
+	}
 	m.mu.Lock()
 	entries := make([]*Entry, 0, len(m.entries))
 	for _, e := range m.entries {

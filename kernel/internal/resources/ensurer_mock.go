@@ -2,15 +2,14 @@ package resources
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 )
 
 // MockEnsurer 是 ModelEnsurer 的内存实现（D 段：开发/测试用假加载；
-// 生产 backend 真对接留 M4，§9.5「宿主登记、宿主加载」的权重加载本体
-// 不在本段）。就绪 = 记 loaded 标记；LoadDelay 模拟加载耗时（handover
-// 窗口测试注入）；LoadErr 模拟加载失败（failed 路径）。
+// 生产 backend 真对接 = M4 B 段 ProcessEnsurer）。就绪 = 记 loaded 标记；
+// LoadDelay 模拟加载耗时（handover 窗口测试注入）；LoadErr 模拟加载失败
+// （failed 路径）。
 type MockEnsurer struct {
 	mu        sync.Mutex
 	loaded    map[string]bool
@@ -30,7 +29,7 @@ func (m *MockEnsurer) Ensure(ctx context.Context, id string) error {
 		select {
 		case <-time.After(m.LoadDelay):
 		case <-ctx.Done():
-			return fmt.Errorf("resources: 模型 %s 加载被取消: %w", id, ctx.Err())
+			return ctx.Err()
 		}
 	}
 	if m.LoadErr != nil {
@@ -44,16 +43,19 @@ func (m *MockEnsurer) Ensure(ctx context.Context, id string) error {
 	return nil
 }
 
+// Unload 摘除标记（M4 B 段：实现 ModelEnsurer.Unload；§9.3 卸载通知）。
+func (m *MockEnsurer) Unload(id string) {
+	m.mu.Lock()
+	delete(m.loaded, id)
+	m.mu.Unlock()
+}
+
+// Close 空操作（内存实现无进程可回收）。
+func (m *MockEnsurer) Close() {}
+
 // Loaded 查询是否已加载（测试断言）。
 func (m *MockEnsurer) Loaded(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.loaded[id]
-}
-
-// Unload 摘除标记（与 resources.Release 的卸载语义对齐；测试辅助）。
-func (m *MockEnsurer) Unload(id string) {
-	m.mu.Lock()
-	delete(m.loaded, id)
-	m.mu.Unlock()
 }

@@ -42,7 +42,7 @@ func newTestManager(t *testing.T) (*Manager, *int32, *logx.Logger) {
 		atomic.AddInt32(&spawns, 1)
 		return &mockProc{}, nil
 	}
-	m := NewManager(log, run, func(_ context.Context, _ string) error { return nil })
+	m := NewManager(log, run, NewMockEnsurer())
 	t.Cleanup(m.Close)
 	return m, &spawns, log
 }

@@ -107,9 +107,6 @@ type Process interface {
 // ToolRunner 派生 tool 进程（生产：exec + Job 严格序，C 段注入）。
 type ToolRunner func(ctx context.Context, id string, policy StopPolicy) (Process, error)
 
-// ModelEnsurer 模型就绪（生产：权重加载，M3；默认返回 E_MODEL_NOT_READY）。
-type ModelEnsurer func(ctx context.Context, id string) error
-
 // Entry 资源条目（§9.1）。状态读取经 State()（断言 Kind，§9.1 MUST）。
 type Entry struct {
 	ID   string

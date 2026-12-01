@@ -60,38 +60,59 @@ func TestClassifyModelPath(t *testing.T) {
 	}
 }
 
-// TestResolveModelPath：D 段 ResolveModelPath 复用 ClassifyModelPath 单一来源
-// （拍板补充 ①/②）。KindModelsRoot → models-root；KindPluginRelative →
-// pluginDir；KindEnvRef → 明确错误（不实现 env: 解析）。
+// TestResolveModelPath：ResolveModelPath 复用 ClassifyModelPath 单一来源
+// （拍板补充 ①）。KindModelsRoot → models-root；KindPluginRelative →
+// pluginDir；KindEnvRef → M4 B 段白名单口径（OCT_MODELS_ROOT 保留枚举 /
+// 黑名单拒绝 / 未配置拒绝 / 展开成功 / 越界拒绝）。
 func TestResolveModelPath(t *testing.T) {
 	root := Root{Dir: `C:\models`}
 	pluginDir := `C:\plugins\oct.demo`
+	envOK := func(key string) (string, bool) {
+		if key == "HY_MT_MODEL_DIR" {
+			return `D:\AI_Model`, true
+		}
+		return "", false
+	}
 	cases := []struct {
 		name string
 		path string
+		env  EnvLookup
 		want string
 		err  error
 	}{
-		{"models-root 相对", "qwen/q4_K_M/", filepath.Join(`C:\models`, "qwen", "q4_K_M"), nil},
-		{"models-root 段内往返", "a/../b", filepath.Join(`C:\models`, "b"), nil},
-		{"插件内相对", "./ocr/det/", filepath.Join(pluginDir, "ocr", "det"), nil},
-		{`插件内相对反斜杠`, `.\ocr\det`, filepath.Join(pluginDir, "ocr", "det"), nil},
-		{"env 明确错误", "env:ORT_PATH", "", ErrModelEnvRef},
-		{"越界拒绝", "../x", "", &ErrModelPath{}},
+		{"models-root 相对", "qwen/q4_K_M/", nil, filepath.Join(`C:\models`, "qwen", "q4_K_M"), nil},
+		{"models-root 段内往返", "a/../b", nil, filepath.Join(`C:\models`, "b"), nil},
+		{"插件内相对", "./ocr/det/", nil, filepath.Join(pluginDir, "ocr", "det"), nil},
+		{`插件内相对反斜杠`, `.\ocr\det`, nil, filepath.Join(pluginDir, "ocr", "det"), nil},
+		{"env 保留枚举 OCT_MODELS_ROOT", "env:OCT_MODELS_ROOT/qwen/q4", nil,
+			filepath.Join(`C:\models`, "qwen", "q4"), nil},
+		{"env 展开成功", "env:HY_MT_MODEL_DIR/hy-mt2-q4.gguf", envOK,
+			filepath.Join(`D:\AI_Model`, "hy-mt2-q4.gguf"), nil},
+		{"env 系统保留黑名单", "env:PATH/x", envOK, "", &EnvRefError{Denied: true}},
+		{"env 未配置", "env:NOT_SET/anything", envOK, "", &EnvRefError{}},
+		{"env 空键", "env:/x", envOK, "", &EnvRefError{Denied: true}},
+		{"env 展开后越界", "env:HY_MT_MODEL_DIR/../../etc", envOK, "", &ErrModelPath{}},
+		{"越界拒绝", "../x", nil, "", &ErrModelPath{}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := ResolveModelPath(root, pluginDir, c.path)
+			got, err := ResolveModelPath(root, pluginDir, c.path, c.env)
 			if c.err != nil {
 				if err == nil {
 					t.Fatalf("%q 应报错", c.path)
 				}
-				if c.err != ErrModelEnvRef {
-					if _, ok := err.(*ErrModelPath); !ok {
-						t.Fatalf("%q 错误类型 = %T", c.path, err)
+				if ref, ok := c.err.(*EnvRefError); ok {
+					e, isRef := err.(*EnvRefError)
+					if !isRef {
+						t.Fatalf("%q 应返回 EnvRefError，got %T", c.path, err)
 					}
-				} else if err != ErrModelEnvRef {
-					t.Fatalf("%q 应返回 ErrModelEnvRef，got %v", c.path, err)
+					if ref.Denied != e.Denied {
+						t.Fatalf("%q Denied = %v（应 %v）", c.path, e.Denied, ref.Denied)
+					}
+					return
+				}
+				if _, ok := err.(*ErrModelPath); !ok {
+					t.Fatalf("%q 错误类型 = %T", c.path, err)
 				}
 				return
 			}

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 2,
+  "id": "hy-mt-server",
+  "name": "Hy-MT Backend Server",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "hy_mt_server.py",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["backend", "translate", "m4"],
+  "permissions": ["local_model"],
+  "functions": [],
+  "load_mode": "disabled",
+  "limits": {
+    "request_timeout_ms": 30000
+  },
+  "providesModels": []
+}

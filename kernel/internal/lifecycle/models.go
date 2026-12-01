@@ -297,6 +297,66 @@ func (m *Manager) modelStates() map[string]string {
 	return states
 }
 
+// AttachProcessEnsurer 构造进程型 ensurer 并注入 resources.Manager
+// （M4 B 段：替换 D 段 mock；须在 Run/任何 Acquire 前调用）。resolver
+// 闭包延迟捕获 m.models/m.modelsRoot（Lookup 发生在 Ensure 时，此时
+// RegisterAll 已重建模型视图）。
+func (m *Manager) AttachProcessEnsurer() {
+	ens := resources.NewProcessEnsurer(m.log, filepath.Join(m.root, "plugins"), m.buildModelResolver())
+	m.res.SetEnsurer(ens)
+	m.ens = ens
+	m.log.Infof("models: 进程型 ensurer 已装配（plugins/ backend 就绪协议）")
+}
+
+// buildModelResolver 构造进程型 ensurer 的模型解析器：Store.Lookup →
+// ResolveModelPath（env: 白名单 = 用户设置 env.* 键 + 保留枚举，M4 B 段
+// 拍板；系统保留变量黑名单 → E_PERMISSION_DENIED，未配置 → E_TOOL_
+// UNAVAILABLE）。
+func (m *Manager) buildModelResolver() resources.ModelResolver {
+	us, err := config.LoadUserSettings(m.root)
+	if err != nil {
+		us = map[string]any{}
+	}
+	env := func(key string) (string, bool) {
+		v, ok := us["env."+key]
+		s, isStr := v.(string)
+		if !ok || !isStr || s == "" {
+			return "", false
+		}
+		return s, true
+	}
+	return func(id string) (resources.ModelRef, *errs.Error) {
+		info, ok := m.models.Lookup(id)
+		if !ok {
+			return resources.ModelRef{}, errs.ModelNotReady(id)
+		}
+		p, perr := models.ResolveModelPath(m.modelsRoot, info.PluginDir, info.Path, env)
+		if perr != nil {
+			if ref, isRef := perr.(*models.EnvRefError); isRef {
+				if ref.Denied {
+					return resources.ModelRef{}, errs.New(protocol.CodeEPermissionDenied, protocol.DiagEPermissionDenied,
+						fmt.Sprintf("模型 %s 路径引用系统保留变量 env:%s（越权，M4 B 段白名单）", id, ref.Key))
+				}
+				return resources.ModelRef{}, errs.New(protocol.CodeEToolUnavailable, protocol.DiagEToolUnavailable,
+					fmt.Sprintf("模型 %s 引用未授权 env 变量 %s（请在用户设置配置 env.%s）", id, ref.Key, ref.Key))
+			}
+			return resources.ModelRef{}, errs.IO(fmt.Sprintf("模型 %s 路径解析失败: %v", id, perr))
+		}
+		return resources.ModelRef{Backend: procBackend(info.Backend), Path: p, Quant: info.Quant}, nil
+	}
+}
+
+// procBackend 过滤进程型 backend 白名单（M4 B 段）：仅 hy-mt-server 走
+// 进程就绪协议；外置 backend（ollama 等）级联未实现 → 空 Backend 直通
+// 成功（D 段 mock 语义，PROBLEMS 登记）。禁止按「脚本存在」探测——
+// 后端身份由声明决定，避免 plugins/ 目录摆放劫持语义。
+func procBackend(b string) string {
+	if b == "hy-mt-server" {
+		return b
+	}
+	return ""
+}
+
 // resolveModelsRoot 按 §9.7 四级序解析当前生效 models-root。
 func (m *Manager) resolveModelsRoot() models.Root {
 	settings := ""

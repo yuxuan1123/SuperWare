@@ -16,9 +16,9 @@ const (
 	KindModelsRoot Kind = iota
 	// KindPluginRelative：./ 或 .\ 开头，插件内相对（插件目录 = manifest 所在目录）。
 	KindPluginRelative
-	// KindEnvRef：env: 前缀（环境变量引用）。现状经通用放行保留，是否授权
-	// 为模型路径语义挂后续里程碑待议（PROBLEMS 已登记），D 段 ResolveModelPath
-	// 消费前须裁决其解析口径。
+	// KindEnvRef：env: 前缀（变量引用）。M4 B 段白名单口径定稿：保留枚举
+	// OCT_MODELS_ROOT + 用户设置 env.* 键（系统保留变量黑名单拒绝），
+	// 见 ResolveModelPath（PROBLEMS 登记）。
 	KindEnvRef
 )
 
@@ -99,21 +99,61 @@ func isASCIIAlpha(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
-// ErrModelEnvRef：env: 前缀模型路径 D 段 mock ensurer 暂不支持（拍板补充 ②：
-// ResolveModelPath 遇 KindEnvRef 返回明确错误，不得擅自实现 env: 解析；
-// 是否授权 env: 语义挂后续里程碑，PROBLEMS 已登记）。
-var ErrModelEnvRef = fmt.Errorf("env: 前缀模型路径暂不支持解析（D 段 mock ensurer 边界，挂后续里程碑待议）")
+// ErrModelEnvRef：env: 前缀模型路径解析失败（M4 B 段白名单口径，拍板
+// 2026-12-01，PROBLEMS 登记）。Denied=true 表示变量名命中系统保留变量
+// 黑名单（越权，-32005）；false 表示变量名合法但用户设置未配置该键
+// （-32016，提示配置）。
+type EnvRefError struct {
+	Key    string
+	Denied bool
+}
+
+func (e *EnvRefError) Error() string {
+	if e.Denied {
+		return fmt.Sprintf("env:%s 命中系统保留变量黑名单（越权）", e.Key)
+	}
+	return fmt.Sprintf("env:%s 未授权（用户设置未配置 env.%s）", e.Key, e.Key)
+}
+
+// EnvLookup 是 env: 引用白名单查询（值来自用户设置 env.* 键；lifecycle
+// 装配注入；models 包不依赖 config 分层）。
+type EnvLookup func(key string) (string, bool)
+
+// systemEnvDenylist 系统保留变量黑名单（M4 B 段裁决）：KEY 命中 → 越权
+// 拒绝（-32005）。名单 = 系统/会话/供应链面变量，用户设置键不可与这些
+// 变量同名（大小写不敏感，Windows 语义）。
+var systemEnvDenylist = map[string]bool{
+	"PATH": true, "PATHEXT": true,
+	"SYSTEMROOT": true, "WINDIR": true, "SYSTEMDRIVE": true,
+	"TEMP": true, "TMP": true,
+	"APPDATA": true, "LOCALAPPDATA": true, "ALLUSERSPROFILE": true,
+	"PROGRAMDATA": true, "USERPROFILE": true,
+	"HOMEDRIVE": true, "HOMEPATH": true,
+	"PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "COMMONPROGRAMFILES": true,
+	"COMSPEC": true, "OS": true, "PROCESSOR_ARCHITECTURE": true,
+	"NUMBER_OF_PROCESSORS": true, "COMPUTERNAME": true, "USERNAME": true,
+	"USERDOMAIN": true, "LOGONSERVER": true,
+	"HOME": true, "SHELL": true, "PWD": true, "OLDPWD": true, "USER": true,
+	"LD_LIBRARY_PATH": true, "DYLD_LIBRARY_PATH": true,
+	"PS1": true, "TERM": true, "LANG": true, "LANGUAGE": true,
+	"PIP_INDEX_URL": true, "NPM_CONFIG_REGISTRY": true, "GOPROXY": true,
+}
 
 // ResolveModelPath 把 providesModels.path 解析为绝对路径（§9.7 归属语义）。
 // 归属判定复用 ClassifyModelPath（拍板补充 ①：单一来源，禁止两处各自实现）：
 //   - KindModelsRoot → models-root 下相对（root.Dir + path）；
 //   - KindPluginRelative → 插件内相对（pluginDir + path[2:]，插件目录 =
 //     manifest 所在目录，打包后子目录以 manifest 为准）；
-//   - KindEnvRef → ErrModelEnvRef（D 段 mock 边界）。
+//   - KindEnvRef → env:KEY/subpath 展开（M4 B 段白名单口径）：
+//     KEY = OCT_MODELS_ROOT → models-root 四级解析最终值（root.Dir，
+//     单一来源，不读进程环境变量原值——拍板）；其余查 env 白名单
+//     （用户设置 env.* 键）；命中系统保留黑名单 → EnvRefError{Denied:true}；
+//     未配置 → EnvRefError{Denied:false}。展开值 = 用户授权的路径根，
+//     可为绝对路径；subpath 越界（.. 逃出展开根）仍拒绝。
 //
 // ClassifyModelPath 已保证越界拒绝，Join 不会再逃出归属根；仍以 Join 结果
 // 前缀校验兜底（防御性，§9.7 封闭根）。
-func ResolveModelPath(root Root, pluginDir, path string) (string, error) {
+func ResolveModelPath(root Root, pluginDir, path string, env EnvLookup) (string, error) {
 	kind, err := ClassifyModelPath(path)
 	if err != nil {
 		return "", err
@@ -125,7 +165,31 @@ func ResolveModelPath(root Root, pluginDir, path string) (string, error) {
 	case KindPluginRelative:
 		base, rel = pluginDir, path[2:]
 	case KindEnvRef:
-		return "", ErrModelEnvRef
+		key, sub := splitEnvRef(path[4:])
+		switch {
+		case key == "":
+			return "", &EnvRefError{Key: key, Denied: true}
+		case strings.EqualFold(key, "OCT_MODELS_ROOT"):
+			// 保留枚举：models-root 四级解析最终值（单一来源，拍板）。
+			base, rel = root.Dir, sub
+			if err := checkEscape(sub, sub); err != nil {
+				return "", err
+			}
+		case systemEnvDenylist[strings.ToUpper(key)]:
+			return "", &EnvRefError{Key: key, Denied: true}
+		default:
+			if env == nil {
+				return "", &EnvRefError{Key: key}
+			}
+			val, ok := env(key)
+			if !ok || val == "" {
+				return "", &EnvRefError{Key: key}
+			}
+			if err := checkEscape(sub, sub); err != nil {
+				return "", err
+			}
+			base, rel = val, sub
+		}
 	}
 	full := filepath.Join(base, rel)
 	// 防御性兜底：归一化后仍须在根内（§9.7 封闭根）。
@@ -133,4 +197,12 @@ func ResolveModelPath(root Root, pluginDir, path string) (string, error) {
 		return "", &ErrModelPath{path, "解析结果逃出归属根（防御性拦截）"}
 	}
 	return full, nil
+}
+
+// splitEnvRef 拆 env:KEY/subpath（KEY 与 sub 按首个 / 或 \ 分界）。
+func splitEnvRef(spec string) (key, sub string) {
+	if i := strings.IndexAny(spec, "/\\"); i >= 0 {
+		return spec[:i], spec[i+1:]
+	}
+	return spec, ""
 }

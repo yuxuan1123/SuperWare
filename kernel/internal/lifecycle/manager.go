@@ -49,8 +49,9 @@ type Manager struct {
 	modelsRoot models.Root
 	// caps 能力信号量（§9.6：capActive/capReserved，超限排队）。
 	caps *models.Sem
-	// ens 模型就绪注入（D 段 mock 假加载；M4 换 backend 真对接）。
-	ens *resources.MockEnsurer
+	// ens 模型就绪注入（D 段 mock 假加载；M4 B 段进程型真对接——
+	// AttachProcessEnsurer 后置注入）。
+	ens resources.ModelEnsurer
 	// handoverBusy 交接窗口占用（§9.6 窗口内二次 switch → E_HANDOVER_BUSY）。
 	handoverMu   sync.Mutex
 	handoverBusy bool
@@ -63,9 +64,10 @@ type Manager struct {
 }
 
 // NewManager 创建管理器（§6.1 ⑥⑦ 之后由 app 装配）。
-// ens 是模型就绪注入（D 段 mock；app 层同一实例注入 resources.Manager）。
+// ens 是模型就绪注入（D 段 mock；M4 B 段 app 装配时后置 AttachProcessEnsurer
+// 换进程型——同一实例须与 resources.Manager 共享）。
 func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
-	rt *runtime.Manager, res *resources.Manager, ens *resources.MockEnsurer,
+	rt *runtime.Manager, res *resources.Manager, ens resources.ModelEnsurer,
 	log *logx.Logger, emit func(protocol.EventParams)) *Manager {
 	m := &Manager{
 		root:       root,

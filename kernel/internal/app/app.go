@@ -60,10 +60,9 @@ func New(cfg *config.Config) (*App, error) {
 	// 缓存布局 §8.4，镜像源 §8.3）
 	a.rt = runtime.New(filepath.Join(cfg.Root, "runtime"), cfg.DepsIndex)
 	// ⑥ resources.NewManager()（§9）：tool runner 随 C 段 gate.spawn 注入
-	//（§13.2 内核代生纳入 Job 树）；model ensurer = D 段 mock 内存假加载
-	//（生产 backend 真对接留 M4，§9.5）。
-	mockEns := resources.NewMockEnsurer()
-	a.res = resources.NewManager(a.log, nil, mockEns.Ensure)
+	//（§13.2 内核代生纳入 Job 树）；model ensurer 由 lifecycle 后置注入
+	//（M4 B 段进程型真对接，AttachProcessEnsurer；测试面可用 mock）。
+	a.res = resources.NewManager(a.log, nil, nil)
 	// ⑦ token = rand 32B hex；ln = Listen("127.0.0.1:0")
 	token, err := newKernelToken()
 	if err != nil {
@@ -74,8 +73,11 @@ func New(cfg *config.Config) (*App, error) {
 		return nil, err
 	}
 	// manager 依赖 ipc 的广播出口（注册回调）。
-	a.mgr = lifecycle.NewManager(cfg.Root, a.reg, a.gate, a.rt, a.res, mockEns, a.log, a.ipc.Broadcast)
+	a.mgr = lifecycle.NewManager(cfg.Root, a.reg, a.gate, a.rt, a.res, nil, a.log, a.ipc.Broadcast)
 	a.ipc.SetManager(a.mgr)
+	// M4 B 段：进程型 ensurer 后置注入（lifecycle 构造 resolver 依赖
+	// models 视图；须在 Run 前装配）。
+	a.mgr.AttachProcessEnsurer()
 	return a, nil
 }
 

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 2,
+  "id": "oct.hymt-fixture",
+  "name": "HyMT Fixture",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "modelplug.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m4"],
+  "permissions": ["local_model"],
+  "functions": [
+    {
+      "name": "oct.hymt-fixture.ensure",
+      "method": "ensure",
+      "desc": "M4 B 段 hy-mt 端到端：进程型 ensurer + 占位推理链路"
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 3000
+  },
+  "providesModels": [
+    {
+      "id": "hy-mt2-zh-en",
+      "capability": "translate",
+      "backend": "hy-mt-server",
+      "path": "hy-mt2/hy-mt2-zh-en-q4.gguf",
+      "quant": "q4_K_M",
+      "languages": ["zh", "en"],
+      "minVramGB": 4,
+      "coldStartMs": 15000,
+      "qualityTier": "hq",
+      "default": true,
+      "fallbacks": [],
+      "companion": false,
+      "downloadUrl": "",
+      "downloadSha256": ""
+    }
+  ]
+}

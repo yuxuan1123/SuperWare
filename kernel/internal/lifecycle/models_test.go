@@ -29,7 +29,7 @@ func newModelsFixture(t *testing.T, decls []models.Decl, limits map[string]int) 
 	}
 	t.Cleanup(func() { log.Close() })
 	ens := resources.NewMockEnsurer()
-	res := resources.NewManager(log, nil, ens.Ensure)
+	res := resources.NewManager(log, nil, ens)
 	reg, err := registry.Open(filepath.Join(t.TempDir(), "registry.json"))
 	if err != nil {
 		t.Fatal(err)
