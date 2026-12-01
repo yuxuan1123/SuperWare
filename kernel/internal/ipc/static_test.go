@@ -107,6 +107,16 @@ func TestStaticRoutes(t *testing.T) {
 	if rec := req("/plugin/oct.demo/ui/app.js"); !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
 		t.Fatalf("js MIME: %q", rec.Header().Get("Content-Type"))
 	}
+	// M4 A 段（插件页字体 CORS）：/res/* 资产必须带 ACAO（sandbox iframe
+	// origin null 加载字体/主题），/plugin/<id>/* 页面本体无需。
+	for _, p := range []string{"/res/fonts/LXGWWenKai-subset.woff2", "/res/theme/plugin.css"} {
+		if rec := req(p); rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatalf("%s 缺 Access-Control-Allow-Origin: *", p)
+		}
+	}
+	if rec := req("/plugin/oct.demo/ui/index.html"); rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("插件页本体不应带 ACAO: %q", rec.Header().Get("Access-Control-Allow-Origin"))
+	}
 	// 不存在与未知路径。
 	if rec := req("/nope"); rec.Code != 404 {
 		t.Fatalf("未知路径应 404: %d", rec.Code)

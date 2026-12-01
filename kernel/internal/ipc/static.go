@@ -31,6 +31,10 @@ func (s *Server) staticHandler(w http.ResponseWriter, r *http.Request) {
 	case up == "/res" || strings.HasPrefix(up, "/res/"):
 		base = filepath.Join(s.root, "resources")
 		rest = strings.TrimPrefix(up, "/res")
+		// M4 A 段（插件页字体 CORS 修复）：插件 UI 运行在 sandbox iframe
+		//（origin null），加载 /res/* 共享资产（字体/图标/主题）需
+		// CORS 放行，否则浏览器拦截字体请求（§6.9 静态服务）。
+		w.Header().Set("Access-Control-Allow-Origin", "*")
 	case up == "/plugin" || strings.HasPrefix(up, "/plugin/"):
 		id, sub, ok := splitPluginPath(up)
 		if !ok {

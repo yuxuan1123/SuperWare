@@ -134,8 +134,13 @@ func (p *Plugin) OnHandshakeRejected(reason string) {
 	p.mgr.log.WarnFields(map[string]any{
 		"pluginId": p.ID, "diag": "E_HANDSHAKE_REJECTED", "security": true,
 	}, "插件 %s 握手被拒：%s（安全事件）", p.ID, reason)
+	// M4 A 段：终止点同步审计，不依赖 OnCrash 的 killDiag 消费链（wrongtoken
+	// flaky 根因：EvExit 在 stopped 态被 fsm 吸收 → OnCrash 不触发 → 审计
+	// 永久丢失，harness 15s 轮询落空）。
+	p.audit("E_HANDSHAKE_REJECTED", reason)
 	p.kill()
 	p.killDiag = "E_HANDSHAKE_REJECTED"
+	p.killDiagAudited = true
 }
 
 // OnPluginRequest：插件→内核请求（§5.6.2）。

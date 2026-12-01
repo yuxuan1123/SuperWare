@@ -395,6 +395,13 @@ func startOctd(t *testing.T, root, mode string, envPatch ...map[string]string) *
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 			_, _ = cmd.Process.Wait()
+			// M4 A 段（oversize 竞态修复）：兜底扫杀 PPID 后代。机理——
+			// spawn 严格序下插件进程可能挂起在 Assign 前的挂起窗口（已
+			// CreateProcess 未 Resume，未入 Job），octd 死亡后 KILL_ON_
+			// JOB_CLOSE 不覆盖此类进程；残留导致 TempDir RemoveAll 的
+			// Access denied 及后续用例干扰。killDescendants 按 PPID 链
+			// 递归回收（见 stray_windows.go / stray_unix.go）。
+			killDescendants(cmd.Process.Pid)
 		}
 		if t.Failed() {
 			t.Logf("octd stderr:\n%s", stderr.String())

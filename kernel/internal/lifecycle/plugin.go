@@ -41,8 +41,9 @@ type Plugin struct {
 	session *transport.Session
 	token   string // 本次 spawn 的握手 token
 
-	killDiag   string // 主动终止诊断（audit 事件名，清空于 OnCrash 消费后）
-	lastBusyMs int64  // 最近一次 busy 声明（宽限一轮用，§6.5 规则 2）
+	killDiag        string // 主动终止诊断（audit 事件名，清空于 OnCrash 消费后）
+	killDiagAudited bool   // 主动终止诊断已同步审计（OnCrash 消费时跳过重复 audit；M4 A 段）
+	lastBusyMs      int64  // 最近一次 busy 声明（宽限一轮用，§6.5 规则 2）
 
 	inflight      atomic.Int64            // 在途调用数（draining 等在途完成，§6.2）
 	callSeq       atomic.Uint64           // 调用序号（inflightStart 键）
@@ -153,15 +154,22 @@ func (p *Plugin) OnKillWithRetry(diag string) {
 // OnCrash：记 crashed + 退避重试（§6.2/§6.4）。
 func (p *Plugin) OnCrash(detail string) {
 	diag := p.killDiag
+	audited := p.killDiagAudited
 	if diag == "" {
 		diag = "crashed"
 	}
 	p.killDiag = ""
+	p.killDiagAudited = false
 	// 崩溃即会话终结：立即 Close 旧会话，让在途 Session.Call 的 closed 分支
 	// 秒回（否则只能等 ctx 超时，把本应 E_PLUGIN_CRASHED 的失败拖成
 	// E_TIMEOUT——M3 B 段 HopFailure 用例实测定位的 20s 挂起链）。
 	p.closeSession()
-	p.audit(diag, detail)
+	// M4 A 段：主动终止诊断已在终止点同步审计（握手拒绝/stdout 污染），
+	// 此处跳过重复写入——修复 wrongtoken flaky 根因：EvExit 在 stopped 态
+	// 被吸收 → OnCrash 不触发 → 审计永久丢失（§5.2-8/§5.3）。
+	if !audited {
+		p.audit(diag, detail)
+	}
 	p.mgr.log.WarnFields(map[string]any{"pluginId": p.ID, "diag": diag},
 		"插件 %s 退出：%s（%s）", p.ID, diag, detail)
 	// 主动终止诊断（污染/拒绝/busy 超限）不重试（§5.2-8/§5.3/§6.5）。
@@ -252,8 +260,11 @@ func (p *Plugin) OnContaminated(snippet string) {
 	p.mgr.log.WarnFields(map[string]any{
 		"pluginId": p.ID, "diag": "E_STDOUT_CONTAMINATED", "line": snippet,
 	}, "插件 %s stdout 混入非 JSON，终止（§5.2-8）", p.ID)
+	// M4 A 段：终止点同步审计（与握手拒绝同口径，不依赖 OnCrash 消费链）。
+	p.audit("E_STDOUT_CONTAMINATED", snippet)
 	p.kill()
 	p.killDiag = "E_STDOUT_CONTAMINATED"
+	p.killDiagAudited = true
 }
 
 // OnLineOversize：超长行截断丢弃 + warn，不终止（§5.2-7）。
