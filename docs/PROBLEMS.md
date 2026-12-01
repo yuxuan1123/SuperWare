@@ -155,6 +155,7 @@
 | M3 C 段 `env:` 前缀模型路径语义待议（挂后续里程碑） | `kernel/internal/models/classify.go` | providesModels.path 的 `env:` 前缀现状是 checkRel 通用放行（非 models 语义授权），C 段保持现状不扩——ClassifyModelPath 对 `env:` 返回 KindEnvRef 放行，是否授权为模型路径语义、D 段 ResolveModelPath 的解析口径（哪一级展开）待后续里程碑裁决。 |
 | M3 C 段 registry.Data 增 ModelPins（文档外扩展，向后兼容） | `kernel/internal/registry/registry.go` | §9.5 pin 持久化载体未指定落点：registry.json 增 `modelPins map[string]string`（`json:"modelPins,omitempty"`，capability→modelId），Snapshot 同步拷贝；旧 registry.json 无此字段可正常加载，schemaVersion 不升。 |
 | M3 C 段 models-root 解析实现细节（文档外扩展） | `kernel/internal/models/root.go`、`kernel/internal/lifecycle/models.go` | ① 用户设置/环境变量中的 models-root 若为相对路径，相对 rootDir 绝对化（§9.7 未定义）；② 四级全 miss 时 Source=default（rootDir 本身，Diagnostic 标注），plugin 目录聚合照常；③ 迁移登记 Map{root,history} 上限 20，同值不记流水；④ config.set modelsRoot 顺序 = 先取旧 root → 写盘 → 登记迁移（否则读到新值不登记）；⑤ §9.5 default 解析 C 段面 = pin > 作者 default（唯一）> 宿主兜底（同能力最快 coldStartMs）；多个作者 default 或全无 → 兜底 + 诊断；companion 不参与；悬空 pin（重建后模型消失）忽略 + 诊断；同 id 多插件声明首登记者优先 + warn；⑥ PinModel 持久化到 registry.json modelPins，rebuildModelsLocked 先 SetPins 恢复再聚合（C-4 实测重启后 pin 需恢复）。 |
+| M3 C 段 harness TestContractMatrix/wrongtoken-node 偶发 flaky（C 段验收实测，既有、与 C 段无关） | `test/harness/` | 现象：矩阵偶发失败「registry 审计未出现 E_HANDSHAKE_REJECTED」；octd 日志已见握手被拒（行为正确），审计事件查询落空。机理：审计事件写入与查询存在时序窗口（事件落盘异步，查询时尚未可见）。单跑即过；处置：挂 M4 前修（审计查询前加重试窗口或 waitFor 轮询，与 oversize flaky 同批处理）。 |
 
 ## 3. M0 方法面（按已批准计划）
 
