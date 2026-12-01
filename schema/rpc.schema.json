@@ -747,8 +747,24 @@
           "pipeName": { "type": "string", "description": "数据面 NamedPipe 名（§3.5）" }
         }
       },
-      "errors": ["E_PLUGIN_MISSING", "E_PLUGIN_STATE"],
+      "errors": ["E_PLUGIN_MISSING", "E_PLUGIN_STATE", "E_FRAME_TOO_LARGE"],
       "ref": "§5.6"
+    },
+    "$/stream.announce": {
+      "direction": "kernel-to-plugin",
+      "params": {
+        "type": "object",
+        "required": ["streamId", "pipeName", "kind", "maxFrameBytes"],
+        "properties": {
+          "streamId": { "type": "string" },
+          "pipeName": { "type": "string", "description": "插件端数据面连接名（§3.5）" },
+          "kind": { "type": "string" },
+          "maxFrameBytes": { "type": "integer", "description": "帧上限（SDK 本地预检用）" }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "additionalProperties": true },
+      "ref": "§3.5/§5.6.2（E 段新增，文档外扩展见 PROBLEMS）"
     },
     "$/stream.write": {
       "direction": "host-to-kernel",

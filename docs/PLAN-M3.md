@@ -228,12 +228,12 @@ A 段先行理由：M3 每一段都要改 lifecycle/manifest，先把超限文�
 
 ### 完成判据
 
-- [ ] server_test 全绿：帧长 prefix 边界/超限 E_FRAME_TOO_LARGE/未声明拒绝
-- [ ] harness `stream-large`：>256KB 帧经数据面回环字节一致；`stream-overlimit`：
+- [x] server_test 全绿：帧长 prefix 边界/超限 E_FRAME_TOO_LARGE/未声明拒绝
+- [x] harness `stream-large`：>256KB 帧经数据面回环字节一致；`stream-overlimit`：
       超过 maxFrameBytes → -32020
-- [ ] 跨平台编译守门：`GOOS=linux go build ./...`（UDS 分支编译过，运行验证靠 CI 矩阵后续）
-- [ ] 控制面回归：坏帧矩阵全过（数据面不得影响控制面）
-- [ ] SDK 三端 stream 单测绿（各端最小面）
+- [x] 跨平台编译守门：`GOOS=linux go build ./...`（UDS 分支编译过，运行验证靠 CI 矩阵后续）
+- [x] 控制面回归：坏帧矩阵全过（数据面不得影响控制面）
+- [x] SDK 三端 stream 单测绿（各端最小面）
 
 ---
 

@@ -67,9 +67,38 @@ class TestOctSdk(unittest.TestCase):
             silent=True, contaminate="x", oversize=True,
             wrong_token=True, disable_ping=True,
             crash_after_handshake=True, on_ready=lambda ch: None,
+            on_stream=lambda st: None,
         )
         self.assertTrue(opts.silent)
         self.assertTrue(opts.oversize)
+
+    def test_stream_module(self):
+        # §3.5/E 段：stream 模块最小面（帧编解码经 socketpair 回环验证——
+        # 平台无关路径；Windows NamedPipe 连接由 harness 端到端覆盖）。
+        import socket
+        import threading
+        from oct_sdk.stream import Stream
+
+        a, b = socket.socketpair()
+
+        def echo():
+            st = Stream("s1", "", "blob", 1 << 20, a)
+            data = st.read()
+            st.write(data)
+            st.close()
+
+        t = threading.Thread(target=echo)
+        t.start()
+        st = Stream("s2", "", "blob", 1 << 20, b)
+        payload = b"x" * 300 * 1024  # >256KB 回环
+        st.write(payload)
+        self.assertEqual(st.read(), payload)
+        # 超限本地预检。
+        st2 = Stream("s3", "", "blob", 100, b)
+        with self.assertRaises(ValueError):
+            st2.write(b"y" * 101)
+        st.close()
+        t.join(timeout=5)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "id": "oct.stream-fixture",
+  "name": "Stream Fixture",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "streamplug.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m3"],
+  "permissions": [],
+  "functions": [],
+  "load_mode": "lazy",
+  "dataChannel": {
+    "maxFrameBytes": 2097152
+  },
+  "limits": {
+    "request_timeout_ms": 3000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

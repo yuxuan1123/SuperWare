@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"superware/kernel/internal/conversions"
+	"superware/kernel/internal/datach"
 	"superware/kernel/internal/errs"
 	"superware/kernel/internal/logx"
 	"superware/kernel/internal/models"
@@ -53,6 +54,8 @@ type Manager struct {
 	// handoverBusy 交接窗口占用（§9.6 窗口内二次 switch → E_HANDOVER_BUSY）。
 	handoverMu   sync.Mutex
 	handoverBusy bool
+	// datach 数据面流注册表（§3.5 ADR-5：E 段双实例中转，$/stream.* 接线）。
+	datach *datach.Server
 
 	mu         sync.Mutex
 	plugins    map[string]*Plugin
@@ -77,6 +80,7 @@ func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
 		cache:      conversions.NewCache(filepath.Join(root, "state", "cache", "conversions")),
 		models:     models.NewStore(func(f string, a ...any) { log.Warnf("models: "+f, a...) }),
 		caps:       models.NewSem(),
+		datach:     datach.New(),
 		plugins:    map[string]*Plugin{},
 		installing: map[string]bool{},
 	}

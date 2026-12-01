@@ -14,6 +14,7 @@
 "use strict";
 
 const readline = require("readline");
+const net = require("net");
 
 // §11.1-1：模块加载即接管 stdout——console 七方法全量重写 stderr
 // （只改 log 会漏 info/debug，§11.3/§17-3）。
@@ -174,6 +175,73 @@ class Channel {
 
 const channel = new Channel();
 
+// ---- 数据面流（§3.5 ADR-5；E 段最小面）----
+
+// Stream：announce 到达后由 SDK 自动建连（net.connect 原生支持
+// \\\\.\\pipe\\ 命名管道），回调 onStream。帧 = 4B LE 长度 + payload。
+class Stream {
+  constructor(streamId, pipeName, kind, maxFrameBytes, sock) {
+    this.id = streamId;
+    this.pipeName = pipeName;
+    this.kind = kind;
+    this.maxFrameBytes = maxFrameBytes > 0 ? maxFrameBytes : 1 << 20;
+    this._sock = sock;
+    this._closed = false;
+  }
+
+  write(payload) {
+    // 本地超限预检（§3.5 上限执行）。
+    if (this._closed) throw new Error(`oct-sdk: 流 ${this.id} 已关闭`);
+    const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
+    if (buf.length > this.maxFrameBytes) {
+      throw new Error(
+        `oct-sdk: 帧 ${buf.length} 超 maxFrameBytes ${this.maxFrameBytes}（§3.5）`
+      );
+    }
+    const head = Buffer.alloc(4);
+    head.writeUInt32LE(buf.length, 0);
+    this._sock.write(Buffer.concat([head, buf]));
+    return buf.length;
+  }
+
+  // read(n)：读一帧（Promise；插件侧读宿主写来的帧）。
+  read() {
+    return new Promise((resolve, reject) => {
+      if (this._closed) return reject(new Error("oct-sdk: 流已关闭"));
+      let head = Buffer.alloc(0);
+      const onData = (chunk) => {
+        head = Buffer.concat([head, chunk]);
+        if (head.length < 4) return;
+        const n = head.readUInt32LE(0);
+        if (n > this.maxFrameBytes) {
+          this._sock.removeListener("data", onData);
+          return reject(
+            new Error(`oct-sdk: 帧 ${n} 超 maxFrameBytes ${this.maxFrameBytes}`)
+          );
+        }
+        if (head.length < 4 + n) return;
+        this._sock.removeListener("data", onData);
+        const payload = head.subarray(4, 4 + n);
+        if (head.length > 4 + n) {
+          this._sock.unshift(head.subarray(4 + n)); // 剩余字节塞回（多帧连读）
+        }
+        resolve(payload);
+      };
+      this._sock.on("data", onData);
+      this._sock.once("error", reject);
+      this._sock.once("end", () =>
+        reject(new Error("oct-sdk: 数据面流对端关闭"))
+      );
+    });
+  }
+
+  close() {
+    if (this._closed) return;
+    this._closed = true;
+    this._sock.destroy();
+  }
+}
+
 // ---- 公开 API ----
 
 function register(method, fn) {
@@ -198,7 +266,7 @@ function run(runOpts, main) {
     send({
       jsonrpc: "2.0",
       method: "$/handshake",
-      params: { protocolVersion: 2, token, capabilities: [] },
+      params: { protocolVersion: 2, token, capabilities: ["dataChannel", "busyV2"] },
     });
   }
   if (opts.crashAfterHandshake) {
@@ -235,6 +303,27 @@ function run(runOpts, main) {
         respond(env.id, {});
         process.exit(0);
         break;
+      case "$/stream.announce": {
+        // 数据面开流通知（§3.5）：net.connect 原生支持 Windows 命名
+        // 管道路径（\\\\.\\pipe\\xxx），自动建连 → 应答 → onStream。
+        const p = env.params || {};
+        const sock = net.connect(p.pipeName);
+        sock.on("connect", () => {
+          respond(env.id, { ok: true });
+          if (opts.onStream) {
+            const st = new Stream(
+              p.streamId, p.pipeName, p.kind, p.maxFrameBytes, sock
+            );
+            Promise.resolve(opts.onStream(st)).catch((e) =>
+              console.error("onStream:", e && e.message)
+            );
+          }
+        });
+        sock.on("error", (e) => {
+          respondErr(env.id, -32603, "数据面连接失败: " + e.message);
+        });
+        break;
+      }
       default: {
         const fn = handlers.get(env.method);
         if (!fn) {
@@ -274,6 +363,7 @@ module.exports = {
   Channel,
   GateClient,
   SDKError,
+  Stream,
   homeDir: () => process.env.OCT_PLUGIN_HOME || ".",
   dataDir: () => process.env.OCT_PLUGIN_DATA || ".",
   cacheDir: () => channel.cacheDir(),

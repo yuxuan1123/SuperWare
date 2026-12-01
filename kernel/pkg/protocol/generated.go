@@ -180,6 +180,7 @@ func HasNumericCode(diag string) bool {
 
 // ---------- 方法名（§5.6 宿主→内核 + §5.6.2 插件↔内核，真源 schema/rpc.schema.json） ----------
 const (
+	MethodStreamAnnounce           = "$/stream.announce"
 	MethodStreamCancel             = "$/stream.cancel"
 	MethodStreamClose              = "$/stream.close"
 	MethodStreamOpen               = "$/stream.open"
@@ -292,9 +293,10 @@ type MethodInfo struct {
 
 // MethodMeta 方法元数据表（路由层按方向分流，§5.6.1）。
 var MethodMeta = map[string]MethodInfo{
+	"$/stream.announce":          {Name: "$/stream.announce", Direction: DirectionKernelToPlugin, Errors: nil, Summary: "", Ref: "§3.5/§5.6.2（E 段新增，文档外扩展见 PROBLEMS）"},
 	"$/stream.cancel":            {Name: "$/stream.cancel", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
 	"$/stream.close":             {Name: "$/stream.close", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
-	"$/stream.open":              {Name: "$/stream.open", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING", "E_PLUGIN_STATE"}, Summary: "", Ref: "§5.6"},
+	"$/stream.open":              {Name: "$/stream.open", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING", "E_PLUGIN_STATE", "E_FRAME_TOO_LARGE"}, Summary: "", Ref: "§5.6"},
 	"$/stream.write":             {Name: "$/stream.write", Direction: DirectionHostToKernel, Errors: []string{"E_FRAME_TOO_LARGE"}, Summary: "", Ref: "§5.6"},
 	"<functions[].method>":       {Name: "<functions[].method>", Direction: DirectionKernelToPlugin, Errors: nil, Summary: "插件业务方法（经 plugin.call 路由，§5.6.2）", Ref: "§5.6.2"},
 	"command.list":               {Name: "command.list", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},

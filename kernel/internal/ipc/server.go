@@ -9,6 +9,7 @@ package ipc
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -372,6 +373,48 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 	case "registry.capabilities.list":
 		// §5.6：能力视图（name/default/fallbacks/limit，§9.6 limit = 信号量上限）。
 		return respondOK(env.ID, s.mgr.CapabilitiesList()), nil
+	case "$/stream.open":
+		// §5.6/§3.5：数据面开流——内核建双管（A 插件端/B 宿主端）+ 内核→
+		// 插件 announce。响应 pipeName 为宿主连接名（宿主直连 B 读大帧）。
+		var so struct {
+			PluginID string `json:"pluginId"`
+			Kind     string `json:"kind"`
+		}
+		_ = json.Unmarshal(env.Params, &so)
+		info, e := s.mgr.OpenStream(so.PluginID, so.Kind)
+		if e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, map[string]any{
+			"streamId": info.ID, "pipeName": info.PipeHost,
+		}), nil
+	case "$/stream.write":
+		// §5.6/§3.5：宿主控制面写（base64 payload）→ 内核转发插件端 A；
+		// 超 maxFrameBytes → E_FRAME_TOO_LARGE（-32020）。
+		var sw struct {
+			StreamID string `json:"streamId"`
+			Data     string `json:"data"`
+		}
+		_ = json.Unmarshal(env.Params, &sw)
+		payload, err := base64.StdEncoding.DecodeString(sw.Data)
+		if err != nil {
+			return nil, errs.InvalidParams("data 非 base64: " + err.Error())
+		}
+		if e := s.mgr.WriteStream(sw.StreamID, payload); e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, map[string]any{"written": len(payload)}), nil
+	case "$/stream.close", "$/stream.cancel":
+		// §5.6：关流。E 段 close/cancel 同实现（立即断双端；关闭阶梯语义
+		// 留 M4，PROBLEMS 登记）。
+		var sc struct {
+			StreamID string `json:"streamId"`
+		}
+		_ = json.Unmarshal(env.Params, &sc)
+		if e := s.mgr.CloseStream(sc.StreamID); e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, map[string]any{}), nil
 	case "config.get":
 		// §5.6：config 键读（C 段范围 = modelsRoot）。
 		var cg struct {

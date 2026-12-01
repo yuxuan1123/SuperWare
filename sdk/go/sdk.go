@@ -59,6 +59,9 @@ type MainOpts struct {
 	// OnReady：握手成功后、读循环前回调（业务初始化：gate 请求、
 	// busy 声明、spawn 等）。
 	OnReady func(ch *Channel)
+	// OnStream：内核 $/stream.announce 到达且管道连接成功后的回调
+	//（§3.5 数据面；SDK 自动建连，回调内 Write/Read/Close）。
+	OnStream func(st *Stream)
 }
 
 // envelope 是协议信封（解析侧）。
@@ -210,6 +213,34 @@ func (r *runner) readLoop() {
 		case "shutdown":
 			r.respond(env.ID, map[string]any{})
 			return
+		case "$/stream.announce":
+			// 数据面开流通知（§3.5）：SDK 自动连管道 → 应答 → OnStream
+			// 回调。连接失败应答错误（内核侧关流）。
+			var a struct {
+				StreamID      string `json:"streamId"`
+				PipeName      string `json:"pipeName"`
+				Kind          string `json:"kind"`
+				MaxFrameBytes int64  `json:"maxFrameBytes"`
+			}
+			if json.Unmarshal(env.Params, &a) != nil {
+				r.respondErr(env.ID, -32602, "announce 参数非法")
+				continue
+			}
+			conn, err := dialStream(a.PipeName)
+			if err != nil {
+				r.respondErr(env.ID, -32603, "数据面连接失败: "+err.Error())
+				continue
+			}
+			r.respond(env.ID, map[string]any{"ok": true})
+			if r.opts.OnStream != nil {
+				go r.opts.OnStream(&Stream{
+					ID:            a.StreamID,
+					Kind:          a.Kind,
+					PipeName:      a.PipeName,
+					MaxFrameBytes: a.MaxFrameBytes,
+					conn:          conn,
+				})
+			}
 		default:
 			h := r.handlers[env.Method]
 			if h == nil {

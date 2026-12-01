@@ -1,4 +1,30 @@
 {
+  "$/stream.announce": {
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "type": "string"
+      },
+      "maxFrameBytes": {
+        "description": "帧上限（SDK 本地预检用）",
+        "type": "integer"
+      },
+      "pipeName": {
+        "description": "插件端数据面连接名（§3.5）",
+        "type": "string"
+      },
+      "streamId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "streamId",
+      "pipeName",
+      "kind",
+      "maxFrameBytes"
+    ],
+    "type": "object"
+  },
   "$/stream.cancel": {
     "additionalProperties": false,
     "properties": {

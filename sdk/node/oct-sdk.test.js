@@ -139,6 +139,34 @@ function testPaths() {
   delete process.env.OCT_PLUGIN_DATA;
 }
 
+async function testStreamRoundTrip() {
+  // §3.5/E 段：Stream 帧编解码经 net.Server 回环（>256KB）。
+  const net = require("net");
+  const server = net.createServer((sock) => {
+    const st = new sdk.Stream("s1", "", "blob", 1 << 20, sock);
+    st.read().then((data) => {
+      st.write(data);
+      st.close();
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  const sock = net.connect(port, "127.0.0.1");
+  await new Promise((r) => sock.on("connect", r));
+  const st = new sdk.Stream("s2", "", "blob", 1 << 20, sock);
+  const payload = Buffer.alloc(300 * 1024, 0xAB);
+  st.write(payload);
+  const back = await st.read();
+  assert.ok(back.equals(payload), "回环字节应一致");
+  // 超限本地预检。
+  assert.throws(
+    () => new sdk.Stream("s3", "", "blob", 100, sock).write(Buffer.alloc(101)),
+    /maxFrameBytes/
+  );
+  st.close();
+  server.close();
+}
+
 (async () => {
   testConsoleRedirect();
   await testConcurrentEmitNoInterleave();
@@ -147,7 +175,7 @@ function testPaths() {
   testPaths();
   process.stderr.write = origStderrWrite;
   process.stdout.write = origStdoutWrite;
-  console.log("oct-sdk: 5 项单测全部通过");
+  console.log("oct-sdk: 6 项单测全部通过");
 })().catch((e) => {
   process.stderr.write = origStderrWrite;
   process.stdout.write = origStdoutWrite;

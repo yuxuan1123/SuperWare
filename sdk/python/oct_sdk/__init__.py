@@ -43,8 +43,10 @@ except (AttributeError, ValueError):
 
 __all__ = [
     "run", "register", "busy", "home_dir", "data_dir", "cache_dir",
-    "Channel", "GateClient", "RunOpts", "SDKError",
+    "Channel", "GateClient", "RunOpts", "SDKError", "Stream",
 ]
+
+from .stream import Stream  # noqa: E402  # §3.5 数据面流（类型导出）
 
 _out_lock = threading.Lock()
 _seq = 0
@@ -74,6 +76,7 @@ class RunOpts:
     disable_ping: bool = False              # 探活不应答（busyexceed 模式）
     crash_after_handshake: bool = False     # 握手后 exit(1)
     on_ready: Optional[Callable[["Channel"], None]] = None  # 握手后回调
+    on_stream: Optional[Callable[["Stream"], None]] = None  # 数据面流回调（§3.5）
 
 
 def _next_id() -> int:
@@ -154,6 +157,9 @@ class _Runner:
             elif method == "shutdown":
                 self.respond(env.get("id"), {})
                 return
+            elif method == "$/stream.announce":
+                # 数据面开流通知（§3.5）：自动连管道 → 应答 → on_stream。
+                self._on_announce(env)
             else:
                 handler = _handlers.get(method)
                 if handler is None:
@@ -163,6 +169,28 @@ class _Runner:
                 threading.Thread(
                     target=self._invoke, args=(handler, env), daemon=True,
                 ).start()
+
+    def _on_announce(self, env: Dict[str, Any]) -> None:
+        """$/stream.announce：连管道 → 应答 → on_stream 回调（§3.5）。"""
+        from .stream import Stream, _dial  # §11.1-5 重依赖延迟导入
+        params = env.get("params") or {}
+        try:
+            conn = _dial(params.get("pipeName", ""))
+        except Exception as e:
+            self.respond_err(env.get("id"), -32603, "数据面连接失败: " + str(e))
+            return
+        self.respond(env.get("id"), {"ok": True})
+        if self.opts.on_stream is not None:
+            threading.Thread(
+                target=self.opts.on_stream,
+                args=(Stream(
+                    params.get("streamId", ""),
+                    params.get("pipeName", ""),
+                    params.get("kind", ""),
+                    params.get("maxFrameBytes", 0) or 1 << 20,
+                    conn),),
+                daemon=True,
+            ).start()
 
     def _invoke(self, handler: Callable, env: Dict[str, Any]) -> None:
         try:
@@ -298,7 +326,7 @@ def run(main: Optional[Callable[["Channel", Any], None]] = None,
             "params": {
                 "protocolVersion": 2,
                 "token": token,
-                "capabilities": [],
+                "capabilities": ["dataChannel", "busyV2"],
             },
         })
     if opts.crash_after_handshake:

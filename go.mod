@@ -8,4 +8,7 @@ require (
 	golang.org/x/sys v0.50.0
 )
 
-require github.com/qri-io/jsonpointer v0.1.1 // indirect
+require (
+	github.com/Microsoft/go-winio v0.6.2 // indirect
+	github.com/qri-io/jsonpointer v0.1.1 // indirect
+)

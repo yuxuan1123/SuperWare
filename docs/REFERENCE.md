@@ -1,15 +1,16 @@
 # REFERENCE — 生成物（勿手改）
 
 > 由 `just gen`（tools/protogen）从 `schema/rpc.schema.json` + `schema/errors.json` 生成。
-> 协议版本：2　方法：62　事件：11　错误码：24（含无数字码诊断码 2）
+> 协议版本：2　方法：63　事件：11　错误码：24（含无数字码诊断码 2）
 
 ## 方法（§5.6 宿主→内核；§5.6.2 插件↔内核）
 
 | 方法 | 方向 | 参数要点 | 结果要点 | 可返回错误 | 出处 |
 |---|---|---|---|---|---|
+| `$/stream.announce` | kernel-to-plugin | kind, maxFrameBytes, pipeName, streamId | object(任意) | — | §3.5/§5.6.2（E 段新增，文档外扩展见 PROBLEMS） |
 | `$/stream.cancel` | host-to-kernel | streamId | object(任意) | — | §5.6 |
 | `$/stream.close` | host-to-kernel | streamId | object(任意) | — | §5.6 |
-| `$/stream.open` | host-to-kernel | kind, pluginId | pipeName?, streamId | E_PLUGIN_MISSING, E_PLUGIN_STATE | §5.6 |
+| `$/stream.open` | host-to-kernel | kind, pluginId | pipeName?, streamId | E_PLUGIN_MISSING, E_PLUGIN_STATE, E_FRAME_TOO_LARGE | §5.6 |
 | `$/stream.write` | host-to-kernel | streamId, … | object(任意) | E_FRAME_TOO_LARGE | §5.6 |
 | `<functions[].method>` | kernel-to-plugin | object(任意) | object(任意) | — | §5.6.2 |
 | `command.list` | host-to-kernel | object(任意) | [commandRow] | — | §5.6 |

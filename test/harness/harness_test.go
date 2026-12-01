@@ -42,6 +42,8 @@ func TestMain(m *testing.M) {
 	graphExeDirect = filepath.Join(tmp, "graph-direct.exe")
 	// M3 C 段：模型登记 fixture（providesModels 聚合）。
 	modelExe = filepath.Join(tmp, "modelplug.exe")
+	// M3 E 段：数据面 fixture（dataChannel 声明 + announce 后写 1MB）。
+	streamExe = filepath.Join(tmp, "streamplug.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -56,6 +58,7 @@ func TestMain(m *testing.M) {
 	build(graphExeDOCX2PDF, "./examples/graphplug")
 	build(graphExeDirect, "./examples/graphplug")
 	build(modelExe, "./examples/modelplug")
+	build(streamExe, "./examples/streamplug")
 	os.Exit(m.Run())
 }
 
