@@ -2,13 +2,16 @@
 // init/validate/dev/pack/graph/migrate）。
 //
 // M0 步骤 3 交付 validate 子命令（§7.4 加载期 + 发布期规则，同一实现
-// 内核/octctl 共享 kernel/internal/validate）。
+// 内核/octctl 共享 kernel/internal/validate）；M3 B 段交付 graph 子命令
+//（§10.1 收益行：输出 mermaid 可达性地图）。
 // 用法：
 //
 //	octctl validate <manifest.json|插件目录>... [--json] [--release]
 //	octctl validate --batch <plugins-root> [--json] [--release]
+//	octctl graph <plugins-root> [--mermaid] [--path from,to]
 //
-// exit code：0 = 全部通过；1 = 存在 error 级发现；2 = 用法错误。
+// exit code：0 = 全部通过；1 = 存在 error 级发现（graph：路径不可达）；
+// 2 = 用法错误。
 package main
 
 import (
@@ -18,7 +21,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
+	"superware/kernel/internal/conversions"
+	"superware/kernel/internal/lifecycle"
 	"superware/kernel/internal/validate"
 )
 
@@ -39,6 +45,7 @@ func run(args []string) int {
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "用法: octctl validate <manifest.json|插件目录>... [--json] [--release]")
 		fmt.Fprintln(fs.Output(), "      octctl validate --batch <plugins-root> [--json] [--release]")
+		fmt.Fprintln(fs.Output(), "      octctl graph <plugins-root> [--mermaid] [--path from,to]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -52,11 +59,19 @@ func run(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	if fs.Arg(0) != "validate" {
-		fmt.Fprintf(os.Stderr, "octctl: 未知子命令 %q（M0 仅 validate，§14）\n", fs.Arg(0))
+	switch fs.Arg(0) {
+	case "validate":
+		return runValidate(fs.Args()[1:])
+	case "graph":
+		return runGraph(fs.Args()[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "octctl: 未知子命令 %q（validate/graph，§14）\n", fs.Arg(0))
 		return 2
 	}
-	rest := fs.Args()[1:]
+}
+
+func runValidate(args []string) int {
+	rest := args
 	// Go flag 包遇首个位置参数即停（非 GNU 风格）；把选项提前再解析，
 	// 允许 `octctl validate a.json --json` 与 `octctl validate --json a.json` 两种写法。
 	rest = reorderFlags(rest)
@@ -106,6 +121,165 @@ func run(args []string) int {
 		}
 	}
 	return 0
+}
+
+// runGraph：转化域图视图（§10.1 收益行「octctl graph 输出 mermaid」）。
+// 静态聚合 plugins-root 下全部 manifest.conversions（与内核登记聚合同源
+// conversions.BuildEdges），不经运行时 RPC。
+func runGraph(args []string) int {
+	fs := flag.NewFlagSet("octctl graph", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	mermaid := fs.Bool("mermaid", false, "输出 mermaid 文本（§10.1）")
+	path := fs.String("path", "", "查询最短路径（from,to）")
+	// Go flag 在首个位置参数后停止解析：把 <plugins-root> 统一挪到尾部，
+	// 使「graph <root> --mermaid」与「graph --mermaid <root>」两种写法都可用。
+	args = reorderFlagsLast(args)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(fs.Output(), "用法: octctl graph <plugins-root> [--mermaid] [--path from,to]")
+		return 2
+	}
+	root := fs.Arg(0)
+	decls, err := loadGraphDecls(root)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "octctl:", err)
+		return 2
+	}
+	g := conversions.NewGraph()
+	g.Replace(conversions.BuildEdges(decls, func(f string, a ...any) {
+		fmt.Fprintf(os.Stderr, "octctl: "+f+"\n", a...)
+	}))
+	if *path != "" {
+		parts := strings.SplitN(*path, ",", 2)
+		if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+			fmt.Fprintln(os.Stderr, "octctl: --path 需要 from,to 两段")
+			return 2
+		}
+		p := g.Path(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
+		if !p.Found {
+			fmt.Fprintf(os.Stderr, "octctl: %s→%s 不可达\n", parts[0], parts[1])
+			return 1
+		}
+		if p.InPlace {
+			fmt.Printf("%s→%s: 原地（无需转换）\n", parts[0], parts[1])
+			return 0
+		}
+		fmt.Printf("%s→%s totalEstMs=%d\n", parts[0], parts[1], p.TotalMs)
+		for i, h := range p.Hops {
+			fmt.Printf("  %d. %s→%s  %s/%s  estMs=%d\n",
+				i+1, h.From, h.To, h.PluginID, h.Method, h.EstMs)
+		}
+		return 0
+	}
+	if *mermaid {
+		printMermaid(g)
+		return 0
+	}
+	printGraphText(g)
+	return 0
+}
+
+// reorderFlagsLast 把「flag 及其绑定值」保持相邻地排到位置参数之前
+//（Go flag 解析在首个位置参数处停止，重排后两种参数顺序都可用）。
+func reorderFlagsLast(args []string) []string {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") && !strings.Contains(a, "=") &&
+			i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			// --path md,pdf：值与 flag 绑定，一并前置。
+			flags = append(flags, a, args[i+1])
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return append(flags, pos...)
+}
+
+// loadGraphDecls 读 plugins-root 下全部 manifest.conversions（宽松解析）。
+func loadGraphDecls(root string) ([]conversions.PluginDecl, error) {
+	dirs := pluginDirs(root)
+	if len(dirs) == 0 {
+		return nil, fmt.Errorf("%s 下未发现 plugins/*/manifest.json", root)
+	}
+	var decls []conversions.PluginDecl
+	for _, d := range dirs {
+		mf, err := lifecycle.LoadManifest(d)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "octctl: %s manifest 解析失败（跳过）: %v\n", d, err)
+			continue
+		}
+		convs := make([]conversions.ConvDecl, 0, len(mf.Conversions))
+		for _, c := range mf.Conversions {
+			convs = append(convs, conversions.ConvDecl{
+				From:               c.From,
+				To:                 c.To,
+				Method:             c.Method,
+				RequiresCapability: c.RequiresCapability,
+				CostMs:             c.CostMs,
+				Cacheable:          c.Cacheable,
+			})
+		}
+		decls = append(decls, conversions.PluginDecl{ID: mf.ID, Conversions: convs})
+	}
+	return decls, nil
+}
+
+// printMermaid 输出 mermaid 文本（§10.1 可达性地图）。
+func printMermaid(g *conversions.Graph) {
+	fmt.Println("```mermaid")
+	fmt.Println("graph LR")
+	for _, n := range g.Nodes() {
+		fmt.Printf("    %s[\"%s (%s)\"]\n", mermaidID(n.Format), n.Format, n.Family)
+	}
+	for _, e := range g.Edges() {
+		label := fmt.Sprintf("%s/%s %dms", e.PluginID, e.Method, e.CostMs)
+		if e.Type == conversions.EdgeCapability {
+			label = fmt.Sprintf("%s（能力边 %s）", label, e.RequiresCapability)
+		} else if e.Type == conversions.EdgeComposite {
+			label = fmt.Sprintf("%s（复合 %s）", label, e.RequiresCapability)
+		}
+		if e.Cacheable {
+			label += " [cache]"
+		}
+		fmt.Printf("    %s -->|\"%s\"| %s\n", mermaidID(e.From), label, mermaidID(e.To))
+	}
+	fmt.Println("```")
+}
+
+// mermaidID 把格式名转 mermaid 节点 id（去点等特殊字符）。
+func mermaidID(f string) string {
+	return "f_" + strings.NewReplacer(".", "_", "-", "_").Replace(f)
+}
+
+// printGraphText 人读节点/边列表。
+func printGraphText(g *conversions.Graph) {
+	fmt.Println("节点:")
+	for _, n := range g.Nodes() {
+		fmt.Printf("  %-12s %s\n", n.Format, n.Family)
+	}
+	fmt.Println("边:")
+	for _, e := range g.Edges() {
+		fmt.Printf("  %-8s → %-8s %-20s %-8s %5dms",
+			e.From, e.To, e.PluginID, e.Method, e.CostMs)
+		switch e.Type {
+		case conversions.EdgeCapability:
+			fmt.Printf("  能力边(%s)", e.RequiresCapability)
+		case conversions.EdgeComposite:
+			fmt.Printf("  复合(%s)", e.RequiresCapability)
+		}
+		if e.Cacheable {
+			fmt.Print("  [cache]")
+		}
+		fmt.Println()
+	}
 }
 
 // validatePath 校验一个路径（文件 → 纯结构；目录 → 带存在性规则）。

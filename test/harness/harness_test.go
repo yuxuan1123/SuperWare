@@ -36,6 +36,10 @@ func TestMain(m *testing.M) {
 	defer os.RemoveAll(tmp)
 	octdExe = filepath.Join(tmp, "octd.exe")
 	goExe = filepath.Join(tmp, "oct.hello-go.exe")
+	// M3 B 段：转化域 graph 三插件（同一源码 graphplug 按 exe 名扮演三角色）。
+	graphExeMD2DOCX = filepath.Join(tmp, "graph-md2docx.exe")
+	graphExeDOCX2PDF = filepath.Join(tmp, "graph-docx2pdf.exe")
+	graphExeDirect = filepath.Join(tmp, "graph-direct.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -46,6 +50,9 @@ func TestMain(m *testing.M) {
 	}
 	build(octdExe, "./kernel/cmd/octd")
 	build(goExe, "./examples/hello-go")
+	build(graphExeMD2DOCX, "./examples/graphplug")
+	build(graphExeDOCX2PDF, "./examples/graphplug")
+	build(graphExeDirect, "./examples/graphplug")
 	os.Exit(m.Run())
 }
 

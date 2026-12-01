@@ -20,9 +20,12 @@ import (
 // ---- 全局构建产物（TestMain 一次构建，所有用例共享）----
 
 var (
-	repoRoot string
-	octdExe  string
-	goExe    string
+	repoRoot         string
+	octdExe          string
+	goExe            string
+	graphExeMD2DOCX  string
+	graphExeDOCX2PDF string
+	graphExeDirect   string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。
@@ -51,6 +54,8 @@ type envelope struct {
 		Msg  string `json:"message"`
 		Data struct {
 			Diag string `json:"diag"`
+			// Hop 多跳编排失败跳序号（§10.2 data.hop 为 integer，0-based 对应 path.hops 下标）。
+			Hop *int `json:"hop"`
 		} `json:"data"`
 	} `json:"error"`
 	Params json.RawMessage `json:"params"`

@@ -4,7 +4,7 @@
 //
 //  1. browser-window   §12.2 MUST：禁散写 new BrowserWindow（唯一窗口工厂 windows.ts）。
 //  2. csp-exact        §12.2：windows.ts 的 CSP 常量与文档原串精确一致；CSP 头/指令不得散写。
-//  3. line-limit       §12.1 每文件 <500 行：ui/** + kernel/**（测试/生成物/M1 遗留豁免，见下）。
+//  3. line-limit       §12.1 每文件 <500 行：ui/** + kernel/**（测试/生成物豁免，见下）。
 //  4. sections-derived §12.4 末行：sections-derived.ts 与 sections.ts 一致（exec sectionsgen check）。
 //  5. color-font       §12.15/§12.6 U1：令牌白名单外禁色值字面量（#hex/rgba/hsla）与字号散写。
 //  6. token-placement  HANDOFF §1 三 token 分置：randomBytes 仅 frame.ts；OCT_CHANNEL_TOKEN

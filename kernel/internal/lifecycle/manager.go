@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"superware/kernel/internal/conversions"
 	"superware/kernel/internal/errs"
 	"superware/kernel/internal/logx"
 	"superware/kernel/internal/perms"
@@ -37,6 +38,10 @@ type Manager struct {
 	// emit 事件广播出口（ipc 注册回调）。
 	emit func(protocol.EventParams)
 
+	// graph 转化域图（§10.1：登记时聚合，热插拔即时反映）与结果缓存（§10.3）。
+	graph *conversions.Graph
+	cache *conversions.Cache
+
 	mu         sync.Mutex
 	plugins    map[string]*Plugin
 	installing map[string]bool // deps 后台安装中（防重复拉起，§8.3）
@@ -54,6 +59,8 @@ func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
 		res:        res,
 		log:        log,
 		emit:       emit,
+		graph:      conversions.NewGraph(),
+		cache:      conversions.NewCache(filepath.Join(root, "state", "cache", "conversions")),
 		plugins:    map[string]*Plugin{},
 		installing: map[string]bool{},
 	}
@@ -106,7 +113,7 @@ func (m *Manager) RegisterAll() error {
 			mf.ID, mf.Type, mf.LoadMode, len(mf.Permissions))
 	}
 	// registry 落盘登记信息（manifestHash 防篡改，§6.8）。
-	return m.reg.Mutate(func(data *registry.Data) error {
+	if err := m.reg.Mutate(func(data *registry.Data) error {
 		for id, p := range m.plugins {
 			rec := data.Plugins[id]
 			rec.Path = p.Dir
@@ -121,7 +128,13 @@ func (m *Manager) RegisterAll() error {
 			data.Plugins[id] = rec
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	// §10.1：登记时聚合全部 conversions 边（热插拔即时反映由 rebuildGraphLocked
+	// 重建保证；调用方已持 m.mu）。
+	m.rebuildGraphLocked()
+	return nil
 }
 
 // StartAll 按 load_mode 并行启动（§6.1 ⑩：always/prewarm 启动；lazy 首次调用拉起）。

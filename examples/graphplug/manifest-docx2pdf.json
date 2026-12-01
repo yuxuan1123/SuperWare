@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "id": "conv.docx2pdf",
+  "name": "Conv docx2pdf",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "graph-docx2pdf.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m3"],
+  "permissions": ["file_read"],
+  "functions": [
+    {
+      "name": "conv.docx2pdf.convert",
+      "method": "convert",
+      "desc": "docx→pdf 转化边（M3 B 段图服务 fixture）"
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 3000
+  },
+  "conversions": [
+    {
+      "from": ["docx"],
+      "to": ["pdf"],
+      "method": "convert",
+      "cacheable": false
+    }
+  ]
+}

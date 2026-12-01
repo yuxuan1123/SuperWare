@@ -494,8 +494,18 @@
   "registry.call": {
     "additionalProperties": false,
     "properties": {
+      "from": {
+        "description": "graph 模式：源格式（路由层校验必填）",
+        "type": "string"
+      },
+      "graph": {
+        "description": "M3 B 段多跳编排（§10.1）；与 name 互斥（互斥由路由层校验）",
+        "enum": [
+          "shortest"
+        ]
+      },
       "name": {
-        "description": "被调函数名（functions 注册表）",
+        "description": "被调函数名（functions 注册表；graph 模式不使用，M4）",
         "type": "string"
       },
       "params": {
@@ -505,10 +515,13 @@
       "timeoutMs": {
         "minimum": 0,
         "type": "integer"
+      },
+      "to": {
+        "description": "graph 模式：目标格式（路由层校验必填）",
+        "type": "string"
       }
     },
     "required": [
-      "name",
       "params"
     ],
     "type": "object"

@@ -265,6 +265,60 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 			return nil, e
 		}
 		return respondOK(env.ID, json.RawMessage(result)), nil
+	// ---- M3 B 段：转化域图（§10.1/§10.2）----
+	case "registry.graph.nodes":
+		return respondOK(env.ID, map[string]any{"nodes": s.mgr.GraphNodes()}), nil
+	case "registry.graph.edges":
+		return respondOK(env.ID, map[string]any{"edges": s.mgr.GraphEdges()}), nil
+	case "registry.graph.path":
+		var gp struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		}
+		_ = json.Unmarshal(env.Params, &gp)
+		path := s.mgr.GraphPath(gp.From, gp.To)
+		if !path.Found {
+			return respondOK(env.ID, map[string]any{
+				"hops": []any{}, "totalEstMs": 0, "inPlace": false, "found": false,
+			}), nil
+		}
+		return respondOK(env.ID, map[string]any{
+			"hops": path.Hops, "totalEstMs": path.TotalMs,
+			"inPlace": path.InPlace, "found": true,
+		}), nil
+	case "registry.graph.reachable":
+		var gr struct {
+			From string `json:"from"`
+		}
+		_ = json.Unmarshal(env.Params, &gr)
+		return respondOK(env.ID, map[string]any{
+			"from": gr.From, "to": s.mgr.GraphReachable(gr.From),
+		}), nil
+	case "registry.call":
+		// graph:"shortest" 多跳编排（§10.1，M3 B 段）；name 模式（functions
+		// 注册表跨插件调用）挂 M4，继续 -32601。
+		var rc struct {
+			Name      string          `json:"name"`
+			Params    json.RawMessage `json:"params"`
+			TimeoutMs int64           `json:"timeoutMs"`
+			Graph     string          `json:"graph"`
+			From      string          `json:"from"`
+			To        string          `json:"to"`
+		}
+		_ = json.Unmarshal(env.Params, &rc)
+		if rc.Graph != "shortest" {
+			return nil, errs.MethodNotFound(env.Method)
+		}
+		if rc.From == "" || rc.To == "" {
+			return nil, errs.InvalidParams("registry.call graph 模式需 from/to")
+		}
+		result, hops, cached, e := s.mgr.CallGraph(rc.From, rc.To, rc.Params, rc.TimeoutMs)
+		if e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, map[string]any{
+			"result": json.RawMessage(result), "path": hops, "cached": cached,
+		}), nil
 	default:
 		return nil, errs.MethodNotFound(env.Method)
 	}

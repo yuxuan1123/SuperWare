@@ -368,11 +368,14 @@
       "direction": "host-to-kernel",
       "params": {
         "type": "object",
-        "required": ["name", "params"],
+        "required": ["params"],
         "properties": {
-          "name": { "type": "string", "description": "被调函数名（functions 注册表）" },
+          "name": { "type": "string", "description": "被调函数名（functions 注册表；graph 模式不使用，M4）" },
           "params": { "type": "object", "additionalProperties": true },
-          "timeoutMs": { "type": "integer", "minimum": 0 }
+          "timeoutMs": { "type": "integer", "minimum": 0 },
+          "graph": { "enum": ["shortest"], "description": "M3 B 段多跳编排（§10.1）；与 name 互斥（互斥由路由层校验）" },
+          "from": { "type": "string", "description": "graph 模式：源格式（路由层校验必填）" },
+          "to": { "type": "string", "description": "graph 模式：目标格式（路由层校验必填）" }
         },
         "additionalProperties": false
       },

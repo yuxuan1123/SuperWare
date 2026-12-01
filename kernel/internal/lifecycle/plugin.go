@@ -157,6 +157,10 @@ func (p *Plugin) OnCrash(detail string) {
 		diag = "crashed"
 	}
 	p.killDiag = ""
+	// 崩溃即会话终结：立即 Close 旧会话，让在途 Session.Call 的 closed 分支
+	// 秒回（否则只能等 ctx 超时，把本应 E_PLUGIN_CRASHED 的失败拖成
+	// E_TIMEOUT——M3 B 段 HopFailure 用例实测定位的 20s 挂起链）。
+	p.closeSession()
 	p.audit(diag, detail)
 	p.mgr.log.WarnFields(map[string]any{"pluginId": p.ID, "diag": diag},
 		"插件 %s 退出：%s（%s）", p.ID, diag, detail)

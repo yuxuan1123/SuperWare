@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "id": "conv.md2pdf-direct",
+  "name": "Conv md2pdf direct",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "graph-direct.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m3"],
+  "permissions": ["file_read"],
+  "functions": [
+    {
+      "name": "conv.md2pdf-direct.convert",
+      "method": "convert",
+      "desc": "md→pdf 直连边（costMs 5000：让 Dijkstra 选两跳 1050 最短）"
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 3000
+  },
+  "conversions": [
+    {
+      "from": ["md"],
+      "to": ["pdf"],
+      "method": "convert",
+      "costMs": 5000,
+      "cacheable": false
+    }
+  ]
+}

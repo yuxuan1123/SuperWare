@@ -52,7 +52,7 @@
 | `plugin.setSettings` | host-to-kernel | pluginId, settings | object(任意) | E_PLUGIN_MISSING | §5.6 |
 | `plugin.start` | host-to-kernel | pluginId, profile? | state | E_PLUGIN_MISSING, E_PLUGIN_STATE, E_DEPS_MISSING | §5.6 |
 | `plugin.stop` | host-to-kernel | graceMs?, pluginId | state | E_PLUGIN_MISSING | §5.6 |
-| `registry.call` | host-to-kernel | name, params, timeoutMs? | object(任意) | E_TIMEOUT, E_PLUGIN_DOWN, E_PLUGIN_MISSING | §5.6 |
+| `registry.call` | host-to-kernel | from?, graph?, name?, params, timeoutMs?, to? | object(任意) | E_TIMEOUT, E_PLUGIN_DOWN, E_PLUGIN_MISSING | §5.6 |
 | `registry.capabilities.list` | host-to-kernel | object(任意) | [capabilityView] | — | §5.6 |
 | `registry.graph.edges` | host-to-kernel | from?, to? | object(任意) | — | §5.6 |
 | `registry.graph.nodes` | host-to-kernel | from?, to? | object(任意) | — | §5.6 |
