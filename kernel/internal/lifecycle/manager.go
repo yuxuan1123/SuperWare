@@ -17,6 +17,7 @@ import (
 	"superware/kernel/internal/conversions"
 	"superware/kernel/internal/errs"
 	"superware/kernel/internal/logx"
+	"superware/kernel/internal/models"
 	"superware/kernel/internal/perms"
 	"superware/kernel/internal/registry"
 	"superware/kernel/internal/resources"
@@ -42,6 +43,10 @@ type Manager struct {
 	graph *conversions.Graph
 	cache *conversions.Cache
 
+	// models 模型登记视图（§9.5 聚合 + pin）与生效 models-root（§9.7）。
+	models     *models.Store
+	modelsRoot models.Root
+
 	mu         sync.Mutex
 	plugins    map[string]*Plugin
 	installing map[string]bool // deps 后台安装中（防重复拉起，§8.3）
@@ -51,7 +56,7 @@ type Manager struct {
 func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
 	rt *runtime.Manager, res *resources.Manager, log *logx.Logger,
 	emit func(protocol.EventParams)) *Manager {
-	return &Manager{
+	m := &Manager{
 		root:       root,
 		reg:        reg,
 		gate:       gate,
@@ -61,9 +66,12 @@ func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
 		emit:       emit,
 		graph:      conversions.NewGraph(),
 		cache:      conversions.NewCache(filepath.Join(root, "state", "cache", "conversions")),
+		models:     models.NewStore(func(f string, a ...any) { log.Warnf("models: "+f, a...) }),
 		plugins:    map[string]*Plugin{},
 		installing: map[string]bool{},
 	}
+	m.modelsRoot = m.resolveModelsRoot()
+	return m
 }
 
 // RegisterAll 扫描 plugins/，严格解析 manifest，登记（不探测依赖，§6.1 ⑧）。
@@ -134,6 +142,8 @@ func (m *Manager) RegisterAll() error {
 	// §10.1：登记时聚合全部 conversions 边（热插拔即时反映由 rebuildGraphLocked
 	// 重建保证；调用方已持 m.mu）。
 	m.rebuildGraphLocked()
+	// §9.5：登记时聚合全部 providesModels（宿主登记；同上热插拔语义）。
+	m.rebuildModelsLocked()
 	return nil
 }
 

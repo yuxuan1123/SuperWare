@@ -136,7 +136,10 @@ A 段先行理由：M3 每一段都要改 lifecycle/manifest，先把超限文�
 | `kernel/internal/config/config.go`（改） | Config 增 ModelsRoot（运行时经 config.get/set 覆盖，不占命令行） |
 | `kernel/internal/ipc/server.go`（改） | route 增 registry.models.list/pin、config.get/set |
 | `kernel/internal/validate/validate.go`（改） | models 路径归属语义校验（相对 models-root 或插件内相对，§9.7 末行） |
-| `test/fixtures/manifest-negative/models-path-abs`（新） | 负例：providesModels.path 绝对/盘符开头 → exit 1（CI 负例循环自动纳入） |
+| `kernel/internal/models/classify.go`+`classify_test.go`（新） | ClassifyModelPath 归属判定纯函数（裁决方案 B 单一来源，validate ⑧ 与 D 段 ResolveModelPath 共用） |
+| `test/fixtures/manifest-negative/models-path-escape`（新） | 负例：providesModels.path `../` 越界 → exit 1（CI 负例循环自动纳入） |
+| `test/fixtures/manifest-negative/abs-path`（复用，M1 已建） | 负例：providesModels.path 盘符绝对 → exit 1（裁决：复用，不新建 models-path-abs） |
+| `examples/modelplug/manifest-models.json`（改） | ocr-det/ocr-rec path 改 `./` 前缀（裁决补充 ① 正例，octctl release 校验 PASS） |
 | `test/harness/*_test.go`（新用例） | models-list 聚合用例 + pin 覆盖 default + config.set modelsRoot 重解析 |
 | `docs/PROBLEMS.md`（改） | 路径归属判定为文档外扩展（§9.7 未定义歧义路径的裁决） |
 
@@ -145,12 +148,12 @@ A 段先行理由：M3 每一段都要改 lifecycle/manifest，先把超限文�
 
 ### 完成判据
 
-- [ ] root_test 全绿：四级优先级逐级断言（config > env > 程序目录 > 迁移映射）
-- [ ] registry_test 全绿：聚合/companion 不占能力上限/default 唯一/fallbacks 链/pin 持久化
-- [ ] harness `models-list`：装配带 providesModels 的 fixture → list 条目字段齐全（quant/state）
-- [ ] harness `models-pin`：pin 后 default 解析变化（§9.5 优先级第 1 档生效）
-- [ ] 负例 `models-path-abs` exit 1 且 CI verify 负例循环通过
-- [ ] §18 验收行「无绝对路径 CI 检查」✅（在既有 release ⑧ 基础上扩展语义校验）
+- [x] root_test 全绿：四级优先级逐级断言（config > env > 程序目录 > 迁移映射）
+- [x] registry_test 全绿：聚合/companion 不占能力上限/default 唯一/fallbacks 链/pin 持久化
+- [x] harness `models-list`：装配带 providesModels 的 fixture → list 条目字段齐全（quant/state）
+- [x] harness `models-pin`：pin 后 default 解析变化（§9.5 优先级第 1 档生效）
+- [x] 负例 exit 1：`models-path-escape`（新，`../` 越界）+ `abs-path`（复用，盘符）本机负例循环 10/10；CI verify 负例循环目录扫描自动纳入
+- [x] §18 验收行「无绝对路径 CI 检查」✅（release ⑧ 经 ClassifyModelPath 单一来源扩展语义校验；`./` 正例 octctl release 实测 PASS）
 
 ---
 

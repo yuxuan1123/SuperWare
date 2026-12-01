@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 2,
+  "id": "oct.models-fixture",
+  "name": "Models Fixture",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "modelplug.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m3"],
+  "permissions": [],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 3000
+  },
+  "providesModels": [
+    {
+      "id": "qwen2.5:7b",
+      "capability": "translate",
+      "backend": "ollama",
+      "path": "qwen2.5-7b/q4_K_M/",
+      "quant": "q4_K_M",
+      "languages": ["zh", "en"],
+      "minVramGB": 6,
+      "coldStartMs": 15000,
+      "qualityTier": "hq",
+      "default": true,
+      "fallbacks": ["qwen2.5:3b"],
+      "companion": false,
+      "downloadUrl": "https://example.com/qwen2.5-7b-q4_K_M.gguf",
+      "downloadSha256": ""
+    },
+    {
+      "id": "qwen2.5:3b",
+      "capability": "translate",
+      "backend": "ollama",
+      "path": "qwen2.5-3b/q4_K_M/",
+      "quant": "q4_K_M",
+      "minVramGB": 4,
+      "coldStartMs": 9000,
+      "default": false,
+      "fallbacks": [],
+      "companion": false,
+      "downloadUrl": "",
+      "downloadSha256": ""
+    },
+    {
+      "id": "ocr-det",
+      "capability": "ocr",
+      "backend": "onnx",
+      "path": "./ocr/det/",
+      "quant": "fp32",
+      "coldStartMs": 3000,
+      "default": false,
+      "fallbacks": [],
+      "companion": true,
+      "downloadUrl": "",
+      "downloadSha256": ""
+    },
+    {
+      "id": "ocr-rec",
+      "capability": "ocr",
+      "backend": "onnx",
+      "path": "./ocr/rec/",
+      "quant": "fp32",
+      "coldStartMs": 3000,
+      "default": true,
+      "fallbacks": [],
+      "companion": false,
+      "downloadUrl": "",
+      "downloadSha256": ""
+    }
+  ]
+}

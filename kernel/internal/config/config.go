@@ -24,6 +24,7 @@ type Config struct {
 	Portable    bool   // 便携模式（§15.3）
 	ShowVersion bool
 	DepsIndex   string // §8.3 deps.index 镜像源；M1 经环境变量 OCT_DEPS_INDEX 注入（文档外扩展，宿主设置项随 M2）
+	ModelsRoot  string // §9.7 四级序第一档：config/user-settings.json 的 modelsRoot（空 = 未设；运行时经 config.set 覆盖）
 }
 
 // Parse 解析命令行参数并规范化 Root 为绝对路径。
@@ -55,6 +56,12 @@ func Parse(args []string) (*Config, error) {
 		return nil, fmt.Errorf("config: root 绝对化: %w", err)
 	}
 	cfg.Root = abs
+	// §9.7 第一档：用户设置 modelsRoot（config/user-settings.json）。
+	if us, err := LoadUserSettings(cfg.Root); err == nil {
+		if s, ok := us["modelsRoot"].(string); ok {
+			cfg.ModelsRoot = s
+		}
+	}
 	return cfg, nil
 }
 

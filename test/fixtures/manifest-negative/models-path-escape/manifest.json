@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture.models-path-escape",
+  "name": "Models Path Escape",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "providesModels": [
+    {
+      "id": "model-escape",
+      "capability": "translate",
+      "backend": "ollama",
+      "path": "../outside/model.gguf"
+    }
+  ]
+}

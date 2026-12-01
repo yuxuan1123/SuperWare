@@ -19,6 +19,7 @@ import (
 
 	"github.com/qri-io/jsonschema"
 
+	"superware/kernel/internal/models"
 	"superware/kernel/internal/watch"
 	"superware/kernel/pkg/protocol"
 )
@@ -272,7 +273,12 @@ func applyReleaseRules(res *Result, doc *manifestDoc, raw []byte) {
 		checkRel(p.Entry, fmt.Sprintf("/profiles/%s/entry", name))
 	}
 	for i, m := range doc.ProvidesModels {
-		checkRel(m.Path, fmt.Sprintf("/providesModels/%d/path", i))
+		// §9.7 归属语义（拍板方案 B）：默认相对 models-root；./ 插件内相对；
+		// 绝对/越界拒绝。判定单一来源 = models.ClassifyModelPath（D 段
+		// ResolveModelPath 复用同一函数，禁止漂移）。
+		if _, err := models.ClassifyModelPath(m.Path); err != nil {
+			res.AddError(fmt.Sprintf("/providesModels/%d/path", i), err.Error())
+		}
 	}
 	for i, l := range doc.NativeLibs {
 		// env: 前缀是环境变量引用（§7.2 样例 env:ORT_PATH），非绝对路径。

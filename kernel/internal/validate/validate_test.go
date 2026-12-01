@@ -180,6 +180,43 @@ func TestReleaseAbsolutePath(t *testing.T) {
 	}
 }
 
+// TestModelPathClassifyRelease 归属语义（§9.7 + 裁决方案 B）正反例：
+// 默认相对 / ./ 插件内相对合法；越界拒绝；判定单一来源 = models.ClassifyModelPath。
+func TestModelPathClassifyRelease(t *testing.T) {
+	model := func(path string) map[string]any {
+		return map[string]any{"id": "qwen", "capability": "translate", "backend": "ollama", "path": path}
+	}
+	ok := []string{
+		"qwen2.5-7b/q4_K_M/", // 默认相对 models-root
+		"./models/det.onnx",  // ./ 插件内相对（拍板补充 ① 正例）
+		`.\models\det.onnx`,  // .\ 等价
+		"a/../b",             // 段内往返归一化仍在根内
+		"env:ORT_PATH",       // env: 放行（语义挂后续里程碑待议）
+	}
+	for _, p := range ok {
+		m := baseManifest()
+		m["providesModels"] = []map[string]any{model(p)}
+		if res := ValidateDir(writeManifest(t, m), ModeRelease); res.HasError() {
+			t.Fatalf("合法归属 %q 被拒: %+v", p, res.Errors())
+		}
+	}
+	bad := []string{
+		"../models/x",  // 越出 models-root
+		"./../models/x", // 越出插件目录
+		"a/../../x",    // 深层越界
+		"C:/w/x",       // 盘符
+		"/w/x",         // 根
+		`\\srv\share`,  // UNC
+	}
+	for _, p := range bad {
+		m := baseManifest()
+		m["providesModels"] = []map[string]any{model(p)}
+		if res := ValidateDir(writeManifest(t, m), ModeRelease); !res.HasError() {
+			t.Fatalf("非法归属 %q 未被拒绝", p)
+		}
+	}
+}
+
 func TestNativeLibsSha256Required(t *testing.T) {
 	m := baseManifest()
 	m["nativeLibs"] = []map[string]any{{"path": "env:ORT_PATH"}}

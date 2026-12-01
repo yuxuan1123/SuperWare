@@ -286,7 +286,7 @@
           "id": { "type": "string" },
           "capability": { "type": "string", "description": "能力维度，如 translate（§7.5：只写能力，不写 endpoint）" },
           "backend": { "type": "string" },
-          "path": { "type": "string", "description": "★ 只允许相对 models-root（§9.7）" },
+          "path": { "type": "string", "description": "★ 路径归属（§9.7，裁决方案 B）：默认相对 models-root；`./` 或 `.\\` 开头 = 插件内相对——插件目录 = manifest 所在目录（打包后 manifest 位于子目录时以 manifest 所在目录为准）；绝对路径（盘符/根/UNC）与 `..` 越出归属根均拒绝；`env:` 前缀暂放行（语义待议，见 PROBLEMS）" },
           "quant": { "type": "string", "description": "量化档位（§7.2）；宿主按显存选择量化变体（§9.5 解析优先级）" },
           "languages": { "type": "array", "items": { "type": "string" } },
           "minVramGB": { "type": "number", "minimum": 0 },

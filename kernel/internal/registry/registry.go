@@ -48,10 +48,13 @@ type ResourceRec struct {
 }
 
 // Data 是 registry.json 全量结构（§6.8）。
+// ModelPins 是 §9.5 用户 pin 的持久化（文档外扩展：§6.8 未列该段，向后兼容
+// 可选字段，schemaVersion 不升——PROBLEMS 已登记）。
 type Data struct {
 	SchemaVersion int                    `json:"schemaVersion"`
 	Plugins       map[string]PluginRec   `json:"plugins"`
 	Resources     map[string]ResourceRec `json:"resources"`
+	ModelPins     map[string]string      `json:"modelPins,omitempty"`
 }
 
 // Registry 是 registry.json 的独占访问入口（§6.8：唯一写入方 = octd）。
@@ -154,6 +157,10 @@ func (r *Registry) Snapshot() Data {
 		SchemaVersion: r.data.SchemaVersion,
 		Plugins:       make(map[string]PluginRec, len(r.data.Plugins)),
 		Resources:     make(map[string]ResourceRec, len(r.data.Resources)),
+		ModelPins:     make(map[string]string, len(r.data.ModelPins)),
+	}
+	for k, v := range r.data.ModelPins {
+		d.ModelPins[k] = v
 	}
 	for k, v := range r.data.Plugins {
 		rec := v

@@ -319,6 +319,42 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 		return respondOK(env.ID, map[string]any{
 			"result": json.RawMessage(result), "path": hops, "cached": cached,
 		}), nil
+	case "registry.models.list":
+		// §5.6：模型条目全量视图（§9.5 聚合；C 段）。
+		return respondOK(env.ID, s.mgr.ModelsList()), nil
+	case "registry.models.pin":
+		// §9.5 第一档：用户 pin，持久化 registry.json（C 段）。
+		var mp struct {
+			Capability string `json:"capability"`
+			ModelID    string `json:"modelId"`
+		}
+		_ = json.Unmarshal(env.Params, &mp)
+		if e := s.mgr.PinModel(mp.Capability, mp.ModelID); e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, map[string]any{}), nil
+	case "config.get":
+		// §5.6：config 键读（C 段范围 = modelsRoot）。
+		var cg struct {
+			Key string `json:"key"`
+		}
+		_ = json.Unmarshal(env.Params, &cg)
+		v, e := s.mgr.GetConfig(cg.Key)
+		if e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, map[string]any{"value": v}), nil
+	case "config.set":
+		// §5.6：config 键写（C 段范围 = modelsRoot；set 触发 §9.7 重解析 + 迁移登记）。
+		var cs struct {
+			Key   string `json:"key"`
+			Value any    `json:"value"`
+		}
+		_ = json.Unmarshal(env.Params, &cs)
+		if e := s.mgr.SetConfig(cs.Key, cs.Value); e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, map[string]any{}), nil
 	default:
 		return nil, errs.MethodNotFound(env.Method)
 	}

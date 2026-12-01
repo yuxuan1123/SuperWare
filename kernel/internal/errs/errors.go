@@ -114,6 +114,11 @@ func Timeout(msg string) *Error {
 	return New(protocol.CodeETimeout, protocol.DiagETimeout, msg)
 }
 
+// IO：IO 错误（§5.8；内核持久化失败等）。
+func IO(msg string) *Error {
+	return New(protocol.CodeEIo, protocol.DiagEIo, msg)
+}
+
 // HandshakeTimeout：5s 无合法握手，终止并按策略重试（§5.3/§5.8）。
 func HandshakeTimeout(id string) *Error {
 	return New(protocol.CodeEHandshakeTimeout, protocol.DiagEHandshakeTimeout,

@@ -26,6 +26,7 @@ var (
 	graphExeMD2DOCX  string
 	graphExeDOCX2PDF string
 	graphExeDirect   string
+	modelExe         string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。

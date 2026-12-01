@@ -40,6 +40,8 @@ func TestMain(m *testing.M) {
 	graphExeMD2DOCX = filepath.Join(tmp, "graph-md2docx.exe")
 	graphExeDOCX2PDF = filepath.Join(tmp, "graph-docx2pdf.exe")
 	graphExeDirect = filepath.Join(tmp, "graph-direct.exe")
+	// M3 C 段：模型登记 fixture（providesModels 聚合）。
+	modelExe = filepath.Join(tmp, "modelplug.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -53,6 +55,7 @@ func TestMain(m *testing.M) {
 	build(graphExeMD2DOCX, "./examples/graphplug")
 	build(graphExeDOCX2PDF, "./examples/graphplug")
 	build(graphExeDirect, "./examples/graphplug")
+	build(modelExe, "./examples/modelplug")
 	os.Exit(m.Run())
 }
 
