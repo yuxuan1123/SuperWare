@@ -66,12 +66,12 @@ A 段先行理由：M3 每一段都要改 lifecycle/manifest，先把超限文�
 
 ### 完成判据
 
-- [ ] `go vet ./... && go test ./...`（含 race）全绿，行为零回归（拆分不改逻辑）
-- [ ] `just ui-check` 全绿且行数白名单豁免清零（uicheck ③零豁免）
-- [ ] lifecycle 全部 .go 文件 <500 行（uicheck 实测通过）
-- [ ] harness `TestContractMatrix` 全过（拆分后进程管理路径回归）
-- [ ] `just gen` 零漂移（schema 未动也应干净）
-- [ ] PROBLEMS「manager/plugin 超限」条关闭，带 commit
+- [x] `go vet ./... && go test ./...`（含 race）全绿，行为零回归（拆分不改逻辑）
+- [x] `just ui-check` 全绿且行数白名单豁免清零（uicheck ③零豁免）
+- [x] lifecycle 全部 .go 文件 <500 行（uicheck 实测通过）
+- [x] harness `TestContractMatrix` 全过（拆分后进程管理路径回归）
+- [x] `just gen` 零漂移（schema 未动也应干净）
+- [x] PROBLEMS「manager/plugin 超限」条关闭，带 commit
 
 ---
 
@@ -102,15 +102,15 @@ A 段先行理由：M3 每一段都要改 lifecycle/manifest，先把超限文�
 
 ### 完成判据
 
-- [ ] graph_test 全绿：边三型分类、Dijkstra 最短路径、可达集、原地边（能力边）不产生格式可达性
-- [ ] cache_test 全绿：内容 sha256 key、TTL 过期、LRU 上限、命中 `{cached:true}`
-- [ ] harness `graph-path` 用例：两/三插件链式 conversions（**中间跳 lazy 插件**）→
+- [x] graph_test 全绿：边三型分类、Dijkstra 最短路径、可达集、原地边（能力边）不产生格式可达性
+- [x] cache_test 全绿：内容 sha256 key、TTL 过期、LRU 上限、命中 `{cached:true}`
+- [x] harness `graph-path` 用例：两/三插件链式 conversions（**中间跳 lazy 插件**）→
       `registry.graph.path` 返回逐跳 `{pluginId,method,estMs}` 且路径最短；lazy 中间跳经
       ensureRunning 自动拉起；`registry.call graph:"shortest"` 端到端调用成功
-- [ ] harness 失败路径：中跳插件崩溃/超时 → 错误沿链回传且 `data.hop` 指向失败跳
-- [ ] 热插拔：plugin.remove 后图边同步消失（graph.edges 变化断言）
-- [ ] `octctl graph` 输出 mermaid 文本（含节点/边/权重），`just validate-all`/`just build` 回归绿
-- [ ] §18 验收行「graph.path 正确性测试」✅（本段判据即该项）
+- [x] harness 失败路径：中跳插件崩溃/超时 → 错误沿链回传且 `data.hop` 指向失败跳
+- [x] 热插拔：plugin.remove 后图边同步消失（graph.edges 变化断言）
+- [x] `octctl graph` 输出 mermaid 文本（含节点/边/权重），`just validate-all`/`just build` 回归绿
+- [x] §18 验收行「graph.path 正确性测试」✅（本段判据即该项）
 
 ---
 
@@ -250,11 +250,11 @@ A 段先行理由：M3 每一段都要改 lifecycle/manifest，先把超限文�
 
 ### 完成判据
 
-- [ ] §18 M3 验收行 3 项全绿：graph.path 正确性测试 / handover 测试 / 无绝对路径 CI 检查
-- [ ] `just build`（race 全量）、`just test-contract`、`just validate-all`、`just sdk-check`、
+- [x] §18 M3 验收行 3 项全绿：graph.path 正确性测试 / handover 测试 / 无绝对路径 CI 检查
+- [x] `just build`（race 全量）、`just test-contract`、`just validate-all`、`just sdk-check`、
       `just ui-check` 回归全绿
 - [ ] CI 四 job 真机全绿（build/verify/contract/ui）
-- [ ] ACCEPTANCE-M3 成文（每段判据勾选 + 命令记录 + PROBLEMS 关闭带 commit）
+- [x] ACCEPTANCE-M3 成文（每段判据勾选 + 命令记录 + PROBLEMS 关闭带 commit）
 
 ---
 
