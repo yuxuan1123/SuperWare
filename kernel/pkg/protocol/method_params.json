@@ -61,7 +61,6 @@
       }
     },
     "required": [
-      "pluginId",
       "kind"
     ],
     "type": "object"
@@ -232,7 +231,7 @@
   },
   "gate.net_request": {
     "additionalProperties": true,
-    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；唯一联网通道，内核按 net/profile 放行并审计（§13.2）",
+    "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；唯一联网通道，内核按 net/profile 放行并审计（§13.2）；请求参数 encoding=base64 时响应 body 以 base64 承载（二进制无损，M4 C 段扩展）",
     "type": "object"
   },
   "gate.spawn": {

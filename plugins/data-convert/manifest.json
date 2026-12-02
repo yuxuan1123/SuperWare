@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "id": "data-convert",
+  "name": "数据转换",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "data-convert.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["convert", "data"],
+  "permissions": ["file_read", "file_write"],
+  "net": false,
+  "dataChannel": { "maxFrameBytes": 4194304 },
+  "functions": [
+    {
+      "name": "data-convert.convert",
+      "method": "convert",
+      "desc": "json/yaml/csv/txt/xlsx/xls 互转（纯代码，xls 仅读）"
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 60000
+  },
+  "conversions": [
+    {
+      "from": ["json", "yaml", "csv", "txt", "xls"],
+      "to": ["json", "yaml", "csv", "txt"],
+      "method": "convert",
+      "costMs": 400,
+      "cacheable": false,
+      "note": "纯代码；yaml 失败必须报错（禁止伪装成功）；xls 仅读（写回 E_TOOL_UNAVAILABLE）"
+    },
+    {
+      "from": ["json", "yaml", "csv", "txt", "xlsx", "xls"],
+      "to": ["xlsx"],
+      "method": "convert",
+      "costMs": 800,
+      "cacheable": false,
+      "note": "表格化直连边（表映射成本高于文本间转换）"
+    },
+    {
+      "from": ["xlsx", "xls"],
+      "to": ["json", "yaml", "csv", "txt"],
+      "method": "convert",
+      "costMs": 800,
+      "cacheable": false,
+      "note": "表格解析直连边"
+    }
+  ]
+}

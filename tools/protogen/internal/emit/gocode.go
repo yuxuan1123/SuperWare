@@ -161,13 +161,16 @@ func emitDirection(buf *bytes.Buffer, rpc *load.RPC) error {
 // ---------- 元数据 ----------
 
 func emitMeta(buf *bytes.Buffer, rpc *load.RPC) error {
-	buf.WriteString("\n// MethodInfo 是方法元数据（§5.6.1：生成器按方向分别产出 SDK 的「可调用」与「必须实现」接口）。\ntype MethodInfo struct {\n\tName      string\n\tDirection MethodDirection\n\tErrors    []string\n\tSummary   string\n\tRef       string\n}\n")
+	buf.WriteString("\n// MethodInfo 是方法元数据（§5.6.1：生成器按方向分别产出 SDK 的「可调用」与「必须实现」接口）。\ntype MethodInfo struct {\n\tName       string\n\tDirection  MethodDirection\n\tDirections []MethodDirection\n\tErrors     []string\n\tSummary    string\n\tRef        string\n}\n\n// Allows 判断方法是否允许从该方向发起（§5.6.1）。Directions 为空（单方向\n// 声明）时只看 Direction；非空（M4 C 段双方向扩展）时按集合判定。\nfunc (m MethodInfo) Allows(d MethodDirection) bool {\n\tif len(m.Directions) == 0 {\n\t\treturn m.Direction == d\n\t}\n\tfor _, dd := range m.Directions {\n\t\tif dd == d {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n")
 	names := gen.SortedMethodNames(rpc)
 	buf.WriteString("\n// MethodMeta 方法元数据表（路由层按方向分流，§5.6.1）。\nvar MethodMeta = map[string]MethodInfo{\n")
 	for _, name := range names {
 		m := rpc.Methods[name]
-		fmt.Fprintf(buf, "\t%q: {Name: %q, Direction: %s, Errors: %s, Summary: %q, Ref: %q},\n",
-			name, name, directionConst(m.Direction), strSlice(m.Errors), m.Summary, m.Ref)
+		buf.WriteString(fmt.Sprintf("\t%q: {Name: %q, Direction: %s", name, name, directionConst(m.Direction)))
+		if len(m.Directions) > 0 {
+			buf.WriteString(", Directions: " + directionsConst(m.Directions))
+		}
+		fmt.Fprintf(buf, ", Errors: %s, Summary: %q, Ref: %q},\n", strSlice(m.Errors), m.Summary, m.Ref)
 	}
 	buf.WriteString("}\n")
 
@@ -184,6 +187,15 @@ func emitMeta(buf *bytes.Buffer, rpc *load.RPC) error {
 	}
 	buf.WriteString("}\n")
 	return nil
+}
+
+// directionsConst 输出 Directions 的 Go 常量列表。
+func directionsConst(dirs []string) string {
+	quoted := make([]string, len(dirs))
+	for i, v := range dirs {
+		quoted[i] = directionConst(v)
+	}
+	return "[]MethodDirection{" + strings.Join(quoted, ", ") + "}"
 }
 
 func directionConst(dir string) string {

@@ -284,11 +284,26 @@ func (d MethodDirection) Valid() bool {
 
 // MethodInfo 是方法元数据（§5.6.1：生成器按方向分别产出 SDK 的「可调用」与「必须实现」接口）。
 type MethodInfo struct {
-	Name      string
-	Direction MethodDirection
-	Errors    []string
-	Summary   string
-	Ref       string
+	Name       string
+	Direction  MethodDirection
+	Directions []MethodDirection
+	Errors     []string
+	Summary    string
+	Ref        string
+}
+
+// Allows 判断方法是否允许从该方向发起（§5.6.1）。Directions 为空（单方向
+// 声明）时只看 Direction；非空（M4 C 段双方向扩展）时按集合判定。
+func (m MethodInfo) Allows(d MethodDirection) bool {
+	if len(m.Directions) == 0 {
+		return m.Direction == d
+	}
+	for _, dd := range m.Directions {
+		if dd == d {
+			return true
+		}
+	}
+	return false
 }
 
 // MethodMeta 方法元数据表（路由层按方向分流，§5.6.1）。
@@ -296,7 +311,7 @@ var MethodMeta = map[string]MethodInfo{
 	"$/stream.announce":          {Name: "$/stream.announce", Direction: DirectionKernelToPlugin, Errors: nil, Summary: "", Ref: "§3.5/§5.6.2（E 段新增，文档外扩展见 PROBLEMS）"},
 	"$/stream.cancel":            {Name: "$/stream.cancel", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
 	"$/stream.close":             {Name: "$/stream.close", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
-	"$/stream.open":              {Name: "$/stream.open", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING", "E_PLUGIN_STATE", "E_FRAME_TOO_LARGE"}, Summary: "", Ref: "§5.6"},
+	"$/stream.open":              {Name: "$/stream.open", Direction: DirectionHostToKernel, Directions: []MethodDirection{DirectionHostToKernel, DirectionPluginToKernel}, Errors: []string{"E_PLUGIN_MISSING", "E_PLUGIN_STATE", "E_FRAME_TOO_LARGE", "E_IO"}, Summary: "", Ref: "§5.6/§3.5（M4 C 段双方向扩展，文档外扩展见 PROBLEMS）"},
 	"$/stream.write":             {Name: "$/stream.write", Direction: DirectionHostToKernel, Errors: []string{"E_FRAME_TOO_LARGE"}, Summary: "", Ref: "§5.6"},
 	"<functions[].method>":       {Name: "<functions[].method>", Direction: DirectionKernelToPlugin, Errors: nil, Summary: "插件业务方法（经 plugin.call 路由，§5.6.2）", Ref: "§5.6.2"},
 	"command.list":               {Name: "command.list", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},

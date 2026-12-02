@@ -10,7 +10,7 @@
 | `$/stream.announce` | kernel-to-plugin | kind, maxFrameBytes, pipeName, streamId | object(任意) | — | §3.5/§5.6.2（E 段新增，文档外扩展见 PROBLEMS） |
 | `$/stream.cancel` | host-to-kernel | streamId | object(任意) | — | §5.6 |
 | `$/stream.close` | host-to-kernel | streamId | object(任意) | — | §5.6 |
-| `$/stream.open` | host-to-kernel | kind, pluginId | pipeName?, streamId | E_PLUGIN_MISSING, E_PLUGIN_STATE, E_FRAME_TOO_LARGE | §5.6 |
+| `$/stream.open` | host-to-kernel | kind, pluginId? | hostPipe?, maxFrameBytes?, pipeName?, streamId | E_PLUGIN_MISSING, E_PLUGIN_STATE, E_FRAME_TOO_LARGE, E_IO | §5.6/§3.5（M4 C 段双方向扩展，文档外扩展见 PROBLEMS） |
 | `$/stream.write` | host-to-kernel | streamId, … | object(任意) | E_FRAME_TOO_LARGE | §5.6 |
 | `<functions[].method>` | kernel-to-plugin | object(任意) | object(任意) | — | §5.6.2 |
 | `command.list` | host-to-kernel | object(任意) | [commandRow] | — | §5.6 |

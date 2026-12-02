@@ -15,6 +15,7 @@ package lifecycle
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -70,6 +71,13 @@ func (p *Plugin) respondGate(id json.RawMessage, result any, err error) {
 			_ = s.Respond(id, result, nil)
 			return
 		}
+		// typed-nil 防护（M4 C 段）：*errs.Error 类型的 nil 值转 error
+		// 接口后 err != nil 但解引用为空——识别出后按成功响应处理
+		// （result 已由调用方填充；如 OpenPluginStream 成功路径）。
+		if ee, ok := err.(*errs.Error); ok && ee == nil {
+			_ = s.Respond(id, result, nil)
+			return
+		}
 		if ee, ok := err.(*errs.Error); ok {
 			_ = s.Respond(id, nil, ee)
 			return
@@ -86,9 +94,10 @@ func (p *Plugin) gateFileRead(id json.RawMessage, params json.RawMessage) {
 		return
 	}
 	var q struct {
-		Path   string `json:"path"`
-		Offset int64  `json:"offset"`
-		Limit  int64  `json:"limit"`
+		Path     string `json:"path"`
+		Offset   int64  `json:"offset"`
+		Limit    int64  `json:"limit"`
+		Encoding string `json:"encoding"` // "" | "base64"（M4 C 段：二进制小文件无损过控制面）
 	}
 	_ = json.Unmarshal(params, &q)
 	if q.Path == "" {
@@ -107,7 +116,8 @@ func (p *Plugin) gateFileRead(id json.RawMessage, params json.RawMessage) {
 		return
 	}
 	// §13.2：分页读取 offset/limit（大文件走数据面——数据面随 M2+，此处
-	// limit 缺省全读，单次上限 8MB 控制面口径）。
+	// limit 缺省全读，单次上限 8MB 控制面口径；base64 模式输出膨胀 4/3，
+	// 原文上限按 6MB 折算）。
 	if q.Offset > 0 {
 		if _, err := f.Seek(q.Offset, io.SeekStart); err != nil {
 			p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "gate.file_read: "+err.Error()))
@@ -118,14 +128,26 @@ func (p *Plugin) gateFileRead(id json.RawMessage, params json.RawMessage) {
 	if q.Limit > 0 && q.Limit < n {
 		n = q.Limit
 	}
-	if n > protocol.DefaultMaxLineBytes {
+	maxN := int64(protocol.DefaultMaxLineBytes)
+	if q.Encoding == "base64" {
+		maxN = int64(protocol.DefaultMaxLineBytes) * 3 / 4
+	}
+	if n > maxN {
 		p.respondGate(id, nil, errs.New(protocol.CodeEFrameTooLarge, protocol.DiagEFrameTooLarge,
-			fmt.Sprintf("gate.file_read: 请求 %d 字节超控制面上限，请分页（§13.2/§5.2-7）", n)))
+			fmt.Sprintf("gate.file_read: 请求 %d 字节超控制面上限，请分页或走数据面（§13.2/§5.2-7）", n)))
 		return
 	}
 	buf := make([]byte, n)
 	if _, err := io.ReadFull(f, buf); err != nil {
 		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "gate.file_read: "+err.Error()))
+		return
+	}
+	if q.Encoding == "base64" {
+		p.respondGate(id, map[string]any{
+			"content":  base64.StdEncoding.EncodeToString(buf),
+			"encoding": "base64",
+			"size":     n,
+		}, nil)
 		return
 	}
 	p.respondGate(id, map[string]any{"content": string(buf), "size": n}, nil)
@@ -137,19 +159,29 @@ func (p *Plugin) gateFileWrite(id json.RawMessage, params json.RawMessage) {
 		return
 	}
 	var q struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
+		Path     string `json:"path"`
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"` // "" | "base64"（M4 C 段：二进制无损写）
 	}
 	_ = json.Unmarshal(params, &q)
 	if q.Path == "" {
 		p.respondGate(id, nil, errs.InvalidParams("gate.file_write: path 必填"))
 		return
 	}
-	if err := os.WriteFile(q.Path, []byte(q.Content), 0o644); err != nil {
+	data := []byte(q.Content)
+	if q.Encoding == "base64" {
+		dec, err := base64.StdEncoding.DecodeString(q.Content)
+		if err != nil {
+			p.respondGate(id, nil, errs.InvalidParams("gate.file_write: content 非 base64: "+err.Error()))
+			return
+		}
+		data = dec
+	}
+	if err := os.WriteFile(q.Path, data, 0o644); err != nil {
 		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "gate.file_write: "+err.Error()))
 		return
 	}
-	p.respondGate(id, map[string]any{"bytes": len(q.Content)}, nil)
+	p.respondGate(id, map[string]any{"bytes": len(data)}, nil)
 }
 
 func (p *Plugin) gateFileExists(id json.RawMessage, params json.RawMessage) {
@@ -288,6 +320,7 @@ func (p *Plugin) gateNetRequest(id json.RawMessage, params json.RawMessage) {
 		Method    string            `json:"method"`
 		Headers   map[string]string `json:"headers"`
 		Body      string            `json:"body"`
+		Encoding  string            `json:"encoding"` // "" | "base64"（响应体二进制无损，M4 C 段）
 		TimeoutMs int               `json:"timeout_ms"`
 	}
 	_ = json.Unmarshal(params, &q)
@@ -326,6 +359,16 @@ func (p *Plugin) gateNetRequest(id json.RawMessage, params json.RawMessage) {
 	}
 	// §13.2：内核按 net/profile 放行并审计——审计 URL（日志 + registry）。
 	p.mgr.log.Infof("gate.net_request 审计：插件 %s → %s %s（%d）", p.ID, method, q.URL, resp.StatusCode)
+	if q.Encoding == "base64" {
+		// 二进制响应无损承载（M4 C 段：string body 会破坏非 UTF-8 字节）。
+		p.respondGate(id, map[string]any{
+			"status":   resp.StatusCode,
+			"body":     base64.StdEncoding.EncodeToString(body),
+			"encoding": "base64",
+			"headers":  resp.Header,
+		}, nil)
+		return
+	}
 	p.respondGate(id, map[string]any{
 		"status": resp.StatusCode, "body": string(body), "headers": resp.Header,
 	}, nil)

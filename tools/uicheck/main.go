@@ -202,7 +202,11 @@ func isTestFile(rel string) bool {
 }
 
 func isGenerated(rel string) bool {
-	return strings.Contains(rel, "/generated/") || rel == "ui/src/design/tokens.ts"
+	// 生成物统一豁免（PLAN-M2 §8 白名单规则：测试文件/生成物逐案豁免并注释）。
+	// M4 C 段起 kernel/pkg/protocol/generated.go 超 500 行（protogen 生成，
+	// 手改即被 gen 漂移检查拦下），按文件名补入判定。
+	return strings.Contains(rel, "/generated/") || rel == "ui/src/design/tokens.ts" ||
+		strings.HasSuffix(rel, "generated.go")
 }
 
 // ---- 检查 ①：禁散写 new BrowserWindow ----

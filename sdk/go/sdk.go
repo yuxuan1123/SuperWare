@@ -11,6 +11,7 @@ package sdk
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -253,7 +254,7 @@ func (r *runner) readLoop() {
 				if err != nil {
 					var ee *Error
 					if errors.As(err, &ee) {
-						r.respondErr(env.ID, ee.Code, ee.Message)
+						r.respondSdkErr(env.ID, ee)
 						return
 					}
 					r.respondErr(env.ID, -32603, err.Error())
@@ -282,12 +283,22 @@ func (r *runner) respond(id json.RawMessage, result any) {
 	_ = r.send(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 }
 
-// respondErr 错误帧。
+// respondErr 错误帧（§5.8：面向用户的错误 MUST 带 diag——*Error.Data.Diag
+// 存在时进 error.data，M4 C 段扩展）。
 func (r *runner) respondErr(id json.RawMessage, code int, msg string) {
 	_ = r.send(map[string]any{
 		"jsonrpc": "2.0", "id": id,
 		"error": map[string]any{"code": code, "message": msg},
 	})
+}
+
+// respondSdkErr 错误帧（SDK *Error：携带 data.diag，§5.8 单源）。
+func (r *runner) respondSdkErr(id json.RawMessage, ee *Error) {
+	obj := map[string]any{"code": ee.Code, "message": ee.Message}
+	if ee.Data != nil && ee.Data.Diag != "" {
+		obj["data"] = map[string]any{"diag": ee.Data.Diag}
+	}
+	_ = r.send(map[string]any{"jsonrpc": "2.0", "id": id, "error": obj})
 }
 
 // waitFor 等待指定 id 的响应（丢弃不匹配的——单线程业务场景安全）。
@@ -342,6 +353,46 @@ func (ch *Channel) Emit(event string, data any) error {
 	}
 	_, err := ch.waitFor(context.Background(), id)
 	return err
+}
+
+// OpenStream 插件主动开流（$/stream.open 插件面，M4 C 段扩展：大文件产物
+// 写侧）。返回插件侧流（A 端已连）与宿主连接名 hostPipe（B 端，插件经
+// 业务响应转告宿主——宿主连 B 收帧）。
+func (ch *Channel) OpenStream(ctx context.Context, kind string) (st *Stream, hostPipe string, err error) {
+	r := ch.r
+	id := r.seq.Add(1)
+	if err := r.send(map[string]any{
+		"jsonrpc": "2.0", "id": id, "method": "$/stream.open", "params": map[string]any{"kind": kind},
+	}); err != nil {
+		return nil, "", err
+	}
+	env, err := ch.waitFor(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if env.Error != nil {
+		return nil, "", &Error{Code: env.Error.Code, Message: env.Error.Message}
+	}
+	var out struct {
+		StreamID      string `json:"streamId"`
+		PipeName      string `json:"pipeName"`
+		HostPipe      string `json:"hostPipe"`
+		MaxFrameBytes int64  `json:"maxFrameBytes"`
+	}
+	if err := json.Unmarshal(env.Result, &out); err != nil {
+		return nil, "", err
+	}
+	conn, err := dialStream(out.PipeName)
+	if err != nil {
+		return nil, "", fmt.Errorf("dial pipeName=%q: %w", out.PipeName, err)
+	}
+	return &Stream{
+		ID:            out.StreamID,
+		Kind:          kind,
+		PipeName:      out.PipeName,
+		MaxFrameBytes: out.MaxFrameBytes,
+		conn:          conn,
+	}, out.HostPipe, nil
 }
 
 // Busy 声明 busy（sdk.busy，§6.5）；返回 release 用于退出 busy。
@@ -413,9 +464,33 @@ func (g *GateClient) ReadFile(ctx context.Context, path string) (content string,
 	return out.Content, nil
 }
 
+// ReadFileBytes 二进制读（gate.file_read encoding=base64，M4 C 段扩展：
+// 文本 string 通道会破坏非 UTF-8 字节，≤256KB 二进制经 base64 无损）。
+func (g *GateClient) ReadFileBytes(ctx context.Context, path string) ([]byte, error) {
+	res, e := g.request(ctx, "gate.file_read", map[string]any{"path": path, "encoding": "base64"})
+	if e != nil {
+		return nil, e
+	}
+	var out struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(res, &out); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(out.Content)
+}
+
 // WriteFile 写文件（gate.file_write，§13.2 强制 Check file_write）。
 func (g *GateClient) WriteFile(ctx context.Context, path, content string) error {
 	_, err := g.request(ctx, "gate.file_write", map[string]any{"path": path, "content": content})
+	return err
+}
+
+// WriteFileBytes 二进制写（gate.file_write encoding=base64，M4 C 段扩展）。
+func (g *GateClient) WriteFileBytes(ctx context.Context, path string, data []byte) error {
+	_, err := g.request(ctx, "gate.file_write", map[string]any{
+		"path": path, "content": base64.StdEncoding.EncodeToString(data), "encoding": "base64",
+	})
 	return err
 }
 
@@ -436,9 +511,15 @@ func (g *GateClient) FileExists(ctx context.Context, path string) (bool, error) 
 
 // Exec 执行命令（gate.execute_command，§13.2 不经 shell）。
 func (g *GateClient) Exec(ctx context.Context, argv []string, timeoutMs int64) (any, error) {
-	params := map[string]any{"argv": argv}
+	// 内核契约（§13.2 runProcGate）：{command,args,timeout_ms}，不经 shell。
+	// argv[0] 为可执行名（内核按 PATH 查找），其余为参数。
+	if len(argv) == 0 {
+		return nil, &Error{Code: -32602, Message: "argv 不能为空（§13.2 不经 shell）",
+			Data: &ErrorData{Diag: "E_INVALID_PARAMS"}}
+	}
+	params := map[string]any{"command": argv[0], "args": argv[1:]}
 	if timeoutMs > 0 {
-		params["timeoutMs"] = timeoutMs
+		params["timeout_ms"] = timeoutMs
 	}
 	return g.request(ctx, "gate.execute_command", params)
 }

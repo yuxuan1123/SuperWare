@@ -131,10 +131,10 @@ H 段（验收自检 + e2e 冒烟 + CI 回写）
 
 ### 完成判据
 
-- [ ] 三插件 `octctl validate --release` PASS（manifest v2 全字段 + 权限位合法 + spawn 声明匹配）
-- [ ] harness 用例：data 五格式互转往返字节/语义一致 + yaml 坏输入报错（非成功帧）；image 七格式互转（采样子集）+ 解码失败错误码断言；media ffmpeg 互转（小样本）+ m3u8 联网 profile 未授权拒绝
-- [ ] 图服务回归：三插件登记后 graph.edges 增边断言（conversions 聚合）+ registry.call graph 多跳端到端（md→…→媒体链样例）
-- [ ] 坏帧矩阵 + `just build`（race）+ `just test-contract` 全绿
+- [x] 三插件 `octctl validate --release` PASS（manifest v2 全字段 + 权限位合法 + spawn 声明匹配）——2026-12-02 验收自测：build/plugins 三插件 0 error 0 warning
+- [x] harness 用例：data 五格式互转往返字节/语义一致 + yaml 坏输入报错（非成功帧）；image 七格式互转（采样子集）+ 解码失败错误码断言；media ffmpeg 互转（小样本）+ m3u8 联网 profile 未授权拒绝——converts_cases_test.go 11 用例全绿（含 TestConvertPermDenied 权限透传负例、TestConvertLargeStream 大文件数据面写侧）
+- [x] 图服务回归：三插件登记后 graph.edges 增边断言（conversions 聚合）+ registry.call graph 单跳端到端——**多跳端到端口径：C 段图内无天然多跳（三域边集均单跳直达），顺延 D 段 doc 边（md→docx→pdf）验证**（M3 B 段 graph 多跳 harness 用例已覆盖编排机制；口径详见 commit message 与 PROBLEMS §2）
+- [x] 坏帧矩阵 + `just build`（race）+ `just test-contract` 全绿（2026-12-02：race 全仓 PASS、test-contract PASS、sdk-check PASS、ui-check 7/7、二次 gen 零漂移）
 
 ---
 

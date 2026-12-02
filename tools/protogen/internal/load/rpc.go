@@ -16,11 +16,15 @@ const (
 // Method 是 methods 清单中的一项（§5.6.1 元模型）。
 type Method struct {
 	Direction string          `json:"direction"`
-	Params    json.RawMessage `json:"params"`
-	Result    json.RawMessage `json:"result"`
-	Errors    []string        `json:"errors"`
-	Summary   string          `json:"summary"`
-	Ref       string          `json:"ref"`
+	// Directions 可选（M4 C 段扩展）：同名方法在多个端点合法的列表——
+	// 三值封闭仍成立，仅表达「宿主面 + 插件面同名方法」（如 $/stream.open）。
+	// 空 = 只有 Direction 单方向（缺省行为不变）。
+	Directions []string        `json:"directions"`
+	Params     json.RawMessage `json:"params"`
+	Result     json.RawMessage `json:"result"`
+	Errors     []string        `json:"errors"`
+	Summary    string          `json:"summary"`
+	Ref        string          `json:"ref"`
 }
 
 // Event 是 events 清单中的一项（§5.7）。
@@ -67,10 +71,28 @@ func (r *RPC) validate() error {
 		return fmt.Errorf("methods 为空")
 	}
 	for name, m := range r.Methods {
-		switch m.Direction {
-		case DirHostToKernel, DirKernelToPlugin, DirPluginToKernel:
-		default:
-			return fmt.Errorf("方法 %s 的 direction=%q 非法（三值封闭，§5.6.1）", name, m.Direction)
+		dirs := m.Directions
+		if len(dirs) == 0 {
+			dirs = []string{m.Direction}
+		}
+		for _, d := range dirs {
+			switch d {
+			case DirHostToKernel, DirKernelToPlugin, DirPluginToKernel:
+			default:
+				return fmt.Errorf("方法 %s 的 direction=%q 非法（三值封闭，§5.6.1）", name, d)
+			}
+		}
+		if len(m.Directions) > 0 {
+			contains := false
+			for _, d := range m.Directions {
+				if d == m.Direction {
+					contains = true
+					break
+				}
+			}
+			if !contains {
+				return fmt.Errorf("方法 %s 的 direction=%q 不在 directions=%v 中", name, m.Direction, m.Directions)
+			}
 		}
 		if len(m.Params) == 0 || len(m.Result) == 0 {
 			return fmt.Errorf("方法 %s 缺 params 或 result schema（§5.6.1）", name)

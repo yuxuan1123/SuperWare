@@ -44,6 +44,10 @@ func TestMain(m *testing.M) {
 	modelExe = filepath.Join(tmp, "modelplug.exe")
 	// M3 E 段：数据面 fixture（dataChannel 声明 + announce 后写 1MB）。
 	streamExe = filepath.Join(tmp, "streamplug.exe")
+	// M4 C 段：工具插件 batch 1（data/image/media-convert）。
+	dataConvertExe = filepath.Join(tmp, "data-convert.exe")
+	imageConvertExe = filepath.Join(tmp, "image-convert.exe")
+	mediaConvertExe = filepath.Join(tmp, "media-convert.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -59,6 +63,9 @@ func TestMain(m *testing.M) {
 	build(graphExeDirect, "./examples/graphplug")
 	build(modelExe, "./examples/modelplug")
 	build(streamExe, "./examples/streamplug")
+	build(dataConvertExe, "./plugins/data-convert")
+	build(imageConvertExe, "./plugins/image-convert")
+	build(mediaConvertExe, "./plugins/media-convert")
 	os.Exit(m.Run())
 }
 

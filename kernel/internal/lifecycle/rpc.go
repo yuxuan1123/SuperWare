@@ -150,6 +150,16 @@ func (p *Plugin) OnPluginRequest(id json.RawMessage, method string, params json.
 		p.handleBusy(id, params)
 	case "event.emit":
 		p.handleEventEmit(id, params)
+	case "$/stream.open":
+		// M4 C 段扩展（文档外扩展，PROBLEMS 登记）：插件主动开流。
+		// 响应 pipeName = A 端插件连接名（SDK 自连）；hostPipe = B 端
+		// 宿主连接名（插件转告宿主，大文件产物回传链路）。
+		var so struct {
+			Kind string `json:"kind"`
+		}
+		_ = json.Unmarshal(params, &so)
+		info, e := p.mgr.OpenPluginStream(p.ID, so.Kind)
+		p.respondGate(id, info, e)
 	default:
 		if strings.HasPrefix(method, "gate.") {
 			p.handleGate(id, method, params)

@@ -730,11 +730,15 @@
     },
     "$/stream.open": {
       "direction": "host-to-kernel",
+      "directions": ["host-to-kernel", "plugin-to-kernel"],
       "params": {
         "type": "object",
-        "required": ["pluginId", "kind"],
+        "required": ["kind"],
         "properties": {
-          "pluginId": { "$ref": "#/defs/pluginId" },
+          "pluginId": {
+            "$ref": "#/defs/pluginId",
+            "description": "宿主面必填；插件面省略（请求方即插件，§5.6.2）"
+          },
           "kind": { "type": "string" }
         },
         "additionalProperties": false
@@ -744,11 +748,19 @@
         "required": ["streamId"],
         "properties": {
           "streamId": { "type": "string" },
-          "pipeName": { "type": "string", "description": "数据面 NamedPipe 名（§3.5）" }
+          "pipeName": {
+            "type": "string",
+            "description": "宿主面=宿主连接名（B 端直连收帧）；插件面=插件连接名（A 端，SDK 自连）（§3.5）"
+          },
+          "hostPipe": {
+            "type": "string",
+            "description": "插件面：宿主连接名（B 端，插件经业务响应/事件转告宿主）"
+          },
+          "maxFrameBytes": { "type": "integer", "description": "插件面：帧上限（SDK 本地预检）" }
         }
       },
-      "errors": ["E_PLUGIN_MISSING", "E_PLUGIN_STATE", "E_FRAME_TOO_LARGE"],
-      "ref": "§5.6"
+      "errors": ["E_PLUGIN_MISSING", "E_PLUGIN_STATE", "E_FRAME_TOO_LARGE", "E_IO"],
+      "ref": "§5.6/§3.5（M4 C 段双方向扩展，文档外扩展见 PROBLEMS）"
     },
     "$/stream.announce": {
       "direction": "kernel-to-plugin",
@@ -830,7 +842,7 @@
     },
     "gate.net_request": {
       "direction": "plugin-to-kernel",
-      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；唯一联网通道，内核按 net/profile 放行并审计（§13.2）" },
+      "params": { "type": "object", "additionalProperties": true, "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；唯一联网通道，内核按 net/profile 放行并审计（§13.2）；请求参数 encoding=base64 时响应 body 以 base64 承载（二进制无损，M4 C 段扩展）" },
       "result": { "type": "object", "additionalProperties": true },
       "errors": ["E_PERMISSION_DENIED", "E_TIMEOUT", "E_IO"],
       "ref": "§5.6.2"

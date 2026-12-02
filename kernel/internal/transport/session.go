@@ -196,8 +196,9 @@ func (s *Session) checkHandshake(env *protocol.Envelope, _ []byte) error {
 // 参数 JSON Schema 校验与宿主方向统一（§5.6 MUST，M1 P7）。
 func (s *Session) routePluginRequest(env *protocol.Envelope) {
 	info, ok := protocol.MethodMeta[env.Method]
-	if !ok || info.Direction != protocol.DirectionPluginToKernel {
-		// 未知方法或方向不符：-32601（§5.8）。
+	if !ok || !info.Allows(protocol.DirectionPluginToKernel) {
+		// 未知方法或方向不符：-32601（§5.8）。Allows 支持 M4 C 段双方向
+		// 扩展（$/stream.open 插件面，见 PROBLEMS）。
 		_ = s.Respond(env.ID, nil, errs.MethodNotFound(env.Method))
 		return
 	}

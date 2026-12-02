@@ -28,6 +28,9 @@ var (
 	graphExeDirect   string
 	modelExe         string
 	streamExe        string
+	dataConvertExe   string
+	imageConvertExe  string
+	mediaConvertExe  string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。

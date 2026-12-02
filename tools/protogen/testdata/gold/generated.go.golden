@@ -82,11 +82,26 @@ func (d MethodDirection) Valid() bool {
 
 // MethodInfo 是方法元数据（§5.6.1：生成器按方向分别产出 SDK 的「可调用」与「必须实现」接口）。
 type MethodInfo struct {
-	Name      string
-	Direction MethodDirection
-	Errors    []string
-	Summary   string
-	Ref       string
+	Name       string
+	Direction  MethodDirection
+	Directions []MethodDirection
+	Errors     []string
+	Summary    string
+	Ref        string
+}
+
+// Allows 判断方法是否允许从该方向发起（§5.6.1）。Directions 为空（单方向
+// 声明）时只看 Direction；非空（M4 C 段双方向扩展）时按集合判定。
+func (m MethodInfo) Allows(d MethodDirection) bool {
+	if len(m.Directions) == 0 {
+		return m.Direction == d
+	}
+	for _, dd := range m.Directions {
+		if dd == d {
+			return true
+		}
+	}
+	return false
 }
 
 // MethodMeta 方法元数据表（路由层按方向分流，§5.6.1）。

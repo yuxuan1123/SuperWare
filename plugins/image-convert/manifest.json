@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "id": "image-convert",
+  "name": "图片转换",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "image-convert.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["convert", "image"],
+  "permissions": ["file_read", "file_write", "execute_command"],
+  "net": false,
+  "dataChannel": { "maxFrameBytes": 16777216 },
+  "externalDependencies": [
+    { "id": "ffmpeg", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "resvg", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "rsvg-convert", "kind": "tool", "optional": true, "locate": "env" }
+  ],
+  "functions": [
+    {
+      "name": "image-convert.convert",
+      "method": "convert",
+      "desc": "png/jpg/bmp/gif/webp/avif/svg 互转（自写 BMP + ffmpeg + svg 纯 Go 回落）"
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 60000
+  },
+  "conversions": [
+    {
+      "from": ["png", "jpg", "bmp"],
+      "to": ["png", "jpg", "bmp"],
+      "method": "convert",
+      "costMs": 500,
+      "cacheable": false,
+      "note": "纯标准库 + 自写 BMP（gif 起止边归 media-convert，边不重叠）；解码失败 E_INVALID_PARAMS（§16 明示不得混用旧 codeParse）"
+    },
+    {
+      "from": ["png", "jpg", "bmp", "gif", "webp", "avif"],
+      "to": ["webp", "avif"],
+      "method": "convert",
+      "costMs": 900,
+      "cacheable": false,
+      "note": "调 outtool ffmpeg 转码（libwebp / libaom-av1；locate:env，optional）"
+    },
+    {
+      "from": ["webp", "avif"],
+      "to": ["png", "jpg", "bmp", "gif"],
+      "method": "convert",
+      "costMs": 900,
+      "cacheable": false,
+      "note": "调 outtool ffmpeg 解码后转标准库格式"
+    },
+    {
+      "from": ["svg"],
+      "to": ["png"],
+      "method": "convert",
+      "costMs": 700,
+      "cacheable": false,
+      "note": "优先 outtool resvg / rsvg-convert（optional）；均缺失回落纯 Go 光栅化（oksvg+rasterx，不支持滤镜与动画）"
+    }
+  ]
+}

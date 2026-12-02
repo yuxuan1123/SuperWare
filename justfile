@@ -53,14 +53,24 @@ fmt:
     gofmt -w .
 
 # Go 插件开发态构建（§7.1：发布包必须携带预编译 .exe；开发态经此构建，
-# entry 相对路径指向产物）。产出 build/plugins/oct.hello-go/{oct.hello-go.exe,manifest.json}
-# + M4 B 段 hy-mt-server（backend 脚本 + manifest，非编译产物直接拷贝）。
+# entry 相对路径指向产物）。产出 build/plugins/<id>/{<id>.exe,manifest.json}
+# + M4 B 段 hy-mt-server（backend 脚本 + manifest，非编译产物直接拷贝）
+# + M4 C 段三工具插件（data/image/media-convert）。
 dev-build:
     go build -o build/plugins/oct.hello-go/oct.hello-go.exe ./examples/hello-go
     copy examples\hello-go\manifest.json build\plugins\oct.hello-go\manifest.json /Y
     if not exist build\plugins\hy-mt-server mkdir build\plugins\hy-mt-server
     copy plugins\hy-mt-server\manifest.json build\plugins\hy-mt-server\manifest.json /Y
     copy plugins\hy-mt-server\hy_mt_server.py build\plugins\hy-mt-server\hy_mt_server.py /Y
+    if not exist build\plugins\data-convert mkdir build\plugins\data-convert
+    go build -o build/plugins/data-convert/data-convert.exe ./plugins/data-convert
+    copy plugins\data-convert\manifest.json build\plugins\data-convert\manifest.json /Y
+    if not exist build\plugins\image-convert mkdir build\plugins\image-convert
+    go build -o build/plugins/image-convert/image-convert.exe ./plugins/image-convert
+    copy plugins\image-convert\manifest.json build\plugins\image-convert\manifest.json /Y
+    if not exist build\plugins\media-convert mkdir build\plugins\media-convert
+    go build -o build/plugins/media-convert/media-convert.exe ./plugins/media-convert
+    copy plugins\media-convert\manifest.json build\plugins\media-convert\manifest.json /Y
 
 # 校验插件契约（§7.4：octctl validate，加载期 + 发布期同一实现）
 # 用法：just validate-all —— 全量三正例（发布期全量规则，CI 用）

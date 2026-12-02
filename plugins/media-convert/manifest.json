@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 2,
+  "id": "media-convert",
+  "name": "音视频转换",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "media-convert.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["convert", "media"],
+  "permissions": ["file_read", "file_write", "execute_command", "network"],
+  "net": false,
+  "dataChannel": { "maxFrameBytes": 16777216 },
+  "externalDependencies": [
+    { "id": "ffmpeg", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "ffprobe", "kind": "tool", "optional": true, "locate": "env" }
+  ],
+  "profiles": {
+    "default": {
+      "entry": "media-convert.exe",
+      "desc": "本地媒体转换：全部路径只读本地文件，不联网（§10.4）",
+      "net": false
+    },
+    "m3u8": {
+      "entry": "media-convert.exe",
+      "desc": "m3u8 远程拉流（§10.4）：独立可选 profile，须用户显式选择；本 profile 下才允许 URL 输入（拉流经 gate.net_request）",
+      "net": true,
+      "optional": true
+    }
+  },
+  "defaults": { "profile": "default" },
+  "functions": [
+    {
+      "name": "media-convert.convert",
+      "method": "convert",
+      "desc": "音视频/gif 转换（调 outtool ffmpeg；gif↔png 纯 Go）"
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 120000
+  },
+  "conversions": [
+    {
+      "from": ["mp3", "aac", "opus", "wav", "flac", "alac"],
+      "to": ["mp3", "aac", "opus", "wav", "flac", "alac"],
+      "method": "convert",
+      "costMs": 900,
+      "cacheable": false,
+      "note": "调 outtool ffmpeg；alac 输出为 .m4a 容器（ALAC 无独立容器）"
+    },
+    {
+      "from": ["mp4", "mkv", "mov", "m3u8"],
+      "to": ["mp4", "mkv", "mov", "m3u8"],
+      "method": "convert",
+      "costMs": 2000,
+      "cacheable": false,
+      "note": "视频转码 h264/aac；m3u8 输出为 HLS（含 .ts 分片）；m3u8 输入须显式 m3u8 profile（联网隔离 §10.4）"
+    },
+    {
+      "from": ["mp4", "mkv", "mov", "m3u8"],
+      "to": ["mp3", "aac", "opus", "wav", "flac"],
+      "method": "convert",
+      "costMs": 1500,
+      "cacheable": false,
+      "note": "视频抽音频（TTS wav→mp3/aac 接力同链路）"
+    },
+    {
+      "from": ["gif"],
+      "to": ["png"],
+      "method": "convert",
+      "costMs": 400,
+      "cacheable": false,
+      "note": "gif 取首帧（纯 Go）"
+    },
+    {
+      "from": ["png"],
+      "to": ["gif"],
+      "method": "convert",
+      "costMs": 400,
+      "cacheable": false,
+      "note": "png → gif（单帧，纯 Go）"
+    }
+  ]
+}
