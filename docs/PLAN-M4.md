@@ -161,7 +161,7 @@ H 段（验收自检 + e2e 冒烟 + CI 回写）
 
 - [x] doc-convert：codeDeps 事务化安装幂等（venv 完整判据：stop→restart 秒起、审计零新增，P2 路径实测）；soffice 并发隔离（双并发不同 user profile 无串扰，conc1/conc2 均 %PDF magic）；pdf2docx + docx 后处理用例绿（styles.xml `w:sz=28` 断言）；工具链缺失负例 = status 自检 + E_TOOL_UNAVAILABLE 语义（TestDocConvertToolMissing；本机已装 soffice 按口径 SKIP，CI 无工具环境实跑）——docrapid_cases_test.go 6 用例全绿（2026-12-02）
 - [x] rapidocr：nativeLibs sha256 校验（放错 DLL → 加载拒绝，TestRapidocrBadDLL）；ocr 用例（样例图 → txt，conversion 模式，TestRapidocrOcr）；use-after-free 面修复（20 并发连跑零崩 + 进程内模型路径缓存 + busy 声明）；权重缺失负例（TestRapidocrNoModels → E_MODEL_NOT_READY）
-- [x] 图服务：ocr 边进图（png→txt 复合边）+ doc 边聚合断言（TestGraphDocEdges）；graph.path md→pdf 多跳路径存在断言——**registry.call 多跳端到端顺延 E 段**（E 段判据；本段只做 edges 聚合 + path 存在性，口径见 PROBLEMS §2）
+- [x] 图服务：ocr 边进图（png→txt 复合边）+ doc 边聚合断言（TestGraphDocEdges）；graph.path md→pdf 多跳路径存在断言——**registry.call 多跳端到端顺延 E 段**（E 段判据；本段只做 edges 聚合 + path 存在性，口径见 PROBLEMS §2；已于 E 段 TestConversionConvert 落地）
 - [x] `just build`（race）+ `just test-contract` + `just sdk-check` + `just ui-check` 全绿；两插件 `octctl validate --release` 0 error 0 warning（2026-12-02：race 全仓 PASS、test-contract 192s PASS、sdk-check PASS、ui-check 7/7、二次 gen 零漂移；gates.go 拆 gates_file.go 使全仓行数零豁免保持）
 
 ---
@@ -180,16 +180,28 @@ H 段（验收自检 + e2e 冒烟 + CI 回写）
 | 文件 | 职责 |
 | --- | --- |
 | `plugins/conversion/{main.go,graph.go,route.go,manifest.json}`（新） | 编排器客户端（旧自带图删除） |
-| `plugins/capability-gateway/{main.go,manifest.json}`（新） | 四能力路由网关 |
+| `plugins/capability-gateway/{main.go,gateway.go,prefs.go,gateway_test.go,manifest.json}`（新） | 四能力路由网关 |
+| `kernel/internal/lifecycle/{functions.go,registry_plugin.go,functions_test.go}`（新） | functions 注册表（registry.call name 模式）+ 插件面 registry.* 分派 |
+| `kernel/internal/lifecycle/{manager.go,rpc.go}`、`kernel/internal/ipc/server.go`（改） | 注册表接线 + registry.call name 分支 |
+| `sdk/go/sdk.go`（改） | Call 带 diag / CallGraph / CallKernel / waitFor 多路分派 / Call 解包 result |
+| `kernel/internal/models/registry.go`（改） | CapView 增 providers（插件 id 链，网关路由用） |
+| `kernel/internal/conversions/graph.go`（改） | Edge 补 json tag（§10.2 小驼峰字段名，宿主/插件面统一） |
+| `schema/{rpc.schema.json,manifest.schema.json}`（改）+ `just gen` | registry.* 六方法插件面双方向；manifest 补 requiresCapabilities 字段 |
+| `examples/gwplug/{main.go,manifest-*.json}`（新） | 网关用例 provider fixture（四角色同源） |
 | `justfile`（改） | dev-build 增两插件 |
-| `test/harness/gateway_cases_test.go`（新） | 网关路由/降级链/三档/warmup 用例 + conversion 多跳用例 |
+| `test/harness/{conversion_cases_test.go,gateway_cases_test.go}`（新）+ `harness_test.go`/`harness.go`（改） | E 段用例 + TestMain 构建接线 |
 
 ### 完成判据
 
-- [ ] conversion harness：registry.graph.path 多跳端到端（md→docx→pdf 链，中跳 lazy 拉起）+ 批量转换（多文件并发互不串扰）+ 参数补全响应形态断言
-- [ ] capability-gateway harness：invoke 路由（ocr/translate 能力 → provider 命中）；降级链（provider 崩溃 → 次选成功，data.hop/provider 标注）；setPreference 持久化（user-settings.json）+ status 回读；warmup 触发 gate.model_ensure（D 段 mock 模型路径回归）；错误码全表断言（§5.8 单源校验用例）
-- [ ] 两插件 `octctl validate --release` PASS；图服务/模型视图回归全绿
-- [ ] `just build`（race）+ `just test-contract` 全绿
+- [x] conversion harness：registry.graph.path 多跳端到端（md→docx→pdf 链，中跳 lazy 拉起）+ 批量转换（3 条并发互不串扰）+ 参数补全响应形态断言（逐跳 estMs/costMs + totalCostMs=1050）——conversion_cases_test.go 4 用例全绿（2026-12-02）
+- [x] capability-gateway harness：invoke 路由（ocr/translate 能力 → provider 命中）；降级链（provider 崩溃 GW_FAIL=1 → 次选成功，hop=1/provider/tried 标注）；setPreference 持久化 + status 回读 + **同 root 重启二次回读**；warmup 触发 gate.model_ensure（models.list 断言 state=ready 回归）；错误码全表断言（未知能力 E_INVALID_PARAMS、无 provider 能力 E_TOOL_UNAVAILABLE、业务错误 E_IO 不降级 tried=1、warmup 未知能力）——gateway_cases_test.go 6 用例全绿（2026-12-02）
+- [x] 两插件 `octctl validate --release` PASS（0 error 0 warning）；图服务/模型视图回归全绿（2026-12-02）
+- [x] `just build`（race）+ `just test-contract` 全绿（2026-12-02）
+
+**判据口径回写（E 段执行修正，均登记 PROBLEMS §E）**：
+1. setPreference 持久化位置 = `OCT_PLUGIN_DATA/gateway-preferences.json`（插件数据区），**非判据原文的 user-settings.json**——user-settings.json 是内核 config 目录文件，插件 env 仅注入 OCT_PLUGIN_HOME/OCT_PLUGIN_DATA/OCT_CHANNEL_TOKEN（§5.5 proc.go），无内核 root 通道；§12.5 设置写回经内核 RPC（G 段 plugin.setSettings 落地后由宿主推值）。
+2. 网关 invoke 全挂/业务错误统一回 ok:false 响应体（tried/provider/hop/error 标注），错误帧仅用于网关自身参数错误——§5.8 错误帧 data 只透传 diag，标注走响应体更完整。
+3. provider 链第三回退源 = registry.capabilities.list **providers 字段**（E 段新增：该能力提供模型的插件 id，default 模型所属插件排最前）——原设计用 default 字段（模型 id）当 provider 属语义混用；fallbacks 仍为模型 id，不做 provider 展开（降级链只能经 setPreference.providerChain 显式配置）。
 
 ---
 

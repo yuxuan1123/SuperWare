@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "id": "gw-ocr-fallback",
+  "name": "GW OCR Fallback (fixture)",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "gw-ocr-fallback.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m4", "fixture"],
+  "permissions": [],
+  "functions": [
+    { "name": "gw-ocr-fallback.convert", "method": "convert", "desc": "OCR provider 降级路径" }
+  ],
+  "providesModels": [
+    {
+      "id": "gw-ocr-fb-model",
+      "capability": "ocr",
+      "backend": "ollama",
+      "path": "gw/ocr-fb/",
+      "quant": "fp32",
+      "coldStartMs": 500,
+      "default": false
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 5000
+  }
+}

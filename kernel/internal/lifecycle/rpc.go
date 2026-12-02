@@ -171,6 +171,15 @@ func (p *Plugin) OnPluginRequest(id json.RawMessage, method string, params json.
 			go p.handleGate(id, method, params)
 			return
 		}
+		if strings.HasPrefix(method, "registry.") {
+			// 文档外扩展（M4 E 段，PROBLEMS 登记）：插件面 registry.*
+			// 分派（§11.4 channel.call / conversion-gateway 图视图）。
+			// 与 gate.* 同口径投 worker：registry.call 跨插件调用耗时
+			// 可达分钟级（graph 多跳 doc 链），同步执行会占死读循环
+			// → 心跳误杀（D 段 gate.* 同根因，§6.3 活性证据）。
+			go p.handleRegistryRequest(id, method, params)
+			return
+		}
 		p.respondMethodNotFound(id, method)
 	}
 }

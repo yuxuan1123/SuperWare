@@ -336,6 +336,13 @@
       },
       "default": []
     },
+    "requiresCapabilities": {
+      "type": "array",
+      "description": "能力依赖（§7.3/§9.5：只写能力维度，不写 model id，如 translate/ocr/stt/tts；capability-gateway 等编排类插件声明）",
+      "items": { "type": "string" },
+      "uniqueItems": true,
+      "default": []
+    },
     "settingsSchema": {
       "type": "object",
       "description": "设置表单（§12.4 面板 F 由 settingsSchema 驱动渲染；x-ui:* 注解见 schema/ui-schema-annotations.json；只写 schema 声明字段）",

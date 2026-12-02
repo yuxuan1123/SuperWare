@@ -90,6 +90,14 @@ type runner struct {
 	out   io.Writer // 协议输出（默认 os.Stdout；测试注入）
 
 	seq atomic.Int64
+
+	// M4 E 段扩展（文档外扩展，PROBLEMS 登记）：多路响应分派。此前
+	// waitFor 丢弃不匹配 id 的响应（单线程串行模型）；conversion 批量
+	// 并发调用（多 goroutine 各等各的 id）会互相丢帧死等。改为按 id
+	// 分派给全部 waiter：同一 id 最多一个 waiter（seq 唯一保证），
+	// 响应到达即唤醒对应等待方，无 waiter 时丢弃。
+	waitMu  sync.Mutex
+	waiters map[int64][]chan *envelope
 }
 
 // Channel 是插件侧的通信句柄（§11.4）。
@@ -130,6 +138,7 @@ func newRunner(handlers map[string]Handler, opts MainOpts) *runner {
 		opts:     opts,
 		in:       os.Stdin,
 		out:      os.Stdout,
+		waiters:  map[int64][]chan *envelope{},
 	}
 	ch := &Channel{ch: make(chan *envelope, 64)}
 	ch.r = r
@@ -198,11 +207,30 @@ func (r *runner) readLoop() {
 			continue
 		}
 		if env.Method == "" {
-			// 响应/错误帧（§5.1：有 id 无 method）→ 投递等待队列。
+			// 响应/错误帧（§5.1：有 id 无 method）→ 优先按 id 分派给
+			// 并发等待方（M4 E 段多路分派）；无等待方投递等待队列。
+			var id int64
+			if json.Unmarshal(env.ID, &id) == nil {
+				r.waitMu.Lock()
+				ws := r.waiters[id]
+				if len(ws) > 0 {
+					r.waiters[id] = nil
+					r.waitMu.Unlock()
+					for _, w := range ws {
+						select {
+						case w <- &env:
+						default:
+						}
+					}
+					continue
+				}
+				r.waitMu.Unlock()
+			}
 			select {
 			case r.ch.ch <- &env:
 			default:
-				// 队列满：无等待方，丢弃（串行调用模型下不出现）。
+				// 队列满：无等待方，丢弃（多路分派下仅字符串 id 等
+				// 非并发场景走此路径）。
 			}
 			continue
 		}
@@ -301,23 +329,28 @@ func (r *runner) respondSdkErr(id json.RawMessage, ee *Error) {
 	_ = r.send(map[string]any{"jsonrpc": "2.0", "id": id, "error": obj})
 }
 
-// waitFor 等待指定 id 的响应（丢弃不匹配的——单线程业务场景安全）。
+// waitFor 等待指定 id 的响应（M4 E 段起多路分派：每个 waiter 只收
+// 自己 id 的帧，并发调用互不丢帧）。
 func (ch *Channel) waitFor(ctx context.Context, id int64) (*envelope, error) {
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case env := <-ch.ch:
-			if string(env.ID) == fmt.Sprintf(`%d`, id) {
-				return env, nil
-			}
-			// 其他 id 的响应：丢弃（多路并发调用场景由上层按序消费；
-			// 文档外扩展：SDK 面向单线程调用模型，§11 示例均为串行）。
-		}
+	r := ch.r
+	my := make(chan *envelope, 1)
+	r.waitMu.Lock()
+	r.waiters[id] = append(r.waiters[id], my)
+	r.waitMu.Unlock()
+	defer func() {
+		r.waitMu.Lock()
+		delete(r.waiters, id)
+		r.waitMu.Unlock()
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case env := <-my:
+		return env, nil
 	}
 }
 
-// Call 跨插件调用 registry.call（§11.4）。
+// Call 跨插件调用 registry.call name 模式（§11.4）。
 func (ch *Channel) Call(ctx context.Context, target string, params any) (any, error) {
 	r := ch.r
 	id := r.seq.Add(1)
@@ -332,7 +365,96 @@ func (ch *Channel) Call(ctx context.Context, target string, params any) (any, er
 		return nil, err
 	}
 	if env.Error != nil {
-		return nil, &Error{Code: env.Error.Code, Message: env.Error.Message}
+		// M4 E 段扩展：错误帧 data.diag 透出（§5.8 单源——调用方按 diag
+		// 判断降级触发条件等；此前只带 code/message，diag 丢失）。
+		var diag string
+		var ed struct {
+			Diag string `json:"diag"`
+		}
+		if json.Unmarshal(env.Error.Data, &ed) == nil {
+			diag = ed.Diag
+		}
+		return nil, &Error{Code: env.Error.Code, Message: env.Error.Message, Data: &ErrorData{Diag: diag}}
+	}
+	var out any
+	if err := json.Unmarshal(env.Result, &out); err != nil {
+		return nil, err
+	}
+	// §5.6：registry.call 响应 = {result: 被调方返回值}——SDK 解包 result
+	// 字段，调用方直接拿到 provider 返回值（M4 E 段口径，PROBLEMS 登记）。
+	if m, ok := out.(map[string]any); ok {
+		if inner, has := m["result"]; has {
+			return inner, nil
+		}
+	}
+	return out, nil
+}
+
+// CallGraph 跨插件多跳编排 registry.call graph:"shortest"（§10.1，
+// M4 E 段扩展：conversion 编排器批量转换入口）。params 原样传递给
+// 每一跳（M3 B 段拍板口径）；返回内核完整响应 {result,path,cached}
+// （result = 最后一跳返回值；编排层消费 path/cached 标注）。
+func (ch *Channel) CallGraph(ctx context.Context, from, to string, params any, timeoutMs int64) (any, error) {
+	r := ch.r
+	id := r.seq.Add(1)
+	frame := map[string]any{
+		"jsonrpc": "2.0", "id": id, "method": "registry.call",
+		"params": map[string]any{
+			"graph": "shortest", "from": from, "to": to, "params": params,
+		},
+	}
+	if timeoutMs > 0 {
+		frame["params"].(map[string]any)["timeoutMs"] = timeoutMs
+	}
+	if err := r.send(frame); err != nil {
+		return nil, err
+	}
+	env, err := ch.waitFor(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if env.Error != nil {
+		var diag string
+		var ed struct {
+			Diag string `json:"diag"`
+		}
+		if json.Unmarshal(env.Error.Data, &ed) == nil {
+			diag = ed.Diag
+		}
+		return nil, &Error{Code: env.Error.Code, Message: env.Error.Message, Data: &ErrorData{Diag: diag}}
+	}
+	var out any
+	if err := json.Unmarshal(env.Result, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CallKernel 通用内核请求（M4 E 段扩展，文档外扩展 PROBLEMS 登记）：
+// conversion/gateway 等编排类插件调 registry.graph.*/registry.capabilities.
+// list 等视图方法（插件面开放集见内核 registry_plugin.go）。错误帧带
+// data.diag（§5.8 单源）。
+func (ch *Channel) CallKernel(ctx context.Context, method string, params any) (any, error) {
+	r := ch.r
+	id := r.seq.Add(1)
+	if err := r.send(map[string]any{
+		"jsonrpc": "2.0", "id": id, "method": method, "params": params,
+	}); err != nil {
+		return nil, err
+	}
+	env, err := ch.waitFor(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if env.Error != nil {
+		var diag string
+		var ed struct {
+			Diag string `json:"diag"`
+		}
+		if json.Unmarshal(env.Error.Data, &ed) == nil {
+			diag = ed.Diag
+		}
+		return nil, &Error{Code: env.Error.Code, Message: env.Error.Message, Data: &ErrorData{Diag: diag}}
 	}
 	var out any
 	if err := json.Unmarshal(env.Result, &out); err != nil {

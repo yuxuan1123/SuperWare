@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 2,
+  "id": "gw-io-err",
+  "name": "GW IO-Error Provider (fixture)",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "gw-io-err.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m4", "fixture"],
+  "permissions": [],
+  "functions": [
+    { "name": "gw-io-err.convert", "method": "convert", "desc": "业务错误 provider（E_IO，验证不降级）" }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 5000
+  }
+}

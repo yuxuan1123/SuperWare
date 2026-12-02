@@ -34,14 +34,14 @@ const (
 // Edge 是图上的一条转化边（§10.2）。manifest 的 from/to 集合在聚合时
 // 笛卡尔展开为单格式边（见 registry.go）。
 type Edge struct {
-	From               string // 源格式（已归一化）
-	To                 string // 目标格式（已归一化）
-	PluginID           string
-	Method             string
-	RequiresCapability string // 非空 = 能力边/复合边的能力施加
-	CostMs             int64  // 该边总权重（缺省估算值在聚合时填充；含基价 200）
-	Cacheable          bool   // §10.3：内核结果缓存开关
-	Type               EdgeType
+	From               string   `json:"from"` // 源格式（已归一化）
+	To                 string   `json:"to"`   // 目标格式（已归一化）
+	PluginID           string   `json:"pluginId"`
+	Method             string   `json:"method"`
+	RequiresCapability string   `json:"requiresCapability,omitempty"` // 非空 = 能力边/复合边的能力施加
+	CostMs             int64    `json:"costMs"`                       // 该边总权重（缺省估算值在聚合时填充；含基价 200）
+	Cacheable          bool     `json:"cacheable"`                    // §10.3：内核结果缓存开关
+	Type               EdgeType `json:"-"`
 }
 
 // Hop 是 registry.graph.path 的逐跳（§10.2：{pluginId,method,estMs}）。

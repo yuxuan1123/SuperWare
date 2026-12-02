@@ -44,6 +44,10 @@ type Manager struct {
 	graph *conversions.Graph
 	cache *conversions.Cache
 
+	// funcs functions 注册表（§5.6.2 name → 插件/方法；registry.call name
+	// 模式跨插件调用，M4 E 段）。登记时聚合，与 graph/models 同路径。
+	funcs map[string]fnEntry
+
 	// models 模型登记视图（§9.5 聚合 + pin）与生效 models-root（§9.7）。
 	models     *models.Store
 	modelsRoot models.Root
@@ -80,6 +84,7 @@ func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
 		emit:       emit,
 		graph:      conversions.NewGraph(),
 		cache:      conversions.NewCache(filepath.Join(root, "state", "cache", "conversions")),
+		funcs:      map[string]fnEntry{},
 		models:     models.NewStore(func(f string, a ...any) { log.Warnf("models: "+f, a...) }),
 		caps:       models.NewSem(),
 		datach:     datach.New(),
@@ -160,6 +165,8 @@ func (m *Manager) RegisterAll() error {
 	m.rebuildGraphLocked()
 	// §9.5：登记时聚合全部 providesModels（宿主登记；同上热插拔语义）。
 	m.rebuildModelsLocked()
+	// §5.6.2：登记时聚合 functions 注册表（registry.call name 模式，M4 E 段）。
+	m.rebuildFuncsLocked()
 	return nil
 }
 

@@ -32,6 +32,13 @@ var (
 	imageConvertExe  string
 	mediaConvertExe  string
 	rapidocrExe      string
+	// M4 E 段：conversion / capability-gateway / gwplug provider fixture。
+	conversionExe    string
+	gatewayExe       string
+	gwOcrPrimaryExe  string
+	gwOcrFallbackExe string
+	gwTransExe       string
+	gwIOErrExe       string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。

@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "id": "capability-gateway",
+  "name": "能力网关（capability-gateway）",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "capability-gateway.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["gateway", "capability", "m4"],
+  "permissions": ["local_model"],
+  "net": false,
+  "requiresCapabilities": ["ocr", "stt", "tts", "translate"],
+  "functions": [
+    {
+      "name": "capability-gateway.invoke",
+      "method": "invoke",
+      "desc": "统一入口：路由某能力请求到选定 provider（fast/slow/lowPower 三档语义），失败按 providerChain 降级（§16.2）"
+    },
+    {
+      "name": "capability-gateway.capabilities",
+      "method": "capabilities",
+      "desc": "列出各能力可用的 provider / 模型 / 三档配置（registry.capabilities.list + 本地偏好叠加）"
+    },
+    {
+      "name": "capability-gateway.setPreference",
+      "method": "setPreference",
+      "desc": "写回网关偏好（preferredProvider / providerChain / handover 三档 / allowVramDegrade），持久化插件数据区偏好文件"
+    },
+    {
+      "name": "capability-gateway.status",
+      "method": "status",
+      "desc": "查询各能力当前 provider / 模型 / 档位状态 + 最近 invoke 记录"
+    },
+    {
+      "name": "capability-gateway.warmup",
+      "method": "warmup",
+      "desc": "预热：确保 fast/lowPower 档模型就绪（经 gate.model_ensure，§9.6）"
+    }
+  ],
+  "settingsSchema": {
+    "type": "object",
+    "title": "能力网关偏好",
+    "description": "provider 选择 / 模型三档（fast/slow/lowPower）/ 降级策略。按能力（translate/ocr/stt/tts）分键，由宿主「设置→插件/tool内部设置」渲染编辑（G 段接线）。",
+    "properties": {
+      "translate.preferredProvider": { "type": "string", "enum": ["hy-mt-server", "opus-mt-server"], "default": "hy-mt-server", "description": "translate 首选 provider" },
+      "translate.providerChain": { "type": "string", "default": "hy-mt-server,opus-mt-server", "description": "provider 降级链（逗号分隔，依次重试）" },
+      "translate.handover.strategy": { "type": "string", "enum": ["fast-then-quality", "none"], "default": "fast-then-quality", "description": "handover 策略：fast-then-quality=快慢双模型无缝切换；none=关闭" },
+      "translate.handover.fast": { "type": "string", "default": "opus-mt-server:opusMT-zh-en", "description": "fast 档（快速加载）provider:model" },
+      "translate.handover.slow": { "type": "string", "default": "hy-mt-server:hy_mt", "description": "slow 档（高质量后台接班）provider:model，留空复用 fast" },
+      "translate.handover.lowPower": { "type": "string", "default": "opus-mt-server:opusMT-zh-en", "description": "lowPower 档（低功耗长驻后台）provider:model，留空复用 fast" },
+      "translate.allowVramDegrade": { "type": "boolean", "default": false, "description": "显存不足时允许自动换小模型（默认 false=永不换）" },
+
+      "ocr.preferredProvider": { "type": "string", "enum": ["rapidocr-onnx"], "default": "rapidocr-onnx", "description": "ocr 首选 provider" },
+      "ocr.providerChain": { "type": "string", "default": "rapidocr-onnx", "description": "provider 降级链（逗号分隔，依次重试）" },
+      "ocr.handover.strategy": { "type": "string", "enum": ["fast-then-quality", "none"], "default": "fast-then-quality", "description": "handover 策略：fast-then-quality=快慢双模型无缝切换；none=关闭" },
+      "ocr.handover.fast": { "type": "string", "default": "rapidocr-onnx:rapidocr", "description": "fast 档（快速加载）provider:model" },
+      "ocr.handover.slow": { "type": "string", "default": "rapidocr-onnx:rapidocr", "description": "slow 档（高质量后台接班）provider:model，留空复用 fast" },
+      "ocr.handover.lowPower": { "type": "string", "default": "rapidocr-onnx:rapidocr", "description": "lowPower 档（低功耗长驻后台）provider:model，留空复用 fast" },
+      "ocr.allowVramDegrade": { "type": "boolean", "default": false, "description": "显存不足时允许自动换小模型（默认 false=永不换）" },
+
+      "stt.preferredProvider": { "type": "string", "enum": ["sherpa-onnx"], "default": "sherpa-onnx", "description": "stt 首选 provider" },
+      "stt.providerChain": { "type": "string", "default": "sherpa-onnx", "description": "provider 降级链（逗号分隔，依次重试）" },
+      "stt.handover.strategy": { "type": "string", "enum": ["fast-then-quality", "none"], "default": "fast-then-quality", "description": "handover 策略：fast-then-quality=快慢双模型无缝切换；none=关闭" },
+      "stt.handover.fast": { "type": "string", "default": "sherpa-onnx:SenseVoiceSmall", "description": "fast 档（快速加载）provider:model" },
+      "stt.handover.slow": { "type": "string", "default": "sherpa-onnx:SenseVoiceSmall", "description": "slow 档（高质量后台接班）provider:model，留空复用 fast" },
+      "stt.handover.lowPower": { "type": "string", "default": "sherpa-onnx:SenseVoiceSmall", "description": "lowPower 档（低功耗长驻后台）provider:model，留空复用 fast" },
+      "stt.allowVramDegrade": { "type": "boolean", "default": false, "description": "显存不足时允许自动换小模型（默认 false=永不换）" },
+
+      "tts.preferredProvider": { "type": "string", "enum": ["sherpa-onnx", "moss-tts-onnx"], "default": "sherpa-onnx", "description": "tts 首选 provider" },
+      "tts.providerChain": { "type": "string", "default": "sherpa-onnx,moss-tts-onnx", "description": "provider 降级链（逗号分隔，依次重试）" },
+      "tts.handover.strategy": { "type": "string", "enum": ["fast-then-quality", "none"], "default": "fast-then-quality", "description": "handover 策略：fast-then-quality=快慢双模型无缝切换；none=关闭" },
+      "tts.handover.fast": { "type": "string", "default": "sherpa-onnx:kokoro", "description": "fast 档（快速加载）provider:model" },
+      "tts.handover.slow": { "type": "string", "default": "moss-tts-onnx:MOSS-TTS-Nano-100M-ONNX", "description": "slow 档（高质量后台接班）provider:model，留空复用 fast" },
+      "tts.handover.lowPower": { "type": "string", "default": "sherpa-onnx:kokoro", "description": "lowPower 档（低功耗长驻后台）provider:model，留空复用 fast" },
+      "tts.allowVramDegrade": { "type": "boolean", "default": false, "description": "显存不足时允许自动换小模型（默认 false=永不换）" }
+    }
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 180000
+  }
+}

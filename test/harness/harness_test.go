@@ -50,6 +50,13 @@ func TestMain(m *testing.M) {
 	mediaConvertExe = filepath.Join(tmp, "media-convert.exe")
 	// M4 D 段：rapidocr-onnx（doc-convert 为 Python 源码复制，无需构建）。
 	rapidocrExe = filepath.Join(tmp, "rapidocr-onnx.exe")
+	// M4 E 段：conversion 编排器 + capability-gateway + gwplug 四角色 provider。
+	conversionExe = filepath.Join(tmp, "conversion.exe")
+	gatewayExe = filepath.Join(tmp, "capability-gateway.exe")
+	gwOcrPrimaryExe = filepath.Join(tmp, "gw-ocr-primary.exe")
+	gwOcrFallbackExe = filepath.Join(tmp, "gw-ocr-fallback.exe")
+	gwTransExe = filepath.Join(tmp, "gw-trans-provider.exe")
+	gwIOErrExe = filepath.Join(tmp, "gw-io-err.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -69,6 +76,12 @@ func TestMain(m *testing.M) {
 	build(imageConvertExe, "./plugins/image-convert")
 	build(mediaConvertExe, "./plugins/media-convert")
 	build(rapidocrExe, "./plugins/rapidocr-onnx")
+	build(conversionExe, "./plugins/conversion")
+	build(gatewayExe, "./plugins/capability-gateway")
+	build(gwOcrPrimaryExe, "./examples/gwplug")
+	build(gwOcrFallbackExe, "./examples/gwplug")
+	build(gwTransExe, "./examples/gwplug")
+	build(gwIOErrExe, "./examples/gwplug")
 	os.Exit(m.Run())
 }
 

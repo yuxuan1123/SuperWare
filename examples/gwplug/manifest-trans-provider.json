@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "id": "gw-trans-provider",
+  "name": "GW Translate Provider (fixture)",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "gw-trans-provider.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m4", "fixture"],
+  "permissions": [],
+  "functions": [
+    { "name": "gw-trans-provider.convert", "method": "convert", "desc": "translate provider 主路径" }
+  ],
+  "providesModels": [
+    {
+      "id": "gw-trans-model",
+      "capability": "translate",
+      "backend": "ollama",
+      "path": "gw/trans/",
+      "quant": "fp32",
+      "coldStartMs": 500,
+      "default": true
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 5000
+  }
+}

@@ -297,7 +297,8 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 		}), nil
 	case "registry.call":
 		// graph:"shortest" 多跳编排（§10.1，M3 B 段）；name 模式（functions
-		// 注册表跨插件调用）挂 M4，继续 -32601。
+		// 注册表跨插件调用，§5.6，M4 E 段落地）。两者互斥：同时缺省
+		// E_INVALID_PARAMS；同时给出按 name 优先（§5.6 name 是规格主体）。
 		var rc struct {
 			Name      string          `json:"name"`
 			Params    json.RawMessage `json:"params"`
@@ -307,8 +308,15 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 			To        string          `json:"to"`
 		}
 		_ = json.Unmarshal(env.Params, &rc)
+		if rc.Name != "" {
+			result, e := s.mgr.CallFunc(rc.Name, rc.Params, rc.TimeoutMs)
+			if e != nil {
+				return nil, e
+			}
+			return respondOK(env.ID, map[string]any{"result": json.RawMessage(result)}), nil
+		}
 		if rc.Graph != "shortest" {
-			return nil, errs.MethodNotFound(env.Method)
+			return nil, errs.InvalidParams("registry.call 需 name 或 graph:\"shortest\"（§5.6/§10.1）")
 		}
 		if rc.From == "" || rc.To == "" {
 			return nil, errs.InvalidParams("registry.call graph 模式需 from/to")

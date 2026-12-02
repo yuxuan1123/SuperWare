@@ -360,15 +360,15 @@ var MethodMeta = map[string]MethodInfo{
 	"plugin.setSettings":         {Name: "plugin.setSettings", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
 	"plugin.start":               {Name: "plugin.start", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING", "E_PLUGIN_STATE", "E_DEPS_MISSING"}, Summary: "", Ref: "§5.6"},
 	"plugin.stop":                {Name: "plugin.stop", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
-	"registry.call":              {Name: "registry.call", Direction: DirectionHostToKernel, Errors: []string{"E_TIMEOUT", "E_PLUGIN_DOWN", "E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
-	"registry.capabilities.list": {Name: "registry.capabilities.list", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
-	"registry.graph.edges":       {Name: "registry.graph.edges", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
-	"registry.graph.nodes":       {Name: "registry.graph.nodes", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
-	"registry.graph.path":        {Name: "registry.graph.path", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
-	"registry.graph.reachable":   {Name: "registry.graph.reachable", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
+	"registry.call":              {Name: "registry.call", Direction: DirectionHostToKernel, Directions: []MethodDirection{DirectionHostToKernel, DirectionPluginToKernel}, Errors: []string{"E_TIMEOUT", "E_PLUGIN_DOWN", "E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
+	"registry.capabilities.list": {Name: "registry.capabilities.list", Direction: DirectionHostToKernel, Directions: []MethodDirection{DirectionHostToKernel, DirectionPluginToKernel}, Errors: nil, Summary: "", Ref: "§5.6"},
+	"registry.graph.edges":       {Name: "registry.graph.edges", Direction: DirectionHostToKernel, Directions: []MethodDirection{DirectionHostToKernel, DirectionPluginToKernel}, Errors: nil, Summary: "", Ref: "§5.6"},
+	"registry.graph.nodes":       {Name: "registry.graph.nodes", Direction: DirectionHostToKernel, Directions: []MethodDirection{DirectionHostToKernel, DirectionPluginToKernel}, Errors: nil, Summary: "", Ref: "§5.6"},
+	"registry.graph.path":        {Name: "registry.graph.path", Direction: DirectionHostToKernel, Directions: []MethodDirection{DirectionHostToKernel, DirectionPluginToKernel}, Errors: nil, Summary: "", Ref: "§5.6"},
+	"registry.graph.reachable":   {Name: "registry.graph.reachable", Direction: DirectionHostToKernel, Directions: []MethodDirection{DirectionHostToKernel, DirectionPluginToKernel}, Errors: nil, Summary: "", Ref: "§5.6"},
 	"registry.list":              {Name: "registry.list", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
 	"registry.models.acquire":    {Name: "registry.models.acquire", Direction: DirectionHostToKernel, Errors: []string{"E_MODEL_LOAD_TIMEOUT", "E_VRAM_INSUFFICIENT", "E_MODEL_NOT_READY"}, Summary: "", Ref: "§5.6"},
-	"registry.models.list":       {Name: "registry.models.list", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
+	"registry.models.list":       {Name: "registry.models.list", Direction: DirectionHostToKernel, Directions: []MethodDirection{DirectionHostToKernel, DirectionPluginToKernel}, Errors: nil, Summary: "", Ref: "§5.6"},
 	"registry.models.pin":        {Name: "registry.models.pin", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
 	"registry.models.pull":       {Name: "registry.models.pull", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
 	"registry.models.release":    {Name: "registry.models.release", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
@@ -403,12 +403,13 @@ var EventMeta = map[string]EventInfo{
 
 // ---------- 复用类型（schema/rpc.schema.json defs） ----------
 
-// CapabilityView 是 registry.capabilities.list 条目（§5.6：name,default,fallbacks,limit）。
+// CapabilityView 是 registry.capabilities.list 条目（§5.6：name,default,fallbacks,limit；providers 为 M4 E 段扩展——该能力提供模型的插件 id，default 模型所属插件排最前，capability-gateway 路由用）。
 type CapabilityView struct {
 	Default   string   `json:"default,omitempty"`
 	Fallbacks []string `json:"fallbacks,omitempty"`
 	Limit     int64    `json:"limit,omitempty"`
 	Name      string   `json:"name"`
+	Providers []string `json:"providers,omitempty"`
 	// additionalProperties: true —— 其余字段随实现扩展
 }
 

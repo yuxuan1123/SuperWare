@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "id": "conversion",
+  "name": "格式转换",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "conversion.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["convert", "orchestrator", "m4"],
+  "permissions": [],
+  "net": false,
+  "spawn": ["pandoc", "soffice", "ffmpeg", "resvg"],
+  "externalDependencies": [
+    { "id": "pandoc", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "soffice", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "ffmpeg", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "resvg", "kind": "tool", "optional": true, "locate": "env" }
+  ],
+  "functions": [
+    {
+      "name": "conversion.graph",
+      "method": "graph",
+      "desc": "转换图视图（nodes+edges，透传内核 registry.graph.*，§10.1 插件不带图数据）"
+    },
+    {
+      "name": "conversion.reachable",
+      "method": "reachable",
+      "desc": "从某格式可达的目标格式（registry.graph.reachable 透传）"
+    },
+    {
+      "name": "conversion.path",
+      "method": "path",
+      "desc": "两格式间最短路径 + 参数补全（逐跳 estMs/costMs）"
+    },
+    {
+      "name": "conversion.convert",
+      "method": "convert",
+      "desc": "执行转换：单次（registry.call graph:shortest 多跳）/ 批量并发 / 原地能力（capability-gateway.invoke 路由）"
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 240000
+  }
+}

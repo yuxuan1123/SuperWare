@@ -82,6 +82,12 @@ dev-build:
     copy plugins\doc-convert\docx_post.py build\plugins\doc-convert\docx_post.py /Y
     copy plugins\doc-convert\requirements.txt build\plugins\doc-convert\requirements.txt /Y
     copy plugins\doc-convert\start.lock build\plugins\doc-convert\start.lock /Y
+    if not exist build\plugins\conversion mkdir build\plugins\conversion
+    go build -o build/plugins/conversion/conversion.exe ./plugins/conversion
+    copy plugins\conversion\manifest.json build\plugins\conversion\manifest.json /Y
+    if not exist build\plugins\capability-gateway mkdir build\plugins\capability-gateway
+    go build -o build/plugins/capability-gateway/capability-gateway.exe ./plugins/capability-gateway
+    copy plugins\capability-gateway\manifest.json build\plugins\capability-gateway\manifest.json /Y
 
 # 校验插件契约（§7.4：octctl validate，加载期 + 发布期同一实现）
 # 用法：just validate-all —— 全量三正例（发布期全量规则，CI 用）

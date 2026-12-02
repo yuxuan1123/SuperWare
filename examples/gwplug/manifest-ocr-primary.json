@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "id": "gw-ocr-primary",
+  "name": "GW OCR Primary (fixture)",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "gw-ocr-primary.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m4", "fixture"],
+  "permissions": [],
+  "functions": [
+    { "name": "gw-ocr-primary.convert", "method": "convert", "desc": "OCR provider 主路径（GW_FAIL=1 时崩溃，供降级链用例）" },
+    { "name": "gw-ocr-primary.status", "method": "status", "desc": "自检" }
+  ],
+  "providesModels": [
+    {
+      "id": "gw-ocr-model",
+      "capability": "ocr",
+      "backend": "ollama",
+      "path": "gw/ocr/",
+      "quant": "fp32",
+      "coldStartMs": 400,
+      "default": true
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 5000
+  }
+}

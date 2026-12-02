@@ -130,8 +130,10 @@ func (s *Store) Rebuild(decls []Decl, states map[string]string) {
 
 // resolveDefaultsLocked 按 §9.5 解析每能力 default（锁内）。
 // 优先级：active（switch 运行时默认）> 用户 pin > 作者 default（唯一）
-//   > 量化变体（宿主按显存选择，§9.6 三档；探测失败 MUST 退 fallbacks）
-//   > 作者 fallbacks > 宿主兜底（同能力最快 coldStartMs）。
+//
+//	> 量化变体（宿主按显存选择，§9.6 三档；探测失败 MUST 退 fallbacks）
+//	> 作者 fallbacks > 宿主兜底（同能力最快 coldStartMs）。
+//
 // 多个作者 default 或全无 → 兜底并记诊断；companion 不参与默认选择；
 // pin 指向的模型在重建后不存在 → 忽略该 pin 并诊断。
 func (s *Store) resolveDefaultsLocked() {
@@ -375,15 +377,19 @@ func (s *Store) Lookup(id string) (Info, bool) {
 }
 
 // CapView 是 registry.capabilities.list 条目（§5.6 capabilityView）。
+// Providers = 该能力提供模型声明的插件 id（default 模型所属插件排最前，
+// 去重保序；M4 E 段扩展——§16.2 capability-gateway 需要 provider 插件
+// 维度做 invoke 路由/降级链，而 default 字段本身保持模型 id 语义）。
 type CapView struct {
 	Name      string   `json:"name"`
 	Default   string   `json:"default"`
 	Fallbacks []string `json:"fallbacks"`
 	Limit     int      `json:"limit"`
+	Providers []string `json:"providers"`
 }
 
 // Capabilities 返回能力视图（§5.6：name/default/fallbacks；limit 由调用方
-// 与信号量合并）。按能力名排序。
+// 与信号量合并；providers 见 CapView 注释）。按能力名排序。
 func (s *Store) Capabilities() []CapView {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -395,10 +401,24 @@ func (s *Store) Capabilities() []CapView {
 	out := make([]CapView, 0, len(names))
 	for _, cap := range names {
 		v := CapView{Name: cap}
+		var defaultPlugin string
+		seen := map[string]bool{}
 		for _, e := range s.byCap[cap] {
 			if e.Default {
 				v.Default = e.ID
 				v.Fallbacks = append([]string(nil), e.Fallbacks...)
+				defaultPlugin = e.pluginID
+			}
+		}
+		// providers：default 模型所属插件排最前，其余按登记序去重。
+		if defaultPlugin != "" {
+			v.Providers = append(v.Providers, defaultPlugin)
+			seen[defaultPlugin] = true
+		}
+		for _, e := range s.byCap[cap] {
+			if !seen[e.pluginID] {
+				v.Providers = append(v.Providers, e.pluginID)
+				seen[e.pluginID] = true
 			}
 		}
 		out = append(out, v)

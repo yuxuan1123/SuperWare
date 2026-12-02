@@ -59,13 +59,14 @@
     },
     "capabilityView": {
       "type": "object",
-      "description": "registry.capabilities.list 条目（§5.6：name,default,fallbacks,limit）",
+      "description": "registry.capabilities.list 条目（§5.6：name,default,fallbacks,limit；providers 为 M4 E 段扩展——该能力提供模型的插件 id，default 模型所属插件排最前，capability-gateway 路由用）",
       "required": ["name"],
       "properties": {
         "name": { "type": "string" },
         "default": { "type": "string" },
         "fallbacks": { "type": "array", "items": { "type": "string" } },
-        "limit": { "type": "integer" }
+        "limit": { "type": "integer" },
+        "providers": { "type": "array", "items": { "type": "string" } }
       },
       "additionalProperties": true
     },
@@ -366,6 +367,7 @@
     },
     "registry.call": {
       "direction": "host-to-kernel",
+      "directions": ["host-to-kernel", "plugin-to-kernel"],
       "params": {
         "type": "object",
         "required": ["params"],
@@ -385,6 +387,7 @@
     },
     "registry.graph.nodes": {
       "direction": "host-to-kernel",
+      "directions": ["host-to-kernel", "plugin-to-kernel"],
       "params": {
         "type": "object",
         "properties": {
@@ -398,6 +401,7 @@
     },
     "registry.graph.edges": {
       "direction": "host-to-kernel",
+      "directions": ["host-to-kernel", "plugin-to-kernel"],
       "params": {
         "type": "object",
         "properties": {
@@ -411,6 +415,7 @@
     },
     "registry.graph.path": {
       "direction": "host-to-kernel",
+      "directions": ["host-to-kernel", "plugin-to-kernel"],
       "params": {
         "type": "object",
         "required": ["from", "to"],
@@ -433,6 +438,7 @@
     },
     "registry.graph.reachable": {
       "direction": "host-to-kernel",
+      "directions": ["host-to-kernel", "plugin-to-kernel"],
       "params": {
         "type": "object",
         "properties": { "from": { "type": "string" } },
@@ -443,6 +449,7 @@
     },
     "registry.models.list": {
       "direction": "host-to-kernel",
+      "directions": ["host-to-kernel", "plugin-to-kernel"],
       "params": { "type": "object", "additionalProperties": false },
       "result": { "type": "array", "items": { "$ref": "#/defs/modelSummary" } },
       "ref": "§5.6"
@@ -524,6 +531,7 @@
     },
     "registry.capabilities.list": {
       "direction": "host-to-kernel",
+      "directions": ["host-to-kernel", "plugin-to-kernel"],
       "params": { "type": "object", "additionalProperties": false },
       "result": { "type": "array", "items": { "$ref": "#/defs/capabilityView" } },
       "ref": "§5.6"
