@@ -201,7 +201,10 @@ const (
 	MethodGateFileExists           = "gate.file_exists"
 	MethodGateFileRead             = "gate.file_read"
 	MethodGateFileWrite            = "gate.file_write"
+	MethodGateModelAcquire         = "gate.model_acquire"
 	MethodGateModelEnsure          = "gate.model_ensure"
+	MethodGateModelList            = "gate.model_list"
+	MethodGateModelRelease         = "gate.model_release"
 	MethodGateNetRequest           = "gate.net_request"
 	MethodGateSpawn                = "gate.spawn"
 	MethodHotkeysGet               = "hotkeys.get"
@@ -329,7 +332,10 @@ var MethodMeta = map[string]MethodInfo{
 	"gate.file_exists":           {Name: "gate.file_exists", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED"}, Summary: "", Ref: "§5.6.2"},
 	"gate.file_read":             {Name: "gate.file_read", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED", "E_IO"}, Summary: "", Ref: "§5.6.2"},
 	"gate.file_write":            {Name: "gate.file_write", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED", "E_IO"}, Summary: "", Ref: "§5.6.2"},
+	"gate.model_acquire":         {Name: "gate.model_acquire", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED", "E_MODEL_NOT_READY", "E_MODEL_LOAD_TIMEOUT", "E_TIMEOUT"}, Summary: "", Ref: "§5.6.2"},
 	"gate.model_ensure":          {Name: "gate.model_ensure", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED", "E_MODEL_NOT_READY", "E_MODEL_LOAD_TIMEOUT", "E_VRAM_INSUFFICIENT"}, Summary: "", Ref: "§5.6.2"},
+	"gate.model_list":            {Name: "gate.model_list", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED"}, Summary: "", Ref: "§5.6.2"},
+	"gate.model_release":         {Name: "gate.model_release", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED"}, Summary: "", Ref: "§5.6.2"},
 	"gate.net_request":           {Name: "gate.net_request", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED", "E_TIMEOUT", "E_IO"}, Summary: "", Ref: "§5.6.2"},
 	"gate.spawn":                 {Name: "gate.spawn", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED", "E_TIMEOUT"}, Summary: "", Ref: "§5.6.2"},
 	"hotkeys.get":                {Name: "hotkeys.get", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},

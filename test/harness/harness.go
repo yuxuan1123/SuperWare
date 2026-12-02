@@ -31,6 +31,7 @@ var (
 	dataConvertExe   string
 	imageConvertExe  string
 	mediaConvertExe  string
+	rapidocrExe      string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。

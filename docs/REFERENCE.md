@@ -1,7 +1,7 @@
 # REFERENCE — 生成物（勿手改）
 
 > 由 `just gen`（tools/protogen）从 `schema/rpc.schema.json` + `schema/errors.json` 生成。
-> 协议版本：2　方法：63　事件：11　错误码：24（含无数字码诊断码 2）
+> 协议版本：2　方法：66　事件：11　错误码：24（含无数字码诊断码 2）
 
 ## 方法（§5.6 宿主→内核；§5.6.2 插件↔内核）
 
@@ -28,7 +28,10 @@
 | `gate.file_exists` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED | §5.6.2 |
 | `gate.file_read` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED, E_IO | §5.6.2 |
 | `gate.file_write` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED, E_IO | §5.6.2 |
+| `gate.model_acquire` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED, E_MODEL_NOT_READY, E_MODEL_LOAD_TIMEOUT, E_TIMEOUT | §5.6.2 |
 | `gate.model_ensure` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED, E_MODEL_NOT_READY, E_MODEL_LOAD_TIMEOUT, E_VRAM_INSUFFICIENT | §5.6.2 |
+| `gate.model_list` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED | §5.6.2 |
+| `gate.model_release` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED | §5.6.2 |
 | `gate.net_request` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED, E_TIMEOUT, E_IO | §5.6.2 |
 | `gate.spawn` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED, E_TIMEOUT | §5.6.2 |
 | `hotkeys.get` | host-to-kernel | object(任意) | object(任意) | — | §5.6 |

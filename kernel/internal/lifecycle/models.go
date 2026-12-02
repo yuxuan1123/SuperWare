@@ -308,11 +308,29 @@ func (m *Manager) AttachProcessEnsurer() {
 	m.log.Infof("models: 进程型 ensurer 已装配（plugins/ backend 就绪协议）")
 }
 
-// buildModelResolver 构造进程型 ensurer 的模型解析器：Store.Lookup →
-// ResolveModelPath（env: 白名单 = 用户设置 env.* 键 + 保留枚举，M4 B 段
-// 拍板；系统保留变量黑名单 → E_PERMISSION_DENIED，未配置 → E_TOOL_
-// UNAVAILABLE）。
+// buildModelResolver 构造进程型 ensurer 的模型解析器：路径解析单一来源
+// resolveModelPath（M4 D 段重构），再包 ModelRef。
 func (m *Manager) buildModelResolver() resources.ModelResolver {
+	return func(id string) (resources.ModelRef, *errs.Error) {
+		p, perr := m.resolveModelPath(id)
+		if perr != nil {
+			return resources.ModelRef{}, perr
+		}
+		info, _ := m.models.Lookup(id)
+		return resources.ModelRef{Backend: procBackend(info.Backend), Path: p, Quant: info.Quant}, nil
+	}
+}
+
+// resolveModelPath 把模型 id 解析为模型文件绝对路径（§9.7 归属语义）。
+// env: 白名单 = 用户设置 env.* 键 + 保留枚举（OCT_MODELS_ROOT），M4 B 段
+// 拍板；系统保留变量黑名单 → E_PERMISSION_DENIED，未配置 → E_TOOL_
+// UNAVAILABLE。ensurer 模型解析与 gate.model_acquire 的 path 响应
+// （M4 D 段文档外扩展，PROBLEMS 登记）共用本方法，禁止两处各自实现。
+func (m *Manager) resolveModelPath(id string) (string, *errs.Error) {
+	info, ok := m.models.Lookup(id)
+	if !ok {
+		return "", errs.ModelNotReady(id)
+	}
 	us, err := config.LoadUserSettings(m.root)
 	if err != nil {
 		us = map[string]any{}
@@ -325,25 +343,19 @@ func (m *Manager) buildModelResolver() resources.ModelResolver {
 		}
 		return s, true
 	}
-	return func(id string) (resources.ModelRef, *errs.Error) {
-		info, ok := m.models.Lookup(id)
-		if !ok {
-			return resources.ModelRef{}, errs.ModelNotReady(id)
-		}
-		p, perr := models.ResolveModelPath(m.modelsRoot, info.PluginDir, info.Path, env)
-		if perr != nil {
-			if ref, isRef := perr.(*models.EnvRefError); isRef {
-				if ref.Denied {
-					return resources.ModelRef{}, errs.New(protocol.CodeEPermissionDenied, protocol.DiagEPermissionDenied,
-						fmt.Sprintf("模型 %s 路径引用系统保留变量 env:%s（越权，M4 B 段白名单）", id, ref.Key))
-				}
-				return resources.ModelRef{}, errs.New(protocol.CodeEToolUnavailable, protocol.DiagEToolUnavailable,
-					fmt.Sprintf("模型 %s 引用未授权 env 变量 %s（请在用户设置配置 env.%s）", id, ref.Key, ref.Key))
+	p, perr := models.ResolveModelPath(m.modelsRoot, info.PluginDir, info.Path, env)
+	if perr != nil {
+		if ref, isRef := perr.(*models.EnvRefError); isRef {
+			if ref.Denied {
+				return "", errs.New(protocol.CodeEPermissionDenied, protocol.DiagEPermissionDenied,
+					fmt.Sprintf("模型 %s 路径引用系统保留变量 env:%s（越权，M4 B 段白名单）", id, ref.Key))
 			}
-			return resources.ModelRef{}, errs.IO(fmt.Sprintf("模型 %s 路径解析失败: %v", id, perr))
+			return "", errs.New(protocol.CodeEToolUnavailable, protocol.DiagEToolUnavailable,
+				fmt.Sprintf("模型 %s 引用未授权 env 变量 %s（请在用户设置配置 env.%s）", id, ref.Key, ref.Key))
 		}
-		return resources.ModelRef{Backend: procBackend(info.Backend), Path: p, Quant: info.Quant}, nil
+		return "", errs.IO(fmt.Sprintf("模型 %s 路径解析失败: %v", id, perr))
 	}
+	return p, nil
 }
 
 // procBackend 过滤进程型 backend 白名单（M4 B 段）：仅 hy-mt-server 走

@@ -159,10 +159,10 @@ H 段（验收自检 + e2e 冒烟 + CI 回写）
 
 ### 完成判据
 
-- [ ] doc-convert：codeDeps 事务化安装幂等（venv 完整判据，P2 路径实测）；soffice 并发隔离（双并发转换不同 user profile 无串扰）；pdf2docx + docx 后处理用例绿；工具链缺失 → status 自检负例（E_TOOL_UNAVAILABLE 语义）
-- [ ] rapidocr：nativeLibs sha256 校验（放错 DLL → 加载拒绝）；ocr 用例（样例图片 → txt，conversion 模式）；use-after-free 面修复（并发推理用例，20 连跑零崩）；权重缺失负例
-- [ ] 图服务：ocr 边进图（png→txt 复合边）+ doc 边聚合断言
-- [ ] `just build`（race）+ `just test-contract` 全绿；两插件 `octctl validate --release` PASS
+- [x] doc-convert：codeDeps 事务化安装幂等（venv 完整判据：stop→restart 秒起、审计零新增，P2 路径实测）；soffice 并发隔离（双并发不同 user profile 无串扰，conc1/conc2 均 %PDF magic）；pdf2docx + docx 后处理用例绿（styles.xml `w:sz=28` 断言）；工具链缺失负例 = status 自检 + E_TOOL_UNAVAILABLE 语义（TestDocConvertToolMissing；本机已装 soffice 按口径 SKIP，CI 无工具环境实跑）——docrapid_cases_test.go 6 用例全绿（2026-12-02）
+- [x] rapidocr：nativeLibs sha256 校验（放错 DLL → 加载拒绝，TestRapidocrBadDLL）；ocr 用例（样例图 → txt，conversion 模式，TestRapidocrOcr）；use-after-free 面修复（20 并发连跑零崩 + 进程内模型路径缓存 + busy 声明）；权重缺失负例（TestRapidocrNoModels → E_MODEL_NOT_READY）
+- [x] 图服务：ocr 边进图（png→txt 复合边）+ doc 边聚合断言（TestGraphDocEdges）；graph.path md→pdf 多跳路径存在断言——**registry.call 多跳端到端顺延 E 段**（E 段判据；本段只做 edges 聚合 + path 存在性，口径见 PROBLEMS §2）
+- [x] `just build`（race）+ `just test-contract` + `just sdk-check` + `just ui-check` 全绿；两插件 `octctl validate --release` 0 error 0 warning（2026-12-02：race 全仓 PASS、test-contract 192s PASS、sdk-check PASS、ui-check 7/7、二次 gen 零漂移；gates.go 拆 gates_file.go 使全仓行数零豁免保持）
 
 ---
 

@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 2,
+  "id": "doc-convert",
+  "name": "文档转换",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["convert", "document", "m4"],
+  "permissions": ["file_read", "file_write", "execute_command"],
+  "codeDeps": {
+    "runtime": { "language": "python", "version": ">=3.11" },
+    "deps": { "python": ["pdf2docx>=0.5.8", "PyMuPDF>=1.24"] },
+    "lockfile": "start.lock"
+  },
+  "externalDependencies": [
+    { "id": "pandoc", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "soffice", "kind": "tool", "optional": true, "locate": "env" }
+  ],
+  "functions": [
+    {
+      "name": "doc-convert.convert",
+      "method": "convert",
+      "desc": "文档格式转换（md/docx/html/pptx/txt/doc/pdf，§16）"
+    },
+    {
+      "name": "doc-convert.status",
+      "method": "status",
+      "desc": "工具链自检：pandoc/soffice 定位结果 + Python 版本（§16）"
+    },
+    {
+      "name": "doc-convert.getConfig",
+      "method": "getConfig",
+      "desc": "读取 docx 后处理配置（§15.3）"
+    },
+    {
+      "name": "doc-convert.setConfig",
+      "method": "setConfig",
+      "desc": "写入 docx 后处理配置（§15.3）"
+    }
+  ],
+  "conversions": [
+    {
+      "from": ["md"],
+      "to": ["docx", "html", "pptx", "txt"],
+      "method": "convert",
+      "costMs": 1200,
+      "cacheable": false,
+      "note": "pandoc"
+    },
+    {
+      "from": ["docx"],
+      "to": ["md", "html", "txt"],
+      "method": "convert",
+      "costMs": 1200,
+      "cacheable": false,
+      "note": "pandoc"
+    },
+    {
+      "from": ["html"],
+      "to": ["md", "docx", "txt"],
+      "method": "convert",
+      "costMs": 1200,
+      "cacheable": false,
+      "note": "pandoc"
+    },
+    {
+      "from": ["txt"],
+      "to": ["md", "docx", "html", "pptx"],
+      "method": "convert",
+      "costMs": 1000,
+      "cacheable": false,
+      "note": "pandoc"
+    },
+    {
+      "from": ["doc", "docx", "html", "pptx", "txt"],
+      "to": ["pdf"],
+      "method": "convert",
+      "costMs": 8000,
+      "cacheable": false,
+      "note": "soffice --headless（每次独立 user profile，并发隔离，§16）"
+    },
+    {
+      "from": ["pdf"],
+      "to": ["docx"],
+      "method": "convert",
+      "costMs": 6000,
+      "cacheable": false,
+      "note": "pdf2docx"
+    },
+    {
+      "from": ["pdf"],
+      "to": ["doc"],
+      "method": "convert",
+      "costMs": 12000,
+      "cacheable": false,
+      "note": "pdf2docx → soffice 两步（soffice 直转 PDF 会读成 Draw 无法导出 Writer .doc）"
+    },
+    {
+      "from": ["pdf"],
+      "to": ["png", "jpg"],
+      "method": "convert",
+      "costMs": 4000,
+      "cacheable": false,
+      "note": "PyMuPDF 按页渲染；多页 output 作基名落 -NNN 后缀"
+    }
+  ],
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "font_ascii": { "type": "string", "title": "西文字体", "description": "w:rFonts 的 ascii/hAnsi 槽位", "default": "Times New Roman" },
+      "font_eastasia": { "type": "string", "title": "中文字体", "description": "w:rFonts 的 eastAsia 槽位", "default": "宋体" },
+      "size_pt": { "type": "number", "title": "字号(pt)", "description": "写入 w:sz = pt×2（半磅）", "default": 12 },
+      "line_spacing": { "type": "number", "title": "行距倍数", "description": "w:spacing 的 w:line = 240×倍数", "default": 1.5 },
+      "insert_section_break": { "type": "boolean", "title": "插入分节符", "default": false },
+      "fix_header_footer_rids": { "type": "boolean", "title": "修页眉页脚 rId", "default": true }
+    }
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 600000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

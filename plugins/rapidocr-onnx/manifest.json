@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "id": "rapidocr-onnx",
+  "name": "RapidOCR (PP-OCRv6 tiny)",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "rapidocr-onnx.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["ocr", "onnxruntime", "m4"],
+  "permissions": ["file_read", "file_write", "local_model"],
+  "nativeLibs": [
+    {
+      "path": "env:OCT_ONNXRUNTIME_PATH",
+      "sha256": "7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25",
+      "optional": false,
+      "note": "ORT v1.28.2 C API（API version 28）结构体偏移绑定，插件侧 sha256 校验；system32 那份缺 OrtGetApiBase 不得回退"
+    }
+  ],
+  "functions": [
+    {
+      "name": "rapidocr-onnx.convert",
+      "method": "convert",
+      "desc": "图片 OCR → 文本（§16；png/jpg/jpeg/bmp/gif → txt）"
+    },
+    {
+      "name": "rapidocr-onnx.status",
+      "method": "status",
+      "desc": "自检 DLL（定位/sha256/版本）+ det/rec 权重在位性（§16）"
+    }
+  ],
+  "providesModels": [
+    {
+      "id": "rapidocr",
+      "capability": "ocr",
+      "backend": "onnxruntime",
+      "path": "env:OCT_MODELS_ROOT/paddle/PP-OCRv6_tiny_det_onnx/inference.onnx",
+      "quant": "fp32",
+      "qualityTier": "tiny",
+      "coldStartMs": 1500,
+      "default": true
+    },
+    {
+      "id": "rapidocr-rec",
+      "capability": "ocr",
+      "backend": "onnxruntime",
+      "path": "env:OCT_MODELS_ROOT/paddle/PP-OCRv6_tiny_rec_onnx/inference.onnx",
+      "quant": "fp32",
+      "qualityTier": "tiny",
+      "coldStartMs": 1500,
+      "companion": true
+    }
+  ],
+  "conversions": [
+    {
+      "from": ["png", "jpg", "jpeg", "bmp", "gif"],
+      "to": ["txt"],
+      "method": "convert",
+      "requiresCapability": "ocr",
+      "costMs": 600,
+      "cacheable": true
+    }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 60000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

@@ -48,6 +48,8 @@ func TestMain(m *testing.M) {
 	dataConvertExe = filepath.Join(tmp, "data-convert.exe")
 	imageConvertExe = filepath.Join(tmp, "image-convert.exe")
 	mediaConvertExe = filepath.Join(tmp, "media-convert.exe")
+	// M4 D 段：rapidocr-onnx（doc-convert 为 Python 源码复制，无需构建）。
+	rapidocrExe = filepath.Join(tmp, "rapidocr-onnx.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -66,6 +68,7 @@ func TestMain(m *testing.M) {
 	build(dataConvertExe, "./plugins/data-convert")
 	build(imageConvertExe, "./plugins/image-convert")
 	build(mediaConvertExe, "./plugins/media-convert")
+	build(rapidocrExe, "./plugins/rapidocr-onnx")
 	os.Exit(m.Run())
 }
 

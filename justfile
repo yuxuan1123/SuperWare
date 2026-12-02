@@ -71,6 +71,17 @@ dev-build:
     if not exist build\plugins\media-convert mkdir build\plugins\media-convert
     go build -o build/plugins/media-convert/media-convert.exe ./plugins/media-convert
     copy plugins\media-convert\manifest.json build\plugins\media-convert\manifest.json /Y
+    if not exist build\plugins\rapidocr-onnx mkdir build\plugins\rapidocr-onnx
+    go build -o build/plugins/rapidocr-onnx/rapidocr-onnx.exe ./plugins/rapidocr-onnx
+    copy plugins\rapidocr-onnx\manifest.json build\plugins\rapidocr-onnx\manifest.json /Y
+    copy plugins\rapidocr-onnx\dict.txt build\plugins\rapidocr-onnx\dict.txt /Y
+    if not exist build\plugins\doc-convert mkdir build\plugins\doc-convert
+    copy plugins\doc-convert\manifest.json build\plugins\doc-convert\manifest.json /Y
+    copy plugins\doc-convert\main.py build\plugins\doc-convert\main.py /Y
+    copy plugins\doc-convert\convert.py build\plugins\doc-convert\convert.py /Y
+    copy plugins\doc-convert\docx_post.py build\plugins\doc-convert\docx_post.py /Y
+    copy plugins\doc-convert\requirements.txt build\plugins\doc-convert\requirements.txt /Y
+    copy plugins\doc-convert\start.lock build\plugins\doc-convert\start.lock /Y
 
 # 校验插件契约（§7.4：octctl validate，加载期 + 发布期同一实现）
 # 用法：just validate-all —— 全量三正例（发布期全量规则，CI 用）

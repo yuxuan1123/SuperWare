@@ -534,6 +534,35 @@ func (g *GateClient) ModelEnsure(ctx context.Context, params map[string]any) (an
 	return g.request(ctx, "gate.model_ensure", params)
 }
 
+// ModelAcquire 经 gate.model_acquire 获取模型（§9.5），返回内核解析后的
+// 模型文件绝对路径（M4 D 段起响应带 path；进程内推理插件据此读权重）。
+func (g *GateClient) ModelAcquire(ctx context.Context, modelID string) (path string, err error) {
+	raw, err := g.request(ctx, "gate.model_acquire", map[string]any{"modelId": modelID})
+	if err != nil {
+		return "", err
+	}
+	var resp struct {
+		State string `json:"state"`
+		Path  string `json:"path"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", err
+	}
+	if resp.State != "ready" {
+		return "", fmt.Errorf("模型 %s 未就绪: %s", modelID, resp.State)
+	}
+	if resp.Path == "" {
+		return "", fmt.Errorf("gate.model_acquire 未返回模型路径（内核需 M4 D 段+）")
+	}
+	return resp.Path, nil
+}
+
+// ModelRelease 经 gate.model_release 释放模型引用（§9.5 用后即还）。
+func (g *GateClient) ModelRelease(ctx context.Context, modelID string) error {
+	_, err := g.request(ctx, "gate.model_release", map[string]any{"modelId": modelID})
+	return err
+}
+
 // Spawn 派生子进程（gate.spawn，§13.2 进程由内核代生纳入 Job 树）。
 func (g *GateClient) Spawn(ctx context.Context, params map[string]any) (any, error) {
 	return g.request(ctx, "gate.spawn", params)

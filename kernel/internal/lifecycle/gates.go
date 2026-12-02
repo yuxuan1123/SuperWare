@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -84,118 +83,6 @@ func (p *Plugin) respondGate(id json.RawMessage, result any, err error) {
 		}
 		_ = s.Respond(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, err.Error()))
 	}
-}
-
-// ---- gate.file_*（file_read / file_write 位；file_exists 同样 Check file_read）----
-
-func (p *Plugin) gateFileRead(id json.RawMessage, params json.RawMessage) {
-	if err := p.mgr.gate.Check(p.ID, perms.PermFileRead); err != nil {
-		p.respondGate(id, nil, err)
-		return
-	}
-	var q struct {
-		Path     string `json:"path"`
-		Offset   int64  `json:"offset"`
-		Limit    int64  `json:"limit"`
-		Encoding string `json:"encoding"` // "" | "base64"（M4 C 段：二进制小文件无损过控制面）
-	}
-	_ = json.Unmarshal(params, &q)
-	if q.Path == "" {
-		p.respondGate(id, nil, errs.InvalidParams("gate.file_read: path 必填"))
-		return
-	}
-	f, err := os.Open(q.Path)
-	if err != nil {
-		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "gate.file_read: "+err.Error()))
-		return
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "gate.file_read: "+err.Error()))
-		return
-	}
-	// §13.2：分页读取 offset/limit（大文件走数据面——数据面随 M2+，此处
-	// limit 缺省全读，单次上限 8MB 控制面口径；base64 模式输出膨胀 4/3，
-	// 原文上限按 6MB 折算）。
-	if q.Offset > 0 {
-		if _, err := f.Seek(q.Offset, io.SeekStart); err != nil {
-			p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "gate.file_read: "+err.Error()))
-			return
-		}
-	}
-	n := st.Size() - q.Offset
-	if q.Limit > 0 && q.Limit < n {
-		n = q.Limit
-	}
-	maxN := int64(protocol.DefaultMaxLineBytes)
-	if q.Encoding == "base64" {
-		maxN = int64(protocol.DefaultMaxLineBytes) * 3 / 4
-	}
-	if n > maxN {
-		p.respondGate(id, nil, errs.New(protocol.CodeEFrameTooLarge, protocol.DiagEFrameTooLarge,
-			fmt.Sprintf("gate.file_read: 请求 %d 字节超控制面上限，请分页或走数据面（§13.2/§5.2-7）", n)))
-		return
-	}
-	buf := make([]byte, n)
-	if _, err := io.ReadFull(f, buf); err != nil {
-		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "gate.file_read: "+err.Error()))
-		return
-	}
-	if q.Encoding == "base64" {
-		p.respondGate(id, map[string]any{
-			"content":  base64.StdEncoding.EncodeToString(buf),
-			"encoding": "base64",
-			"size":     n,
-		}, nil)
-		return
-	}
-	p.respondGate(id, map[string]any{"content": string(buf), "size": n}, nil)
-}
-
-func (p *Plugin) gateFileWrite(id json.RawMessage, params json.RawMessage) {
-	if err := p.mgr.gate.Check(p.ID, perms.PermFileWrite); err != nil {
-		p.respondGate(id, nil, err)
-		return
-	}
-	var q struct {
-		Path     string `json:"path"`
-		Content  string `json:"content"`
-		Encoding string `json:"encoding"` // "" | "base64"（M4 C 段：二进制无损写）
-	}
-	_ = json.Unmarshal(params, &q)
-	if q.Path == "" {
-		p.respondGate(id, nil, errs.InvalidParams("gate.file_write: path 必填"))
-		return
-	}
-	data := []byte(q.Content)
-	if q.Encoding == "base64" {
-		dec, err := base64.StdEncoding.DecodeString(q.Content)
-		if err != nil {
-			p.respondGate(id, nil, errs.InvalidParams("gate.file_write: content 非 base64: "+err.Error()))
-			return
-		}
-		data = dec
-	}
-	if err := os.WriteFile(q.Path, data, 0o644); err != nil {
-		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "gate.file_write: "+err.Error()))
-		return
-	}
-	p.respondGate(id, map[string]any{"bytes": len(data)}, nil)
-}
-
-func (p *Plugin) gateFileExists(id json.RawMessage, params json.RawMessage) {
-	// §13.2：gate.file_exists 同样 Check 权限（file_read）。
-	if err := p.mgr.gate.Check(p.ID, perms.PermFileRead); err != nil {
-		p.respondGate(id, nil, err)
-		return
-	}
-	var q struct {
-		Path string `json:"path"`
-	}
-	_ = json.Unmarshal(params, &q)
-	_, err := os.Stat(q.Path)
-	p.respondGate(id, map[string]any{"exists": err == nil}, nil)
 }
 
 // ---- gate.execute_command / gate.spawn（execute_command / spawn_process 位）----
@@ -395,6 +282,14 @@ func (p *Plugin) gateModelAcquire(id json.RawMessage, params json.RawMessage) {
 		ModelID string `json:"modelId"`
 	}
 	_ = json.Unmarshal(params, &q)
+	// M4 D 段（文档外扩展，PROBLEMS 登记）：响应带解析后的模型文件路径，
+	// 供进程内推理插件（rapidocr-onnx）读取权重。先解析路径再 Acquire，
+	// 解析失败不占信号量/引用（避免错误路径下 refCount 泄漏）。
+	path, pe := p.mgr.resolveModelPath(q.ModelID)
+	if pe != nil {
+		p.respondGate(id, nil, pe)
+		return
+	}
 	ctx, cancel := p.modelOpCtx()
 	defer cancel()
 	state, e := p.mgr.AcquireModel(ctx, q.ModelID)
@@ -402,7 +297,7 @@ func (p *Plugin) gateModelAcquire(id json.RawMessage, params json.RawMessage) {
 		p.respondGate(id, nil, e)
 		return
 	}
-	p.respondGate(id, map[string]any{"modelId": q.ModelID, "state": state}, nil)
+	p.respondGate(id, map[string]any{"modelId": q.ModelID, "state": state, "path": path}, nil)
 }
 
 func (p *Plugin) gateModelRelease(id json.RawMessage, params json.RawMessage) {

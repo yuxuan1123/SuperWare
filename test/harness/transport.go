@@ -9,6 +9,7 @@ package harness
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,8 +29,11 @@ type hostTransport interface {
 }
 
 // wsTransport：gorilla/websocket text message = 一行 JSON。
+// writeMu 串行化写帧（M4 D 段并发用例：20 goroutine 并发 call；
+// gorilla 连接不支持并发写，无锁会 panic concurrent write）。
 type wsTransport struct {
-	ws *websocket.Conn
+	ws      *websocket.Conn
+	writeMu sync.Mutex
 }
 
 func dialHostWS(t *testing.T, port int, token string) (hostTransport, error) {
@@ -49,6 +53,8 @@ func (c *wsTransport) ReadFrame() ([]byte, error) {
 	return data, err
 }
 func (c *wsTransport) WriteFrame(b []byte) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
 	return c.ws.WriteMessage(websocket.TextMessage, b)
 }
 func (c *wsTransport) Close() error {

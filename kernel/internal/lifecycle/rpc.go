@@ -162,7 +162,13 @@ func (p *Plugin) OnPluginRequest(id json.RawMessage, method string, params json.
 		p.respondGate(id, info, e)
 	default:
 		if strings.HasPrefix(method, "gate.") {
-			p.handleGate(id, method, params)
+			// 文档外扩展（M4 D 段，PROBLEMS 登记）：gate.* 处理投 worker，
+			// 不得阻塞会话读循环。§6.3 心跳以「任何协议行」为活性证据，
+			// 而 gate.execute_command 等长请求（soffice 转换可达数十秒）若
+			// 同步执行会占死读循环，插件 pong 无法被读到 → 心跳误判超时
+			// 误杀插件（doc-convert docx→pdf 实测复现）。响应经
+			// session.Respond 写出（写锁串行、失败静默），id 匹配使乱序无害。
+			go p.handleGate(id, method, params)
 			return
 		}
 		p.respondMethodNotFound(id, method)
@@ -206,5 +212,6 @@ func (p *Plugin) Call(ctx context.Context, method string, params json.RawMessage
 	if len(params) > 0 {
 		rawParams = json.RawMessage(params)
 	}
-	return s.Call(ctx, method, rawParams)
+	res, err := s.Call(ctx, method, rawParams)
+	return res, err
 }

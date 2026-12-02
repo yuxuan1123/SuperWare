@@ -8,6 +8,7 @@
 package validate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -299,8 +300,16 @@ func applyReleaseRules(res *Result, doc *manifestDoc, raw []byte) {
 	}
 	// ⑩ 凭据启发式（§7.4：base64/hex 长串告警人工复核）。
 	// 文档外扩展（启发式实现）：≥40 字符的连续 hex/base64 字符序列判为疑似凭据。
+	// M4 D 段修正：nativeLibs[].sha256 是发布期强制校验值（规则⑨已强制
+	// 64hex 形态），从扫描文本中挖除，避免正当校验值被误报为凭据。
+	scanRaw := raw
+	for _, l := range doc.NativeLibs {
+		if l.Sha256 != "" && l.Sha256 != "skip" {
+			scanRaw = bytes.ReplaceAll(scanRaw, []byte(l.Sha256), nil)
+		}
+	}
 	credRe := regexp.MustCompile(`[0-9A-Za-z+/]{40,}`)
-	if m := credRe.Find(raw); m != nil {
+	if m := credRe.Find(scanRaw); m != nil {
 		res.AddWarning("/", fmt.Sprintf("疑似凭据（长 base64/hex 串），请人工复核: %.24s…", m))
 	}
 	// ⑪ busy 静态提示（§7.4：检测到长任务特征而未声明 busy 时告警）。

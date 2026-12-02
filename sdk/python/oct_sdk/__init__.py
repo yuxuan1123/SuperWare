@@ -29,7 +29,6 @@ import json
 import os
 import sys
 import threading
-import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional
 
@@ -106,9 +105,13 @@ class _Runner:
     def respond(self, id_, result: Any) -> None:
         _send({"jsonrpc": "2.0", "id": id_, "result": result})
 
-    def respond_err(self, id_, code: int, message: str) -> None:
-        _send({"jsonrpc": "2.0", "id": id_,
-               "error": {"code": code, "message": message}})
+    def respond_err(self, id_, code: int, message: str, diag: str = "") -> None:
+        env: Dict[str, Any] = {"jsonrpc": "2.0", "id": id_,
+                               "error": {"code": code, "message": message}}
+        if diag:
+            # M4 D 段：错误帧带 data.diag（对齐 Go SDK 口径，§5.8 诊断码）。
+            env["error"]["data"] = {"diag": diag}
+        _send(env)
 
     def request(self, method: str, params: Any, timeout_s: float):
         """发请求并同步等响应（id 匹配投递）。"""
@@ -197,7 +200,7 @@ class _Runner:
             result = handler(env.get("params") or {}, self.channel)
             self.respond(env.get("id"), result)
         except SDKError as e:
-            self.respond_err(env.get("id"), e.code, e.message)
+            self.respond_err(env.get("id"), e.code, e.message, e.diag)
         except Exception as e:  # 业务异常兜底 -32603
             self.respond_err(env.get("id"), -32603, str(e))
 
@@ -238,6 +241,9 @@ class Channel:
 class GateClient:
     """gate.* 客户端（§13.2 权限接线，内核强制 Check）。"""
 
+    # 控制面单次承载上限（§5.2-7 8MB 行；base64 膨胀 4/3 → 原文 6MB）。
+    PAGE_BYTES = 6 * 1024 * 1024
+
     def __init__(self, channel: Channel):
         self._ch = channel
 
@@ -245,18 +251,64 @@ class GateClient:
         res = self._ch._runner.request("gate.file_read", {"path": path}, timeout_s)
         return (res or {}).get("content", "")
 
+    def read_file_bytes(self, path: str, timeout_s: float = 60) -> bytes:
+        """二进制读（encoding=base64，M4 D 段扩展）：分页循环读满全文件
+        （每页 6MB 原文，base64 后 8MB 行内）。"""
+        import base64
+        chunks = []
+        offset = 0
+        while True:
+            res = self._ch._runner.request(
+                "gate.file_read",
+                {"path": path, "offset": offset, "limit": self.PAGE_BYTES,
+                 "encoding": "base64"},
+                timeout_s)
+            content = (res or {}).get("content") or ""
+            if not content:
+                break
+            chunks.append(base64.b64decode(content))
+            offset += len(chunks[-1])
+            if len(chunks[-1]) < self.PAGE_BYTES:
+                break  # 短页 = EOF（§13.2 分页语义）
+        return b"".join(chunks)
+
     def write_file(self, path: str, content: str, timeout_s: float = 30):
         return self._ch._runner.request(
             "gate.file_write", {"path": path, "content": content}, timeout_s)
+
+    def write_file_bytes(self, path: str, data: bytes, timeout_s: float = 120):
+        """二进制写（encoding=base64，M4 D 段扩展）：分页顺序追加
+        （首页 offset 0 截断，续页 offset=累计大小；内核只接受顺序追加）。"""
+        import base64
+        last = None
+        offset = 0
+        for i in range(0, len(data), self.PAGE_BYTES):
+            chunk = data[i:i + self.PAGE_BYTES]
+            params = {
+                "path": path,
+                "content": base64.b64encode(chunk).decode("ascii"),
+                "encoding": "base64",
+            }
+            if offset > 0:
+                params["offset"] = offset
+            last = self._ch._runner.request("gate.file_write", params, timeout_s)
+            offset += len(chunk)
+        return last
 
     def file_exists(self, path: str, timeout_s: float = 30) -> bool:
         res = self._ch._runner.request("gate.file_exists", {"path": path}, timeout_s)
         return bool((res or {}).get("exists"))
 
-    def exec(self, argv: list, timeout_ms: int = 15000, timeout_s: float = 30):
-        params: Dict[str, Any] = {"argv": argv}
+    def exec(self, argv: list, timeout_ms: int = 15000, timeout_s: float = 60):
+        """执行外部命令（gate.execute_command，§13.2 不经 shell）。
+        M4 D 段对齐内核契约 {command,args,timeout_ms}：argv[0]=command，
+        其余为 args；返回 {exitCode, stdout, stderr}。"""
+        if not argv:
+            raise SDKError(-32602, "argv 不能为空（§13.2 不经 shell）",
+                           "E_INVALID_PARAMS")
+        params: Dict[str, Any] = {"command": argv[0], "args": list(argv[1:])}
         if timeout_ms > 0:
-            params["timeoutMs"] = timeout_ms
+            params["timeout_ms"] = timeout_ms
         return self._ch._runner.request("gate.execute_command", params, timeout_s)
 
     def model_ensure(self, params: dict, timeout_s: float = 60):

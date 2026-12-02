@@ -348,22 +348,25 @@ func TestBusyExpiredAction(t *testing.T) {
 // TestDeadlineFields：evStart 设 startDeadline、evStop 设 drainDeadline（§6.2 修饰字段）。
 func TestDeadlineFields(t *testing.T) {
 	m, _ := newTestMachine(t)
-	before := time.Now()
 	m.Send(EvStart, EventArg{})
+	sent := time.Now() // 基准取 Send 返回后：动作在基准之后执行，deadline 只会更晚
 	waitState(t, m, StateStarting)
 	snap := m.Snapshot()
-	if snap.StartDeadline.Before(before.Add(4*time.Second)) ||
-		snap.StartDeadline.After(before.Add(6*time.Second)) {
-		t.Fatalf("startDeadline 应≈now+5s：%v（now=%v）", snap.StartDeadline, before)
+	// 下界保语义（deadline=now+startTimeout，时钟不回拨则不会早于 sent+5s），
+	// 上界只防「未设 deadline」回归——全仓并行/CI 负载下动作执行延迟可达
+	// 数秒，紧上界（+6s）会 flaky（M4 D 段修复，见 PROBLEMS）。
+	if snap.StartDeadline.Before(sent.Add(4*time.Second)) ||
+		snap.StartDeadline.After(sent.Add(60*time.Second)) {
+		t.Fatalf("startDeadline 异常：%v（sent=%v）", snap.StartDeadline, sent)
 	}
 	m.Send(EvHandshake, EventArg{})
 	waitState(t, m, StateRunning)
 	m.Send(EvStop, EventArg{})
+	stopped := time.Now()
 	waitState(t, m, StateDraining)
-	now := time.Now()
 	snap = m.Snapshot()
-	if snap.DrainDeadline.Before(now.Add(time.Second)) ||
-		snap.DrainDeadline.After(now.Add(3*time.Second)) {
-		t.Fatalf("drainDeadline 应≈now+2s：%v（now=%v）", snap.DrainDeadline, now)
+	if snap.DrainDeadline.Before(stopped.Add(time.Second)) ||
+		snap.DrainDeadline.After(stopped.Add(60*time.Second)) {
+		t.Fatalf("drainDeadline 异常：%v（sent=%v）", snap.DrainDeadline, stopped)
 	}
 }

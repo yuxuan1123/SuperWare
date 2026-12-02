@@ -224,9 +224,24 @@
     "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；强制 Check：file_write（§13.2）",
     "type": "object"
   },
+  "gate.model_acquire": {
+    "additionalProperties": true,
+    "description": "获取模型引用（§9.5/§13.2，M4 D 段细化）；响应 {modelId,state,path}，path 为 models-root 解析后的权重绝对路径（进程内推理插件读取）",
+    "type": "object"
+  },
   "gate.model_ensure": {
     "additionalProperties": true,
     "description": "gate.model_* 家族代表条目（§5.6.2：加载/释放/切换，§9/§13.2）；成员随 M1 SDK 细化",
+    "type": "object"
+  },
+  "gate.model_list": {
+    "additionalProperties": true,
+    "description": "模型清单（§9.5/§13.2）",
+    "type": "object"
+  },
+  "gate.model_release": {
+    "additionalProperties": true,
+    "description": "释放模型引用（§9.5/§13.2，用后即还）",
     "type": "object"
   },
   "gate.net_request": {
