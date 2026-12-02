@@ -63,9 +63,18 @@ const octHost = {
     set: (key: string, value: unknown): Promise<boolean> =>
       ipcRenderer.invoke('settings:set', key, value),
   },
-  // 命令面板（§12.5：manifest commands 聚合；主进程 palette.ts）。
+  // 命令面板（§12.5：内核 command.list；主进程 palette.ts）。
   palette: {
     list: (): Promise<unknown> => ipcRenderer.invoke('palette:list'),
+  },
+  // 插件安装（§12.4 面板 E：主进程选目录 → sha256 → plugin.import，M4 G 段）。
+  plugin: {
+    importPick: (): Promise<unknown> => ipcRenderer.invoke('plugin:import-pick'),
+  },
+  // 热键编辑（§12.5 面板 L：主进程 RPC + 重载注册 + 冲突广播，M4 G 段）。
+  hotkeys: {
+    set: (pluginId: string, hotkeyId: string, combo: string): Promise<unknown> =>
+      ipcRenderer.invoke('hotkeys:set', { pluginId, hotkeyId, combo }),
   },
 }
 

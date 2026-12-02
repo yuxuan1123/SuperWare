@@ -1,6 +1,9 @@
 // bridge.ts：ipcMain typed channels 注册表（§12.1/§13.1）。
 // 白名单外 channel / RPC 方法一律拒绝——渲染进程被攻破时的最小暴露面。
-import { ipcMain, type BrowserWindow } from 'electron'
+import { dialog, ipcMain, type BrowserWindow } from 'electron'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { AuditRecord } from './audit'
 import type { FrameRegistry } from './frame'
 import type { KernelClient } from './kernel'
@@ -17,11 +20,12 @@ export const CHANNELS = {
   frameHello: 'frame:hello',
   frameRpc: 'frame:rpc',
   frameClose: 'frame:close',
+  pluginImportPick: 'plugin:import-pick',
 } as const
 
 /**
  * 渲染层可调用的 RPC 方法白名单（§13.1 最小面）。
- * B 段：状态查询 + 基本控制；后续段落按需扩展（改动点仅此一处）。
+ * M4 G 段扩展：E′ 面板七方法（PLAN-M4 §7）。
  */
 export const RPC_WHITELIST: ReadonlySet<string> = new Set([
   'kernel.ping',
@@ -31,6 +35,18 @@ export const RPC_WHITELIST: ReadonlySet<string> = new Set([
   'plugin.start',
   'plugin.stop',
   'plugin.call',
+  'plugin.details',
+  'plugin.contracts',
+  'plugin.getSettings',
+  'plugin.setSettings',
+  'plugin.import',
+  'plugin.remove',
+  'registry.list',
+  'command.list',
+  'hotkeys.get',
+  'hotkeys.set',
+  'ui.getSettings',
+  'ui.setSettings',
 ])
 
 interface RpcRequest {
@@ -196,6 +212,33 @@ export function registerBridge(
 
   ipcMain.handle(CHANNELS.frameClose, (_event, req: { sessionId: string }) => {
     deps.frames.drop(String(req?.sessionId ?? ''))
+  })
+
+  // —— M4 G 段：E 面板安装（§12.4 面板 E）：目录选择 → manifest sha256
+  // → plugin.import。文件读在主进程（renderer 无 fs 面）。
+  ipcMain.handle(CHANNELS.pluginImportPick, async () => {
+    const win = getWin()
+    const picked = win
+      ? await dialog.showOpenDialog(win, {
+          title: '选择插件目录（含 manifest.json）',
+          properties: ['openDirectory'],
+        })
+      : { canceled: true, filePaths: [] }
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { canceled: true }
+    }
+    const dir = picked.filePaths[0] ?? ''
+    let manifestRaw: Buffer
+    try {
+      manifestRaw = await readFile(join(dir, 'manifest.json'))
+    } catch {
+      return Promise.reject({
+        code: -32_010,
+        message: 'E_IO: 所选目录缺少 manifest.json',
+      })
+    }
+    const sha256 = createHash('sha256').update(manifestRaw).digest('hex')
+    return kernel.rpc('plugin.import', { path: dir, contentSha256: sha256 })
   })
 }
 

@@ -1,0 +1,379 @@
+// hostpanels_install.go：E′ 面板七方法 handler 之二（PLAN-M4 §7）。
+//
+// 本文件：ImportPlugin / RemovePlugin / removeRegisteredLocked /
+// RegistryList / CommandList / HotkeysGet / HotkeysSet / readHotkeys /
+// UIGetSettings / UISetSettings。详情/契约/设置与通用帮助见 hostpanels.go。
+// （§12.1 每文件 <500 行：G 段 568 行拆分回落，uicheck 零豁免。）
+package lifecycle
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"time"
+
+	"superware/kernel/internal/config"
+	"superware/kernel/internal/errs"
+	"superware/kernel/internal/registry"
+	"superware/kernel/internal/validate"
+)
+
+// pluginIDRe 插件 id 形态（§7.2；与 manifest.schema.json id.pattern 同口径）。
+var pluginIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
+// ---- plugin.import / plugin.remove ----
+
+// ImportPlugin 安装插件（PLAN-M4 §7：M4 落文件拷贝版，.octx 解包 M5 替换）：
+// sha256 校验（manifest.json）→ 加载期校验 → 拷贝 state/plugins-installed/<id>/
+// → 登记（gate 声明 + graph/models/functions 重建）→ registry 落盘 + 审计。
+// 同 id 已登记 → 覆盖安装（先按卸载语义移除旧登记，数据默认保留）。
+func (m *Manager) ImportPlugin(path, contentSha256 string) (map[string]any, *errs.Error) {
+	srcDir := filepath.Clean(path)
+	mfPath := filepath.Join(srcDir, "manifest.json")
+	raw, err := os.ReadFile(mfPath)
+	if err != nil {
+		return nil, errs.IO("插件目录 manifest.json 不可读: " + err.Error())
+	}
+	sum := sha256.Sum256(raw)
+	if hex.EncodeToString(sum[:]) != contentSha256 {
+		return nil, errs.InstallHashMismatch("contentSha256 与 manifest.json 实际哈希不一致")
+	}
+	res := validate.ValidateBatch([]string{srcDir}, validate.ModeLoad)
+	if r := res[srcDir]; r.HasError() {
+		return nil, errs.InvalidParams("插件校验失败（§7.4 加载期 MUST）: " + joinIssues(r.Errors()))
+	}
+	mf, err := LoadManifest(srcDir)
+	if err != nil {
+		return nil, errs.InvalidParams("manifest 解析失败: " + err.Error())
+	}
+	// id 合法性（§7.2 全局唯一 + 形态约束；manifest.schema.json pattern
+	// 同口径，此处防御性复核，M4 G 段裁决 #1）。
+	if !pluginIDRe.MatchString(mf.ID) {
+		return nil, errs.InvalidParams("manifest.id 非法（§7.2：^[a-z0-9][a-z0-9._-]*$）: " + mf.ID)
+	}
+	// 覆盖安装：先移除旧登记（数据默认保留，§4.3）。
+	m.mu.Lock()
+	existing := m.plugins[mf.ID] != nil
+	m.mu.Unlock()
+	if existing {
+		if e := m.removeRegisteredLocked(mf.ID, false); e != nil {
+			return nil, e
+		}
+	}
+	destDir := filepath.Join(m.installedPluginsDir(), mf.ID)
+	if err := os.RemoveAll(destDir); err != nil {
+		return nil, errs.IO("清理旧安装目录失败: " + err.Error())
+	}
+	if err := copyTree(srcDir, destDir); err != nil {
+		return nil, errs.IO("插件拷贝失败: " + err.Error())
+	}
+	p := NewPlugin(*mf, destDir, m)
+	m.mu.Lock()
+	m.plugins[mf.ID] = p
+	m.gate.SetDeclared(mf.ID, mf.Permissions)
+	m.rebuildGraphLocked()
+	m.rebuildModelsLocked()
+	m.rebuildFuncsLocked()
+	m.mu.Unlock()
+	if err := m.reg.Mutate(func(data *registry.Data) error {
+		rec := registry.PluginRec{
+			Version:     mf.Version,
+			Path:        destDir,
+			DepsState:   "ready",
+			State:       "installed", // 重装复位 installed（M4 G 段裁决 #2）
+			InstalledAt: time.Now(),
+		}
+		if mf.HasCodeDeps() {
+			rec.DepsState = "missing"
+		}
+		rec.ManifestHash = hex.EncodeToString(sum[:])
+		registry.AppendAudit(&rec, "imported", "plugin.import 安装登记（§5.6）")
+		data.Plugins[mf.ID] = rec
+		return nil
+	}); err != nil {
+		return nil, errs.IO("registry 登记失败: " + err.Error())
+	}
+	m.log.Infof("插件 %s 已安装登记（path=%s）", mf.ID, destDir)
+	return map[string]any{"pluginId": mf.ID, "state": p.State().String()}, nil
+}
+
+// RemovePlugin 卸载插件（§5.6 plugin.remove）：停止 → 注销（gate 收回声明 +
+// 图/模型/函数重建）→ 删除安装目录 → registry 条目置 removed + 审计。
+// deleteData=false（默认）保留 state/plugins/<id>/（§4.3 卸载默认保留数据）。
+func (m *Manager) RemovePlugin(id string, deleteData bool) (map[string]any, *errs.Error) {
+	m.mu.Lock()
+	p := m.plugins[id]
+	m.mu.Unlock()
+	if p == nil {
+		// 仅 registry 有登记（运行未加载）：只落 registry 移除审计。
+		snap := m.reg.Snapshot()
+		if _, ok := snap.Plugins[id]; !ok {
+			return nil, errs.PluginMissing(id)
+		}
+		if err := m.reg.Mutate(func(data *registry.Data) error {
+			rec := data.Plugins[id]
+			registry.AppendAudit(&rec, "removed", "plugin.remove 卸载登记（§5.6）")
+			rec.State = "removed"
+			data.Plugins[id] = rec
+			return nil
+		}); err != nil {
+			return nil, errs.IO("registry 卸载登记失败: " + err.Error())
+		}
+		return map[string]any{"removed": true}, nil
+	}
+	if e := m.removeRegisteredLocked(id, deleteData); e != nil {
+		return nil, e
+	}
+	return map[string]any{"removed": true}, nil
+}
+
+// removeRegisteredLocked 卸载已登记插件（调用方决定是否持锁无关——本函数
+// 自行加锁，不在持锁上下文内调用）。
+func (m *Manager) removeRegisteredLocked(id string, deleteData bool) *errs.Error {
+	m.mu.Lock()
+	p := m.plugins[id]
+	if p == nil {
+		m.mu.Unlock()
+		return errs.PluginMissing(id)
+	}
+	m.mu.Unlock()
+	// 停止运行态（状态机保证幂等：非运行态直接过渡）。
+	if e := m.Stop(id); e != nil {
+		m.log.Warnf("卸载前停止 %s 失败（继续卸载）: %v", id, e)
+	}
+	m.mu.Lock()
+	delete(m.plugins, id)
+	m.gate.SetDeclared(id, nil) // §13.2 声明移除自动收回授权
+	m.rebuildGraphLocked()
+	m.rebuildModelsLocked()
+	m.rebuildFuncsLocked()
+	m.mu.Unlock()
+	// 删除安装目录（源码插件 plugins/<id>/ 不删仓库目录，仅删登记）。
+	instDir := filepath.Join(m.installedPluginsDir(), id)
+	if err := os.RemoveAll(instDir); err != nil {
+		return errs.IO("安装目录删除失败: " + err.Error())
+	}
+	if deleteData {
+		// §4.3 deleteData=true：连数据区一起删。
+		if err := os.RemoveAll(filepath.Join(m.root, "state", "plugins", id)); err != nil {
+			return errs.IO("插件数据区删除失败: " + err.Error())
+		}
+	}
+	if err := m.reg.Mutate(func(data *registry.Data) error {
+		rec := data.Plugins[id]
+		registry.AppendAudit(&rec, "removed", "plugin.remove 卸载登记（§5.6）")
+		rec.State = "removed"
+		data.Plugins[id] = rec
+		return nil
+	}); err != nil {
+		return errs.IO("registry 卸载登记失败: " + err.Error())
+	}
+	m.log.Infof("插件 %s 已卸载（deleteData=%v）", id, deleteData)
+	return nil
+}
+
+// ---- registry.list / command.list ----
+
+// RegistryList 返回 registry.json 快照行（§5.6 registry.list：
+// [{id,name,version,path,...}]，按 id 稳定排序）。
+func (m *Manager) RegistryList() []map[string]any {
+	snap := m.reg.Snapshot()
+	m.mu.Lock()
+	names := map[string]string{}
+	for id, p := range m.plugins {
+		names[id] = p.Manifest.Name
+	}
+	m.mu.Unlock()
+	out := make([]map[string]any, 0, len(snap.Plugins))
+	for id, rec := range snap.Plugins {
+		name := names[id]
+		if name == "" {
+			name = id
+		}
+		row := map[string]any{
+			"id":           id,
+			"name":         name,
+			"version":      rec.Version,
+			"path":         rec.Path,
+			"state":        rec.State,
+			"depsState":    rec.DepsState,
+			"manifestHash": rec.ManifestHash,
+			"audit":        rec.Audit,
+		}
+		if !rec.InstalledAt.IsZero() {
+			row["installedAt"] = rec.InstalledAt
+		}
+		out = append(out, row)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i]["id"].(string) < out[j]["id"].(string) })
+	return out
+}
+
+// CommandList 聚合全部插件 manifest.commands（§5.6 command.list /
+// §12.5 命令面板数据源），按 pluginId+name 稳定排序。
+func (m *Manager) CommandList() []map[string]any {
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.plugins))
+	for id := range m.plugins {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := []map[string]any{}
+	for _, id := range ids {
+		p := m.plugins[id]
+		for _, c := range p.Manifest.Commands {
+			if c.Method == "" {
+				continue
+			}
+			out = append(out, map[string]any{
+				"pluginId": id,
+				"name":     c.Name,
+				"desc":     c.Desc,
+				"method":   c.Method,
+				"params":   c.Params,
+			})
+		}
+	}
+	m.mu.Unlock()
+	return out
+}
+
+// ---- hotkeys.get / set ----
+
+// hotkeysFile state/hotkeys.json（§12.5：用户覆盖经内核 RPC，宿主不直写）。
+func (m *Manager) hotkeysFile() string {
+	return filepath.Join(m.root, "state", "hotkeys.json")
+}
+
+type hotkeysData struct {
+	SchemaVersion int               `json:"schemaVersion"`
+	Overrides     map[string]string `json:"overrides"`
+}
+
+// HotkeysGet 返回热键覆盖表（key = pluginId::hotkeyId）。
+func (m *Manager) HotkeysGet() (map[string]string, *errs.Error) {
+	d, e := m.readHotkeys()
+	if e != nil {
+		return nil, e
+	}
+	out := map[string]string{}
+	for k, v := range d.Overrides {
+		out[k] = v
+	}
+	return out, nil
+}
+
+// HotkeysSet 用户覆盖（§12.5）：combo 空 → 清除覆盖（回 manifest 默认）；
+// 非空 → 归一化（§12.5 单源，M4 G 段裁决 #4）→ 与其余条目（其他覆盖 +
+// manifest 声明）冲突检测 → E_HOTKEY_CONFLICT。
+func (m *Manager) HotkeysSet(pluginID, hotkeyID, combo string) (map[string]any, *errs.Error) {
+	m.mu.Lock()
+	p := m.plugins[pluginID]
+	m.mu.Unlock()
+	if p == nil {
+		return nil, errs.PluginMissing(pluginID)
+	}
+	d, e := m.readHotkeys()
+	if e != nil {
+		return nil, e
+	}
+	key := pluginID + "::" + hotkeyID
+	if combo == "" {
+		delete(d.Overrides, key)
+	} else {
+		norm, ok := normalizeCombo(combo)
+		if !ok {
+			return nil, errs.InvalidParams("combo 非法（§12.5 归一化规则）: " + combo)
+		}
+		// 冲突检测：同条目重设不算冲突；跨条目同 combo（归一化后）冲突。
+		for k, v := range d.Overrides {
+			if k != key && v == norm {
+				return nil, errs.HotkeyConflict(fmt.Sprintf("combo %q 已被 %s 占用", norm, k))
+			}
+		}
+		for _, hk := range p.Manifest.Hotkeys {
+			other := pluginID + "::" + hk.ID
+			decl, okDecl := normalizeCombo(hk.Combo)
+			if other != key && okDecl && decl == norm {
+				return nil, errs.HotkeyConflict(fmt.Sprintf("combo %q 与 %s 声明默认值冲突", norm, other))
+			}
+		}
+		d.Overrides[key] = norm
+	}
+	if err := writeJSONAtomic(m.hotkeysFile(), d); err != nil {
+		return nil, errs.IO("hotkeys.json 写入失败: " + err.Error())
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+// readHotkeys 读取覆盖表（不存在 → 空表）。
+func (m *Manager) readHotkeys() (*hotkeysData, *errs.Error) {
+	d := &hotkeysData{SchemaVersion: 1, Overrides: map[string]string{}}
+	raw, err := os.ReadFile(m.hotkeysFile())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return d, nil
+		}
+		return nil, errs.IO("hotkeys.json 读取失败: " + err.Error())
+	}
+	if err := json.Unmarshal(raw, d); err != nil {
+		return nil, errs.IO("hotkeys.json 解析失败: " + err.Error())
+	}
+	if d.Overrides == nil {
+		d.Overrides = map[string]string{}
+	}
+	return d, nil
+}
+
+// ---- ui.getSettings / setSettings ----
+
+// UIGetSettings 返回 UI 偏好（§5.6：{sidebarOrder,defaultPlugin}，持久化于
+// config/user-settings.json 的 ui 键——§4 目录树唯一人工可写配置）。
+func (m *Manager) UIGetSettings() (map[string]any, *errs.Error) {
+	all, err := config.LoadUserSettings(m.root)
+	if err != nil {
+		return nil, errs.IO("user-settings.json 读取失败: " + err.Error())
+	}
+	ui, _ := all["ui"].(map[string]any)
+	out := map[string]any{"sidebarOrder": []string{}, "defaultPlugin": ""}
+	if ui != nil {
+		if v, ok := ui["sidebarOrder"].([]any); ok {
+			out["sidebarOrder"] = v
+		}
+		if v, ok := ui["defaultPlugin"].(string); ok {
+			out["defaultPlugin"] = v
+		}
+	}
+	return out, nil
+}
+
+// UISetSettings 合并写 UI 偏好（只接受 schema 声明的两键）。
+func (m *Manager) UISetSettings(sidebarOrder []string, defaultPlugin string) *errs.Error {
+	all, err := config.LoadUserSettings(m.root)
+	if err != nil {
+		return errs.IO("user-settings.json 读取失败: " + err.Error())
+	}
+	if all == nil {
+		all = map[string]any{}
+	}
+	ui, _ := all["ui"].(map[string]any)
+	if ui == nil {
+		ui = map[string]any{}
+	}
+	if sidebarOrder != nil {
+		ui["sidebarOrder"] = sidebarOrder
+	}
+	if defaultPlugin != "" || ui["defaultPlugin"] != nil {
+		ui["defaultPlugin"] = defaultPlugin
+	}
+	all["ui"] = ui
+	if err := config.SaveUserSettings(m.root, all); err != nil {
+		return errs.IO("user-settings.json 写入失败: " + err.Error())
+	}
+	return nil
+}

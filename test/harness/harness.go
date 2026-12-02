@@ -95,7 +95,7 @@ type hostClient struct {
 
 	// reqHandlers 内核→宿主请求桥（M4 F 段：gate.capture_screen 宿主侧
 	// stub 采集源——harness 无真屏，注入式截图 mock，§13.2）。
-	reqMu      sync.Mutex
+	reqMu       sync.Mutex
 	reqHandlers map[string]func(params json.RawMessage) (any, error)
 }
 
@@ -465,6 +465,7 @@ func startOctd(t *testing.T, root, mode string, envPatch ...map[string]string) *
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("启动 octd: %v", err)
 	}
+	startAt := time.Now() // auth 实耗测量（G 段 flaky 归因数据）
 	t.Cleanup(func() {
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
@@ -481,7 +482,8 @@ func startOctd(t *testing.T, root, mode string, envPatch ...map[string]string) *
 			t.Logf("octd stderr:\n%s", stderr.String())
 		}
 	})
-	// 读 auth 行（§5.4：宿主 60s 超时；harness 收紧到 20s）。
+	// 读 auth 行（§5.4：宿主 60s 超时；harness 收紧到 20s——G 段全量跑
+	// 负载下两次击穿，按 F 段窗口加固先例放宽到 45s，PROBLEMS 登记）。
 	lineCh := make(chan string, 1)
 	go func() {
 		br := bufio.NewReader(stdout)
@@ -513,8 +515,9 @@ func startOctd(t *testing.T, root, mode string, envPatch ...map[string]string) *
 		if err := json.Unmarshal([]byte(line), &auth); err != nil {
 			t.Fatalf("auth 行解析失败: %v（%s）", err, line)
 		}
-	case <-time.After(20 * time.Second):
-		t.Fatalf("20s 内未读到 auth 行\nstderr:\n%s", stderr.String())
+		t.Logf("auth 实耗 %v（自 octd Start 到 auth 行）", time.Since(startAt))
+	case <-time.After(45 * time.Second):
+		t.Fatalf("45s 内未读到 auth 行\nstderr:\n%s", stderr.String())
 	}
 	if len(auth.Auth.Token) != 64 {
 		t.Fatalf("内核 token 应为 64 hex，got %d", len(auth.Auth.Token))

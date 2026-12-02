@@ -30,6 +30,10 @@ export interface KernelState {
   /** 最近一次热键注册冲突清单（§12.5；L 面板标红）。 */
   hotkeyConflicts: HotkeyConflict[]
   init: () => () => void
+  /** 重拉 plugin.list 镜像（安装/卸载等意图后手动刷新，M4 G 段）。 */
+  refreshPlugins: () => void
+  /** 写热键冲突清单（L 面板编辑后主进程广播；M4 G 段）。 */
+  setHotkeyConflicts: (c: HotkeyConflict[]) => void
 }
 
 export const useKernelStore = create<KernelState>((set) => ({
@@ -78,4 +82,11 @@ export const useKernelStore = create<KernelState>((set) => ({
       .catch(() => {})
     return off
   },
+  refreshPlugins: () => {
+    void window.octHost
+      .rpc('plugin.list')
+      .then((plugins) => set({ plugins: plugins as unknown[] }))
+      .catch(() => {})
+  },
+  setHotkeyConflicts: (c) => set({ hotkeyConflicts: c }),
 }))

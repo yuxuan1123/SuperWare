@@ -265,10 +265,15 @@ H 段（验收自检 + e2e 冒烟 + CI 回写）
 
 ### 完成判据
 
-- [ ] 内核单测：七方法参数校验（-32602 路径）+ import/remove 落 registry.json（含审计行）+ settings 持久化回读
-- [ ] harness 用例：import（合法 fixture 登记 → list 可见）→ remove（deleteData 默认保留断言）→ registry.list 快照；plugin.settings 回 settingsSchema 形态；command.list 与 manifest commands 一致；hotkeys.set 写盘 + get 回读
-- [ ] 宿主：vitest 面板数据源 mock 断言 + 冒烟（E 面板安装/卸载走真内核、H 面板库清单、palette 命令面板出 commands、Alt+X 注册 + 冲突检测）
-- [ ] `just ui-check` 7/7 + `just build` + `just test-contract` 全绿
+- [x] 内核单测：七方法参数校验（-32602 路径）+ import/remove 落 registry.json（含审计行）+ settings 持久化回读——hostpanels_test.go 6 用例 + hotkeys_test.go + TestRemovedSuppressesSourceRescan/TestImportRejectsInvalidID/TestImportShaMismatchAndValidation 全绿（2026-12-02）
+- [x] harness 用例：import（合法 fixture 登记 → list 可见）→ remove（deleteData 默认保留断言）→ registry.list 快照；plugin.settings 回 settingsSchema 形态；command.list 与 manifest commands 一致；hotkeys.set 写盘 + get 回读——hostpanels_cases_test.go 2 用例 + TestHostPanelsImportHashMismatch（断言 -32022）全绿（2026-12-02）
+- [x] 宿主：vitest 面板数据源 mock 断言 84 绿 + typecheck 绿；四面板（E/G/H/L）数据源替换 + settingsSchema 渲染 + palette command.list + Alt+X/Alt+C hotkeys 注册与冲突检测接线（2026-12-02）
+- [x] `just ui-check` 7/7 + `just build`（race）+ `just test-contract`（-v 全量 197.6s）+ `just sdk-check` 全绿（2026-12-02）
+
+**判据口径回写（G 段执行修正，均登记 PROBLEMS §G）**：
+1. 七方法实际落 12 个 RPC case（七方法 + hotkeys 拆 get/set + ui settings 拆 get/set + registry.list/command.list + plugin.contracts），RPC_WHITELIST 7→19（PLAN-M4 §7 计划内）。
+2. 决策改码 4 项按裁决落：removed 压制源码态复活（重装复位 installed）+ E_INSTALL_HASH_MISMATCH -32022 + import id 合法性复核 + combo 归一化单源（§12.5 移植）。
+3. oversize-node flaky 按裁决三组取证全绿后，仅在该用例遇 E_HANDSHAKE_TIMEOUT 时加一次等待重试（非放宽内核 6s 窗口）。
 
 **审批点：G 段与 F 段同属「连续推进」区间，无需单独停验（按 M3 节奏）。**
 

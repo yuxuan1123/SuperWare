@@ -1,7 +1,7 @@
 // E 插件列表（§12.4）：安装/卸载/启用禁用/版本。
-// 数据面 plugin.list（已有）；start/stop 经桥白名单 RPC；安装/卸载随
-// 内核 plugin.import/remove 落地（PROBLEMS.md 登记占位）。
-import React from 'react'
+// M4 G 段：安装 = 主进程选目录 → sha256 → plugin.import；卸载 =
+// plugin.remove（默认保留数据，§4.3）；启用禁用 = plugin.start/stop。
+import React, { useState } from 'react'
 import { SettingsSection, SettingsRow, Tag, Button } from '../../../components'
 import { useKernelStore } from '../../../store/kernel'
 
@@ -28,9 +28,50 @@ function stateTag(state?: string): 'on' | 'off' | 'done' | 'warn' {
 
 export function PluginList(): React.JSX.Element {
   const plugins = useKernelStore((s) => s.plugins) as PluginSummary[]
+  const refresh = useKernelStore((s) => s.refreshPlugins)
+  const [notice, setNotice] = useState('')
+
+  const install = async (): Promise<void> => {
+    setNotice('')
+    try {
+      const res = (await window.octHost.plugin.importPick()) as { canceled?: boolean; pluginId?: string }
+      if (res?.canceled) return
+      setNotice(`已安装：${res?.pluginId ?? ''}`)
+      refresh()
+    } catch (err) {
+      const e = err as { message?: string }
+      setNotice(`安装失败：${e?.message ?? String(err)}`)
+    }
+  }
+
+  const remove = async (id: string): Promise<void> => {
+    setNotice('')
+    try {
+      await window.octHost.rpc('plugin.remove', { pluginId: id })
+      setNotice(`已卸载：${id}（数据默认保留，§4.3）`)
+      refresh()
+    } catch (err) {
+      const e = err as { message?: string }
+      setNotice(`卸载失败：${e?.message ?? String(err)}`)
+    }
+  }
+
   return (
     <SettingsSection title="插件列表">
-      <SettingsRow name="已登记插件" desc={`共 ${plugins.length} 个（安装/卸载随内核 plugin.import/remove 落地）`}>
+      <SettingsRow
+        name="已登记插件"
+        desc={`共 ${plugins.length} 个；安装走 plugin.import（目录 + manifest sha256），卸载走 plugin.remove`}
+      >
+        <Button variant="primary" onClick={() => void install()}>
+          安装插件…
+        </Button>
+      </SettingsRow>
+      {notice && (
+        <SettingsRow name="操作结果">
+          <span className="welcome-text">{notice}</span>
+        </SettingsRow>
+      )}
+      <SettingsRow name="列表">
         <table className="health-table">
           <thead>
             <tr>
@@ -58,6 +99,9 @@ export function PluginList(): React.JSX.Element {
                       启动
                     </Button>
                   )}
+                  <Button variant="mini" onClick={() => void remove(p.id ?? '')}>
+                    卸载
+                  </Button>
                 </td>
               </tr>
             ))}

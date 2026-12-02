@@ -7,10 +7,7 @@ package lifecycle
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"time"
 
@@ -119,33 +116,81 @@ func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
 	return m
 }
 
-// RegisterAll 扫描 plugins/，严格解析 manifest，登记（不探测依赖，§6.1 ⑧）。
+// RegisterAll 扫描 plugins/（源码态）+ state/plugins-installed/（安装态，
+// §6.8 双来源：同 id 冲突安装态优先），严格解析 manifest，登记（不探测
+// 依赖，§6.1 ⑧）。
 func (m *Manager) RegisterAll() error {
 	pluginsDir := filepath.Join(m.root, "plugins")
-	entries, err := os.ReadDir(pluginsDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			// 无插件目录：空启动合法，但仍初始化 registry 落盘
-			// （§6.8：唯一写入方 = octd）。
-			return m.reg.Mutate(func(*registry.Data) error { return nil })
+	installedDir := m.installedPluginsDir()
+	// removed 压制源码态复活（M4 G 段裁决 #2：卸载后重启不复活；重装
+	// ImportPlugin 复位 installed）。
+	removed := map[string]bool{}
+	if snap := m.reg.Snapshot(); snap.Plugins != nil {
+		for id, rec := range snap.Plugins {
+			if rec.State == "removed" {
+				removed[id] = true
+			}
 		}
-		return fmt.Errorf("lifecycle: 扫描 plugins/: %w", err)
 	}
-	var dirs []string
-	for _, e := range entries {
-		if !e.IsDir() {
+	dirs, err := scanManifestDirs(pluginsDir)
+	if err != nil {
+		return err
+	}
+	installed, err := scanManifestDirs(installedDir)
+	if err != nil {
+		return err
+	}
+	// 双来源合并：先源码后安装态，后者覆盖同 id（§6.8 已安装态优先）。
+	type srcDir struct {
+		dir    string
+		source string // "source"（plugins/ 源码态）| "installed"（plugins-installed/）
+	}
+	merged := make([]srcDir, 0, len(dirs)+len(installed))
+	for _, d := range dirs {
+		if mf, err := LoadManifest(d); err == nil && removed[mf.ID] {
+			m.log.Infof("插件 %s 状态 removed，源码态不复活（§6.8 registry 状态缓存）", mf.ID)
 			continue
 		}
-		d := filepath.Join(pluginsDir, e.Name())
-		if _, err := os.Stat(filepath.Join(d, "manifest.json")); err == nil {
-			dirs = append(dirs, d)
-		}
+		merged = append(merged, srcDir{dir: d, source: "source"})
 	}
-	sort.Strings(dirs)
-	res := validate.ValidateBatch(dirs, validate.ModeLoad)
+	for _, d := range installed {
+		merged = append(merged, srcDir{dir: d, source: "installed"})
+	}
+	// 同 id 去重：安装态优先（§6.8 已安装态优先）。避免双来源同 id 进入
+	// ValidateBatch 触发 §7.4 id 唯一性误判（M4 G 段裁决 #2 缺陷修复）。
+	dedup := map[string]int{} // id → final 下标
+	final := make([]srcDir, 0, len(merged))
+	for _, sd := range merged {
+		mf, err := LoadManifest(sd.dir)
+		if err != nil {
+			final = append(final, sd)
+			continue
+		}
+		if i, ok := dedup[mf.ID]; ok {
+			if sd.source == "installed" {
+				final[i] = sd
+			}
+			continue
+		}
+		dedup[mf.ID] = len(final)
+		final = append(final, sd)
+	}
+	merged = final
+	if len(merged) == 0 {
+		// 无插件目录：空启动合法，但仍初始化 registry 落盘
+		// （§6.8：唯一写入方 = octd）。
+		return m.reg.Mutate(func(*registry.Data) error { return nil })
+	}
+	validateDirs := make([]string, 0, len(merged))
+	for _, sd := range merged {
+		validateDirs = append(validateDirs, sd.dir)
+	}
+	res := validate.ValidateBatch(validateDirs, validate.ModeLoad)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, d := range dirs {
+	sourceOf := map[string]string{}
+	for _, sd := range merged {
+		d := sd.dir
 		r := res[d]
 		if r.HasError() {
 			m.log.WarnFields(map[string]any{"pluginDir": d, "issues": r.Errors()},
@@ -159,13 +204,15 @@ func (m *Manager) RegisterAll() error {
 		}
 		p := NewPlugin(*mf, d, m)
 		m.plugins[mf.ID] = p
+		sourceOf[mf.ID] = sd.source
 		// §13.2 声明-授权分离：登记时向权限门登记声明位
 		//（声明移除自动收回授权由 Gate.SetDeclared 内部处理）。
 		m.gate.SetDeclared(mf.ID, mf.Permissions)
 		m.log.Infof("插件 %s 已登记（type=%s load_mode=%s，声明权限 %d 项）",
 			mf.ID, mf.Type, mf.LoadMode, len(mf.Permissions))
 	}
-	// registry 落盘登记信息（manifestHash 防篡改，§6.8）。
+	// registry 落盘登记信息（manifestHash 防篡改，§6.8；state 按来源：
+	// 源码态 registered / 安装态 installed，M4 G 段裁决 #2）。
 	if err := m.reg.Mutate(func(data *registry.Data) error {
 		for id, p := range m.plugins {
 			rec := data.Plugins[id]
@@ -176,7 +223,11 @@ func (m *Manager) RegisterAll() error {
 			} else {
 				rec.DepsState = "ready"
 			}
-			rec.State = "registered"
+			if sourceOf[id] == "installed" {
+				rec.State = "installed"
+			} else {
+				rec.State = "registered"
+			}
 			rec.InstalledAt = time.Now()
 			data.Plugins[id] = rec
 		}

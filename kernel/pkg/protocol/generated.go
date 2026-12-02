@@ -18,6 +18,9 @@ const (
 	// -32601 E_METHOD_NOT_FOUND：方法不存在 —— 处置：返回错误
 	CodeEMethodNotFound = -32601
 
+	// -32022 E_INSTALL_HASH_MISMATCH：安装内容哈希校验失败 —— 处置：拒绝安装，重新选择插件目录
+	CodeEInstallHashMismatch = -32022
+
 	// -32021 E_HANDOVER_BUSY：交接窗口内不可切换 —— 处置：稍后重试
 	CodeEHandoverBusy = -32021
 
@@ -84,30 +87,31 @@ const (
 
 // 诊断码（error.data.diag，日志检索/UI 文案）。
 const (
-	DiagEParse              = "E_PARSE"
-	DiagEInvalidParams      = "E_INVALID_PARAMS"
-	DiagEMethodNotFound     = "E_METHOD_NOT_FOUND"
-	DiagEHandoverBusy       = "E_HANDOVER_BUSY"
-	DiagEFrameTooLarge      = "E_FRAME_TOO_LARGE"
-	DiagEModelNotReady      = "E_MODEL_NOT_READY"
-	DiagEVramInsufficient   = "E_VRAM_INSUFFICIENT"
-	DiagEModelLoadTimeout   = "E_MODEL_LOAD_TIMEOUT"
-	DiagEToolUnavailable    = "E_TOOL_UNAVAILABLE"
-	DiagEBusyTimeout        = "E_BUSY_TIMEOUT"
-	DiagEDepsHashMismatch   = "E_DEPS_HASH_MISMATCH"
-	DiagEStdoutContaminated = "E_STDOUT_CONTAMINATED"
-	DiagEHandshakeRejected  = "E_HANDSHAKE_REJECTED"
-	DiagEHandshakeTimeout   = "E_HANDSHAKE_TIMEOUT"
-	DiagEIo                 = "E_IO"
-	DiagEDepsInstallFailed  = "E_DEPS_INSTALL_FAILED"
-	DiagEDepsMissing        = "E_DEPS_MISSING"
-	DiagEHotkeyConflict     = "E_HOTKEY_CONFLICT"
-	DiagEPermissionDenied   = "E_PERMISSION_DENIED"
-	DiagEPluginState        = "E_PLUGIN_STATE"
-	DiagEPluginMissing      = "E_PLUGIN_MISSING"
-	DiagEPluginCrashed      = "E_PLUGIN_CRASHED"
-	DiagETimeout            = "E_TIMEOUT"
-	DiagEPluginDown         = "E_PLUGIN_DOWN"
+	DiagEParse               = "E_PARSE"
+	DiagEInvalidParams       = "E_INVALID_PARAMS"
+	DiagEMethodNotFound      = "E_METHOD_NOT_FOUND"
+	DiagEInstallHashMismatch = "E_INSTALL_HASH_MISMATCH"
+	DiagEHandoverBusy        = "E_HANDOVER_BUSY"
+	DiagEFrameTooLarge       = "E_FRAME_TOO_LARGE"
+	DiagEModelNotReady       = "E_MODEL_NOT_READY"
+	DiagEVramInsufficient    = "E_VRAM_INSUFFICIENT"
+	DiagEModelLoadTimeout    = "E_MODEL_LOAD_TIMEOUT"
+	DiagEToolUnavailable     = "E_TOOL_UNAVAILABLE"
+	DiagEBusyTimeout         = "E_BUSY_TIMEOUT"
+	DiagEDepsHashMismatch    = "E_DEPS_HASH_MISMATCH"
+	DiagEStdoutContaminated  = "E_STDOUT_CONTAMINATED"
+	DiagEHandshakeRejected   = "E_HANDSHAKE_REJECTED"
+	DiagEHandshakeTimeout    = "E_HANDSHAKE_TIMEOUT"
+	DiagEIo                  = "E_IO"
+	DiagEDepsInstallFailed   = "E_DEPS_INSTALL_FAILED"
+	DiagEDepsMissing         = "E_DEPS_MISSING"
+	DiagEHotkeyConflict      = "E_HOTKEY_CONFLICT"
+	DiagEPermissionDenied    = "E_PERMISSION_DENIED"
+	DiagEPluginState         = "E_PLUGIN_STATE"
+	DiagEPluginMissing       = "E_PLUGIN_MISSING"
+	DiagEPluginCrashed       = "E_PLUGIN_CRASHED"
+	DiagETimeout             = "E_TIMEOUT"
+	DiagEPluginDown          = "E_PLUGIN_DOWN"
 
 	// 无数字码诊断码（§5.8 诊断码全集：仅用于事件/停因/日志，error.code 缺席）
 	DiagEBusyUndeclared  = "E_BUSY_UNDECLARED"
@@ -116,60 +120,62 @@ const (
 
 // CodeByDiag 诊断码 → 数字码（无数字码项不在本表）。
 var CodeByDiag = map[string]int{
-	DiagEParse:              -32700,
-	DiagEInvalidParams:      -32602,
-	DiagEMethodNotFound:     -32601,
-	DiagEHandoverBusy:       -32021,
-	DiagEFrameTooLarge:      -32020,
-	DiagEModelNotReady:      -32019,
-	DiagEVramInsufficient:   -32018,
-	DiagEModelLoadTimeout:   -32017,
-	DiagEToolUnavailable:    -32016,
-	DiagEBusyTimeout:        -32015,
-	DiagEDepsHashMismatch:   -32014,
-	DiagEStdoutContaminated: -32013,
-	DiagEHandshakeRejected:  -32012,
-	DiagEHandshakeTimeout:   -32011,
-	DiagEIo:                 -32010,
-	DiagEDepsInstallFailed:  -32008,
-	DiagEDepsMissing:        -32007,
-	DiagEHotkeyConflict:     -32006,
-	DiagEPermissionDenied:   -32005,
-	DiagEPluginState:        -32004,
-	DiagEPluginMissing:      -32003,
-	DiagEPluginCrashed:      -32002,
-	DiagETimeout:            -32001,
-	DiagEPluginDown:         -32000,
+	DiagEParse:               -32700,
+	DiagEInvalidParams:       -32602,
+	DiagEMethodNotFound:      -32601,
+	DiagEInstallHashMismatch: -32022,
+	DiagEHandoverBusy:        -32021,
+	DiagEFrameTooLarge:       -32020,
+	DiagEModelNotReady:       -32019,
+	DiagEVramInsufficient:    -32018,
+	DiagEModelLoadTimeout:    -32017,
+	DiagEToolUnavailable:     -32016,
+	DiagEBusyTimeout:         -32015,
+	DiagEDepsHashMismatch:    -32014,
+	DiagEStdoutContaminated:  -32013,
+	DiagEHandshakeRejected:   -32012,
+	DiagEHandshakeTimeout:    -32011,
+	DiagEIo:                  -32010,
+	DiagEDepsInstallFailed:   -32008,
+	DiagEDepsMissing:         -32007,
+	DiagEHotkeyConflict:      -32006,
+	DiagEPermissionDenied:    -32005,
+	DiagEPluginState:         -32004,
+	DiagEPluginMissing:       -32003,
+	DiagEPluginCrashed:       -32002,
+	DiagETimeout:             -32001,
+	DiagEPluginDown:          -32000,
 }
 
 // MessageByDiag 诊断码 → 含义文案。
 var MessageByDiag = map[string]string{
-	DiagEParse:              "JSON 解析失败",
-	DiagEInvalidParams:      "参数不符 schema",
-	DiagEMethodNotFound:     "方法不存在",
-	DiagEHandoverBusy:       "交接窗口内不可切换",
-	DiagEFrameTooLarge:      "帧超限",
-	DiagEModelNotReady:      "模型未加载",
-	DiagEVramInsufficient:   "显存不足且无 fallback",
-	DiagEModelLoadTimeout:   "模型就绪超时",
-	DiagEToolUnavailable:    "工具三种定位均失败",
-	DiagEBusyTimeout:        "超 maxBusyMs 且探活无响应",
-	DiagEDepsHashMismatch:   "哈希不一致",
-	DiagEStdoutContaminated: "stdout 混入非 JSON",
-	DiagEHandshakeRejected:  "token / 版本不符",
-	DiagEHandshakeTimeout:   "5s 无合法握手",
-	DiagEIo:                 "IO 错误",
-	DiagEDepsInstallFailed:  "安装失败",
-	DiagEDepsMissing:        "依赖未装",
-	DiagEHotkeyConflict:     "热键冲突",
-	DiagEPermissionDenied:   "越权",
-	DiagEPluginState:        "状态不允许",
-	DiagEPluginMissing:      "插件不存在",
-	DiagEPluginCrashed:      "异常退出",
-	DiagETimeout:            "调用超时",
-	DiagEPluginDown:         "插件未运行",
-	DiagEBusyUndeclared:     "长任务未声明 busy",
-	DiagEDependencyError:    "依赖安装失败停因",
+	DiagEParse:               "JSON 解析失败",
+	DiagEInvalidParams:       "参数不符 schema",
+	DiagEMethodNotFound:      "方法不存在",
+	DiagEInstallHashMismatch: "安装内容哈希校验失败",
+	DiagEHandoverBusy:        "交接窗口内不可切换",
+	DiagEFrameTooLarge:       "帧超限",
+	DiagEModelNotReady:       "模型未加载",
+	DiagEVramInsufficient:    "显存不足且无 fallback",
+	DiagEModelLoadTimeout:    "模型就绪超时",
+	DiagEToolUnavailable:     "工具三种定位均失败",
+	DiagEBusyTimeout:         "超 maxBusyMs 且探活无响应",
+	DiagEDepsHashMismatch:    "哈希不一致",
+	DiagEStdoutContaminated:  "stdout 混入非 JSON",
+	DiagEHandshakeRejected:   "token / 版本不符",
+	DiagEHandshakeTimeout:    "5s 无合法握手",
+	DiagEIo:                  "IO 错误",
+	DiagEDepsInstallFailed:   "安装失败",
+	DiagEDepsMissing:         "依赖未装",
+	DiagEHotkeyConflict:      "热键冲突",
+	DiagEPermissionDenied:    "越权",
+	DiagEPluginState:         "状态不允许",
+	DiagEPluginMissing:       "插件不存在",
+	DiagEPluginCrashed:       "异常退出",
+	DiagETimeout:             "调用超时",
+	DiagEPluginDown:          "插件未运行",
+	DiagEBusyUndeclared:      "长任务未声明 busy",
+	DiagEDependencyError:     "依赖安装失败停因",
 }
 
 // HasNumericCode 判断诊断码是否有数字码（§5.8：事件与停因只带 diag）。

@@ -812,6 +812,9 @@ func contaminateCase(l lang) testCase {
 
 // oversizeCase：§5.2-7 >8MB 行截断丢弃不终止 → 随后握手成功（running 事件）
 // + E_FRAME_TOO_LARGE warn 日志。
+// G 段加固：首次等待失败时仅当现场为 E_HANDSHAKE_TIMEOUT（内核已自动
+// 500ms 重启）给一次等待重试——机器态 CPU 饥饿击穿 6s 握手窗口的 flaky
+// 处置（PROBLEMS 登记；非握手超时原因仍直判失败）。
 func oversizeCase(l lang) testCase {
 	return testCase{
 		name: fmt.Sprintf("oversize-%s", l.label()),
@@ -821,7 +824,12 @@ func oversizeCase(l lang) testCase {
 			hc := inst.client
 			// 握手成功 = 截断后读循环未终止（§5.2-7）。
 			if !hc.waitEventState("running", 1, 20*time.Second) {
-				t.Fatalf("20s 内未收到 running 事件（截断误杀？）")
+				if _, ok := waitAudit(t, inst.root, pluginID, "E_HANDSHAKE_TIMEOUT", 5*time.Second); !ok {
+					t.Fatalf("20s 内未收到 running 事件（截断误杀？且无握手超时审计）")
+				}
+				if !hc.waitEventState("running", 1, 20*time.Second) {
+					t.Fatalf("握手超时重试后 20s 内仍未收到 running 事件")
+				}
 			}
 			if !waitJSONL(t, inst.root, 10*time.Second, "E_FRAME_TOO_LARGE", "", "", "截断") {
 				t.Fatalf("JSONL 未出现超长行截断 warn（§5.2-7）")

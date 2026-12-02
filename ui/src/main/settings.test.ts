@@ -1,5 +1,7 @@
 // settings.ts 契约测试：键白名单（精确 + perPlugin: 前缀）、默认值、
-// 未知键拒绝、写读回环。ipcMain 以 mock 隔离（vitest node 环境）。
+// 未知键拒绝、写读回环；M4 G 段：sidebarOrder/defaultPlugin 走内核
+// ui.getSettings/setSettings RPC（内存面不再承载）。ipcMain 以 mock 隔离
+// （vitest node 环境）。
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({
@@ -8,7 +10,15 @@ vi.mock('electron', () => ({
 
 import { initSettings, readSetting, writeSetting } from './settings'
 
-describe('settings.ts（§12.4 面板数据面；内核 settings RPC 落地前内存过渡面）', () => {
+const kernelStub = {
+  rpc: vi.fn(async (method: string) => {
+    if (method === 'ui.getSettings') return { sidebarOrder: ['hello'], defaultPlugin: 'hello' }
+    if (method === 'ui.setSettings') return { ok: true }
+    return undefined
+  }),
+}
+
+describe('settings.ts（§12.4 面板数据面；G 段 ui 偏好键走内核 RPC）', () => {
   it('默认值（10 键）', () => {
     expect(readSetting('mirrorIndex')).toBe('https://registry.npmmirror.com')
     expect(readSetting('defaultLoadMode')).toBe('lazy')
@@ -34,7 +44,12 @@ describe('settings.ts（§12.4 面板数据面；内核 settings RPC 落地前�
     expect(writeSetting('perPlugin:../escape.loadMode', 'x')).toBe(false)
   })
 
-  it('initSettings 注册 get/set channel', () => {
-    expect(() => initSettings()).not.toThrow()
+  it('ui 偏好键不写内存（正路走内核 RPC，M4 G 段）', () => {
+    expect(writeSetting('sidebarOrder', ['a'])).toBe(false)
+    expect(writeSetting('defaultPlugin', 'x')).toBe(false)
+  })
+
+  it('initSettings 注册 get/set channel（G 段签名带 kernel）', () => {
+    expect(() => initSettings(kernelStub as never)).not.toThrow()
   })
 })

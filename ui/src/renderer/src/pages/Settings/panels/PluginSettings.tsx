@@ -1,6 +1,7 @@
 // F 插件/tool 内部设置（§12.4）：settingsSchema 驱动渲染，只写 schema
-// 声明字段。settingsSchema 经宿主 manifest 只读桥（manifest.ts）获取——
-// 内核 plugin.details 未落地前的过渡面（PROBLEMS.md 登记）。
+// 声明字段。M4 G 段：数据源 = 内核 plugin.contracts（settingsSchema）+
+// plugin.getSettings/setSettings（state/settings/<id>.json 持久化，替代
+// manifest 只读桥 + 内存过渡面）。
 import React, { useEffect, useState } from 'react'
 import { SettingsSection, SettingsRow, Field, FieldInput, FieldSelect, Button, EmptyState } from '../../../components'
 import { useKernelStore } from '../../../store/kernel'
@@ -29,25 +30,41 @@ export function PluginSettings(): React.JSX.Element {
   useEffect(() => {
     setSchema(null)
     setValues({})
+    setSaved(false)
     if (!sel) return
-    void window.octHost.manifest.read(sel).then((mv) => {
-      const view = mv as { settingsSchema?: Record<string, SchemaField> } | null
-      const sc = view?.settingsSchema
-      if (!sc || typeof sc !== 'object') {
-        setSchema(null)
-        return
-      }
-      setSchema(sc)
-      const init: Record<string, string> = {}
-      for (const [k, f] of Object.entries(sc)) init[k] = String(f.default ?? '')
-      setValues(init)
-    })
+    void window.octHost
+      .rpc('plugin.contracts', { pluginId: sel })
+      .then((res) => {
+        const co = res as { settingsSchema?: SchemaShape } | null
+        const sc = co?.settingsSchema
+        if (!sc || typeof sc !== 'object') {
+          setSchema(null)
+          return
+        }
+        setSchema(sc)
+        // 初值 = 已持久化设置（plugin.getSettings），缺失键回 schema default。
+        return window.octHost
+          .rpc('plugin.getSettings', { pluginId: sel })
+          .then((stored) => {
+            const sv = (stored as Record<string, unknown>) ?? {}
+            const init: Record<string, string> = {}
+            for (const [k, f] of Object.entries(sc)) {
+              init[k] = String(sv[k] ?? f.default ?? '')
+            }
+            setValues(init)
+          })
+      })
+      .catch(() => setSchema(null))
   }, [sel])
 
   const save = (): void => {
     // 只写 schema 声明字段（§12.4 F：settingsSchema 驱动渲染，只写声明字段）。
-    void window.octHost.settings.set(`perPlugin:${sel}.internal`, { ...values })
-    setSaved(true)
+    const obj: Record<string, unknown> = {}
+    for (const k of Object.keys(schema ?? {})) obj[k] = values[k]
+    void window.octHost
+      .rpc('plugin.setSettings', { pluginId: sel, settings: obj })
+      .then(() => setSaved(true))
+      .catch(() => setSaved(false))
   }
 
   return (
@@ -64,9 +81,7 @@ export function PluginSettings(): React.JSX.Element {
           </FieldSelect>
         </Field>
       </SettingsRow>
-      {sel && !schema && (
-        <EmptyState message="该插件未声明 settingsSchema（§7.2）" />
-      )}
+      {sel && !schema && <EmptyState message="该插件未声明 settingsSchema（§7.2）" />}
       {schema &&
         Object.entries(schema).map(([k, f]) => (
           <SettingsRow key={k} name={k} desc={f.description ?? `类型：${f.type ?? 'string'}`}>
@@ -90,7 +105,7 @@ export function PluginSettings(): React.JSX.Element {
           <Button variant="primary" onClick={save}>
             保存
           </Button>
-          {saved && <span className="welcome-text">已保存（内存过渡面）</span>}
+          {saved && <span className="welcome-text">已保存（plugin.setSettings 持久化）</span>}
         </SettingsRow>
       )}
     </SettingsSection>

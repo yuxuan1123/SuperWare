@@ -130,6 +130,22 @@ func IO(msg string) *Error {
 	return New(protocol.CodeEIo, protocol.DiagEIo, msg)
 }
 
+// HotkeyConflict：热键冲突，不注册、设置页标红（§12.5/§5.8，M4 G 段）。
+func HotkeyConflict(msg string) *Error {
+	return New(protocol.CodeEHotkeyConflict, protocol.DiagEHotkeyConflict, msg)
+}
+
+// DepsHashMismatch：哈希不一致（§5.8；deps 重建路径校验失败）。
+func DepsHashMismatch(msg string) *Error {
+	return New(protocol.CodeEDepsHashMismatch, protocol.DiagEDepsHashMismatch, msg)
+}
+
+// InstallHashMismatch：安装内容哈希校验失败（§5.8；plugin.import
+// contentSha256 与 manifest.json 实算不一致，M4 G 段裁决新增 -32022）。
+func InstallHashMismatch(msg string) *Error {
+	return New(protocol.CodeEInstallHashMismatch, protocol.DiagEInstallHashMismatch, msg)
+}
+
 // HandshakeTimeout：5s 无合法握手，终止并按策略重试（§5.3/§5.8）。
 func HandshakeTimeout(id string) *Error {
 	return New(protocol.CodeEHandshakeTimeout, protocol.DiagEHandshakeTimeout,

@@ -38,7 +38,8 @@
     { "code": -32018, "diag": "E_VRAM_INSUFFICIENT", "message": "显存不足且无 fallback", "handle": "告知用户，转 disabled", "ref": "§5.8" },
     { "code": -32019, "diag": "E_MODEL_NOT_READY", "message": "模型未加载", "handle": "先 gate.model_ensure", "ref": "§5.8" },
     { "code": -32020, "diag": "E_FRAME_TOO_LARGE", "message": "帧超限", "handle": "改走数据面", "ref": "§5.8" },
-    { "code": -32021, "diag": "E_HANDOVER_BUSY", "message": "交接窗口内不可切换", "handle": "稍后重试", "ref": "§5.8" }
+    { "code": -32021, "diag": "E_HANDOVER_BUSY", "message": "交接窗口内不可切换", "handle": "稍后重试", "ref": "§5.8" },
+    { "code": -32022, "diag": "E_INSTALL_HASH_MISMATCH", "message": "安装内容哈希校验失败", "handle": "拒绝安装，重新选择插件目录", "ref": "§5.8" }
   ],
   "diagOnly": [
     { "diag": "E_BUSY_UNDECLARED", "purpose": "长任务未声明 busy", "level": "warn", "ref": "§6.5" },

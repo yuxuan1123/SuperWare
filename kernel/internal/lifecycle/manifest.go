@@ -92,6 +92,51 @@ type Manifest struct {
 
 	// ProvidesModels 模型声明（§9.5：宿主登记、宿主加载）。
 	ProvidesModels []ProvidedModel `json:"providesModels"`
+
+	// ---- M4 G 段字段（§7.2/§12.4/§12.5：plugin.contracts 数据源）----
+
+	// Commands 命令面板条目（§12.5：{pluginId,name,desc,method,params}）。
+	Commands []Command `json:"commands"`
+
+	// Hotkeys 全局热键静态声明（§12.5：组合键归一化/冲突检测/触发二选一）。
+	Hotkeys []HotkeyDecl `json:"hotkeys"`
+
+	// SettingsSchema 设置表单（§12.4 面板 F 驱动渲染；key→JSON Schema 定义，
+	// 只写 schema 声明字段）。
+	SettingsSchema map[string]json.RawMessage `json:"settingsSchema"`
+}
+
+// Command 是命令面板条目（manifest.schema.json commands[]，§12.5）。
+type Command struct {
+	Name   string `json:"name"`
+	Desc   string `json:"desc,omitempty"`
+	Method string `json:"method"`
+	Params []struct {
+		Name  string   `json:"name"`
+		Type  string   `json:"type"`
+		Needs []string `json:"needs,omitempty"`
+	} `json:"params"`
+}
+
+// HotkeyDecl 是全局热键声明（manifest.schema.json hotkeys[]，§12.5）。
+type HotkeyDecl struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name,omitempty"`
+	Combo     string          `json:"combo"`
+	Scope     string          `json:"scope,omitempty"`
+	Method    string          `json:"method,omitempty"`
+	Action    string          `json:"action,omitempty"`
+	Params    json.RawMessage `json:"params,omitempty"`
+	TimeoutMs int64           `json:"timeoutMs,omitempty"`
+	Desc      string          `json:"desc,omitempty"`
+	Window    struct {
+		Page      string `json:"page"`
+		Title     string `json:"title,omitempty"`
+		Width     int    `json:"width,omitempty"`
+		Height    int    `json:"height,omitempty"`
+		Frameless bool   `json:"frameless,omitempty"`
+		Singleton *bool  `json:"singleton,omitempty"`
+	} `json:"window,omitempty"`
 }
 
 // Conversion 是一条转化边（§7.2 样例 / §10.2 边模型）。

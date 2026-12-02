@@ -2,7 +2,7 @@
 // 时序（§6.1 宿主侧视角）：单实例锁 → spawn octd → 读 auth 行 → WS 连接
 // + kernel.hello → 建窗 → 桥注册 → 事件转发。octd 是普通子进程
 // （§2.3/HANDOFF §3：不进 jobobj，宿主与插件 Job 无交集）。
-import { app } from 'electron'
+import { app, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { initAudit } from './audit'
 import { registerBridge, forwardKernelEvents, CHANNELS } from './bridge'
@@ -12,7 +12,7 @@ import { collectFileExts, registerFileAssoc, routeOpenedFiles } from './file-ass
 import { FrameRegistry } from './frame'
 import { createHotkeys, type HotkeyConflict } from './hotkeys'
 import { KernelClient } from './kernel'
-import { initManifest, readManifestView, type ManifestHotkey } from './manifest'
+import { initManifest, type ManifestHotkey } from './manifest'
 import { initOverlay } from './overlay'
 import { initPalette } from './palette'
 import { initSettings, readSetting } from './settings'
@@ -63,8 +63,8 @@ async function main(): Promise<void> {
   registerBridge(kernel, () => (win.isDestroyed() ? null : win), { kernel, frames, audit })
   forwardKernelEvents(kernel, () => (win.isDestroyed() ? null : win))
   initManifest(root)
-  initSettings()
-  initPalette(kernel, root)
+  initSettings(kernel)
+  initPalette(kernel)
   // —— F 段：overlay 窗（§12.3 方式 3）：同一桥协议（白名单/审计复用），
   // 会话子 token 由 frame.ts 签发，无私有通道。
   initOverlay({
@@ -77,6 +77,8 @@ async function main(): Promise<void> {
   })
   // —— F 段：全局热键（§12.5）——manifest hotkeys → globalShortcut；
   // 冲突清单广播 renderer（L 面板标红）；内核 resync 后重载（插件集变化）。
+  // M4 G 段：数据源 = plugin.contracts（替代 manifest 只读桥）；用户覆盖
+  // 经内核 hotkeys.get/set（宿主不直写文件）。
   const hotkeys = createHotkeys({
     kernel,
     getWin: () => (win.isDestroyed() ? null : win),
@@ -86,8 +88,12 @@ async function main(): Promise<void> {
       const out: Array<{ pluginId: string; hotkeys: ManifestHotkey[] }> = []
       for (const p of plugins) {
         if (!p.id) continue
-        const mv = await readManifestView(root, p.id)
-        if (mv?.hotkeys && mv.hotkeys.length > 0) out.push({ pluginId: mv.id, hotkeys: mv.hotkeys })
+        const co = (await kernel.rpc('plugin.contracts', { pluginId: p.id })) as {
+          hotkeys?: ManifestHotkey[]
+        }
+        if (co?.hotkeys && co.hotkeys.length > 0) {
+          out.push({ pluginId: p.id, hotkeys: co.hotkeys })
+        }
       }
       return out
     },
@@ -104,6 +110,16 @@ async function main(): Promise<void> {
   void hotkeys.reload().then(broadcastConflicts)
   kernel.on('state-resync', () => {
     void hotkeys.reload().then(broadcastConflicts)
+  })
+  // —— M4 G 段：L 面板热键编辑 channel（§12.5 编辑语义：renderer 只发意图，
+  // 主进程执行 RPC → 重载注册 → 广播冲突清单）。renderer 不直连 hotkeys.set
+  // 以便覆盖变更后立即重载 globalShortcut。
+  ipcMain.handle('hotkeys:set', async (_ev, req: { pluginId?: string; hotkeyId?: string; combo?: string | null }) => {
+    const { pluginId = '', hotkeyId = '', combo = '' } = req ?? {}
+    const r = await hotkeys.setOverride(pluginId, hotkeyId, combo === '' ? null : combo)
+    const conflicts = await hotkeys.reload()
+    broadcastConflicts(conflicts)
+    return { ok: r.ok, conflict: r.conflict, conflicts }
   })
   app.on('will-quit', () => {
     hotkeys.dispose()

@@ -1,7 +1,7 @@
 # REFERENCE — 生成物（勿手改）
 
 > 由 `just gen`（tools/protogen）从 `schema/rpc.schema.json` + `schema/errors.json` 生成。
-> 协议版本：2　方法：66　事件：11　错误码：24（含无数字码诊断码 2）
+> 协议版本：2　方法：66　事件：11　错误码：25（含无数字码诊断码 2）
 
 ## 方法（§5.6 宿主→内核；§5.6.2 插件↔内核）
 
@@ -110,6 +110,7 @@
 | -32700 | `E_PARSE` | JSON 解析失败 | 忽略该帧 | §5.8 |
 | -32602 | `E_INVALID_PARAMS` | 参数不符 schema | 返回错误 | §5.8 |
 | -32601 | `E_METHOD_NOT_FOUND` | 方法不存在 | 返回错误 | §5.8 |
+| -32022 | `E_INSTALL_HASH_MISMATCH` | 安装内容哈希校验失败 | 拒绝安装，重新选择插件目录 | §5.8 |
 | -32021 | `E_HANDOVER_BUSY` | 交接窗口内不可切换 | 稍后重试 | §5.8 |
 | -32020 | `E_FRAME_TOO_LARGE` | 帧超限 | 改走数据面 | §5.8 |
 | -32019 | `E_MODEL_NOT_READY` | 模型未加载 | 先 gate.model_ensure | §5.8 |

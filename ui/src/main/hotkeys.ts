@@ -7,9 +7,9 @@
 // lazy 插件由内核 P1 按需拉起）或 window（HotkeyWindowDecl，singleton
 // 默认 true）。
 //
-// 用户覆盖（hotkeys.get/set）：内核 RPC handler 未落地（schema 已声明、
-// -32601），本模块为内存实现（不落盘 state/hotkeys.json），PROBLEMS.md
-// 登记；内核 RPC 落地后替换读写路径。
+// 用户覆盖（hotkeys.get/set）：M4 G 段正路 = 内核 RPC（state/hotkeys.json，
+// 宿主不直写文件 §12.5）。reload 时从内核拉覆盖表合并 manifest 声明；
+// setOverride 经内核校验冲突（E_HOTKEY_CONFLICT）后写盘。
 import { globalShortcut } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { KernelClient } from './kernel'
@@ -115,9 +115,13 @@ export interface HotkeyDeps {
 export interface HotkeyRegistry {
   /** 注册全部插件热键；返回冲突清单（广播 renderer 由调用方做）。 */
   reload(): Promise<HotkeyConflict[]>
-  /** 用户覆盖（内存过渡面，§12.5 经内核 RPC 未落地）。 */
+  /** 用户覆盖（内核 hotkeys.get/set 正路，§12.5，M4 G 段）。 */
   getOverride(pluginId: string, hotkeyId: string): string | undefined
-  setOverride(pluginId: string, hotkeyId: string, combo: string | null): void
+  setOverride(
+    pluginId: string,
+    hotkeyId: string,
+    combo: string | null,
+  ): Promise<{ ok: boolean; conflict: HotkeyConflict | null }>
   /** 卸载全部注册（app will-quit）。 */
   dispose(): void
 }
@@ -133,6 +137,19 @@ export function createHotkeys(deps: HotkeyDeps): HotkeyRegistry {
   const registered = new Map<string, { pluginId: string; hotkeyId: string }>()
   const activeRegistrations = new Set<string>()
 
+  /** syncOverrides：从内核拉覆盖表填内存（§12.5 宿主不直写文件）。 */
+  async function syncOverrides(): Promise<void> {
+    try {
+      const res = (await deps.kernel.rpc('hotkeys.get')) as { overrides?: Record<string, string> }
+      overrideMem.clear()
+      for (const [k, v] of Object.entries(res?.overrides ?? {})) {
+        if (typeof v === 'string' && v.length > 0) overrideMem.set(k, v)
+      }
+    } catch {
+      // 内核面不可用：保留现状（测试环境 mock）。
+    }
+  }
+
   async function reload(): Promise<HotkeyConflict[]> {
     const conflicts: HotkeyConflict[] = []
     // 先清旧注册（插件集变化时重载）。
@@ -145,6 +162,7 @@ export function createHotkeys(deps: HotkeyDeps): HotkeyRegistry {
     }
     activeRegistrations.clear()
     registered.clear()
+    await syncOverrides()
 
     const all = await deps.loadHotkeys()
     for (const { pluginId, hotkeys } of all) {
@@ -214,10 +232,29 @@ export function createHotkeys(deps: HotkeyDeps): HotkeyRegistry {
   return {
     reload,
     getOverride: (pluginId, hotkeyId) => overrideMem.get(overrideKey(pluginId, hotkeyId)),
-    setOverride: (pluginId, hotkeyId, combo) => {
+    setOverride: async (pluginId, hotkeyId, combo) => {
       const k = overrideKey(pluginId, hotkeyId)
+      try {
+        await deps.kernel.rpc('hotkeys.set', {
+          pluginId,
+          hotkeyId,
+          combo: combo ?? '',
+        })
+      } catch (err) {
+        const e = err as { code?: number; message?: string }
+        return {
+          ok: false,
+          conflict: {
+            pluginId,
+            hotkeyId,
+            combo: combo ?? '',
+            reason: e?.code === -32_006 ? 'duplicate-in-host' : 'registration-failed',
+          } satisfies HotkeyConflict,
+        }
+      }
       if (combo === null) overrideMem.delete(k)
       else overrideMem.set(k, combo)
+      return { ok: true, conflict: null }
     },
     dispose: () => {
       for (const accel of activeRegistrations) {

@@ -1,11 +1,8 @@
 // palette.ts：命令面板数据源（§12.5「命令面板」）。
-// 聚合 manifest commands → {pluginId, name, desc, method, params}。
-// command.list 内核 RPC schema 已声明、handler 未落地（-32601）——
-// 过渡面：plugin.list + 宿主 manifest 只读桥聚合（PROBLEMS.md 登记），
-// 内核 command.list 落地后替换数据源，面板契约不变。
+// M4 G 段：数据源切换内核 command.list（manifest commands 聚合，含 params
+// 表单；替代 plugin.list + 宿主 manifest 只读桥过渡面）。
 import { ipcMain } from 'electron'
 import type { KernelClient } from './kernel'
-import { readManifestView } from './manifest'
 
 export interface PaletteCommand {
   pluginId: string
@@ -15,31 +12,25 @@ export interface PaletteCommand {
   params?: Array<{ name?: string; type?: string; needs?: string[] }>
 }
 
-/** collectCommands：plugin.list → 各插件 manifest.commands 聚合。 */
-export async function collectCommands(
-  kernel: KernelClient,
-  root: string,
-): Promise<PaletteCommand[]> {
-  const plugins = (await kernel.rpc('plugin.list')) as Array<{ id?: string }>
+/** collectCommands：内核 command.list（§5.6，M4 G 段）。 */
+export async function collectCommands(kernel: KernelClient): Promise<PaletteCommand[]> {
+  const rows = (await kernel.rpc('command.list')) as Array<Record<string, unknown>>
   const out: PaletteCommand[] = []
-  for (const p of plugins) {
-    if (!p.id) continue
-    const mv = await readManifestView(root, p.id)
-    for (const c of mv?.commands ?? []) {
-      if (typeof c.method !== 'string' || c.method.length === 0) continue
-      out.push({
-        pluginId: mv?.id ?? p.id,
-        name: c.name ?? c.method,
-        desc: c.desc,
-        method: c.method,
-        params: c.params,
-      })
-    }
+  for (const c of rows) {
+    if (typeof c.method !== 'string' || c.method.length === 0) continue
+    if (typeof c.pluginId !== 'string') continue
+    out.push({
+      pluginId: c.pluginId,
+      name: typeof c.name === 'string' ? c.name : c.method,
+      desc: typeof c.desc === 'string' ? c.desc : undefined,
+      method: c.method,
+      params: Array.isArray(c.params) ? (c.params as PaletteCommand['params']) : undefined,
+    })
   }
   return out
 }
 
 /** initPalette：注册 palette:list channel（渲染层经 octHost.palette.list）。 */
-export function initPalette(kernel: KernelClient, root: string): void {
-  ipcMain.handle('palette:list', () => collectCommands(kernel, root))
+export function initPalette(kernel: KernelClient): void {
+  ipcMain.handle('palette:list', () => collectCommands(kernel))
 }
