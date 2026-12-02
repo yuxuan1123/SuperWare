@@ -129,6 +129,13 @@ func (s *Server) WriteHost(streamID string, payload []byte) error {
 	}
 }
 
+// DialHost 内核侧直连 B 端宿主管道（M4 F 段：gate.capture_screen 大帧由
+// 内核经数据面写插件 A 端时，须自占 B 端连接——serve 双侧 accept 超时
+// 10s，B 无人连会关流）。返回的连接由调用方持有至流关闭。
+func DialHost(streamID string) (net.Conn, error) {
+	return dialPipe(pipeHostName(streamID))
+}
+
 // Close 关流（$/stream.close/.cancel；E 段两操作同实现——立即断双端）。
 func (s *Server) Close(streamID string) error {
 	s.mu.Lock()

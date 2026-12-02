@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 2,
+  "id": "translate",
+  "name": "翻译",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "translate.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["translate", "ocr", "m4"],
+  "permissions": ["screen", "mic", "file_read", "file_write", "local_model"],
+  "net": false,
+  "spawn": [],
+  "externalDependencies": [],
+  "requiresCapabilities": ["translate", "ocr", "stt"],
+  "functions": [
+    { "name": "translate.ping", "method": "ping", "desc": "探活（§5.3 快路径由 SDK 处理，此处同名透传）" },
+    { "name": "translate.langs", "method": "translate.langs", "desc": "支持语言列表（§16.1 22 RPC 面）" },
+    { "name": "translate.directions", "method": "translate.directions", "desc": "支持翻译方向列表" },
+    { "name": "translate.translate", "method": "translate.translate", "desc": "文本翻译：经 capability-gateway invoke translate 能力" },
+    { "name": "translate.engine.get", "method": "translate.engine.get", "desc": "当前引擎偏好（持久化 translate-settings.json）" },
+    { "name": "translate.engine.set", "method": "translate.engine.set", "desc": "设置引擎偏好" },
+    { "name": "translate.config.get", "method": "translate.config.get", "desc": "翻译配置（源/目标语言等）" },
+    { "name": "translate.config.set", "method": "translate.config.set", "desc": "写翻译配置" },
+    { "name": "translate.models.status", "method": "translate.models.status", "desc": "翻译相关模型状态（缺失预警）" },
+    { "name": "translate.logs", "method": "translate.logs", "desc": "近期翻译日志（内存环形缓冲 100 条）" },
+    { "name": "translate.app.start", "method": "translate.app.start", "desc": "启动工作模式：one_shot 屏幕翻译 / realtime 实时翻译" },
+    { "name": "translate.app.stop", "method": "translate.app.stop", "desc": "停止工作模式" },
+    { "name": "translate.app.toggle", "method": "translate.app.toggle", "desc": "切换工作模式（运行↔停止）" },
+    { "name": "translate.app.status", "method": "translate.app.status", "desc": "工作模式状态" },
+    { "name": "translate.app.last_result", "method": "translate.app.last_result", "desc": "最近一次翻译结果（one_shot 子窗回读）" },
+    { "name": "translate.app.mic_devices", "method": "translate.app.mic_devices", "desc": "麦克风设备列表（M5 挂起：返回未就绪）" }
+  ],
+  "hotkeys": [
+    {
+      "id": "alt-x",
+      "name": "屏幕翻译",
+      "combo": "Alt+X",
+      "scope": "global",
+      "method": "translate.app.start",
+      "params": { "mode": "one_shot" },
+      "desc": "截图 → OCR → 翻译 → 子窗展示（§16.1）",
+      "window": { "page": "result_win", "title": "屏幕翻译", "width": 440, "height": 340, "frameless": true, "singleton": true }
+    },
+    {
+      "id": "alt-c",
+      "name": "实时翻译",
+      "combo": "Alt+C",
+      "scope": "global",
+      "method": "translate.app.start",
+      "params": { "mode": "realtime" },
+      "desc": "实时翻译工作台（语音 STT 链挂 M5，§16.1）",
+      "window": { "page": "sub_win", "title": "实时翻译", "width": 560, "height": 420, "frameless": true, "singleton": true }
+    }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html"
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "vadRms": {
+        "type": "number",
+        "default": 0.01,
+        "minimum": 0,
+        "title": "VAD 阈值（RMS）",
+        "description": "语音活动检测能量阈值（§16.1 实时翻译）"
+      },
+      "voiceIntervalMs": {
+        "type": "integer",
+        "default": 4000,
+        "minimum": 1000,
+        "title": "语音分句间隔（ms）",
+        "description": "静音多久切一句（§16.1）"
+      }
+    }
+  },
+  "dataChannel": {
+    "maxFrameBytes": 1048576
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 120000
+  }
+}

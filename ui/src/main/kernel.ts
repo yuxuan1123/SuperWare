@@ -64,6 +64,9 @@ interface PendingCall {
   timer: ReturnType<typeof setTimeout>
 }
 
+/** 内核→宿主请求处理器（M4 F 段，§13.2 OS 采集由宿主执行）。 */
+export type HostRequestHandler = (params: unknown) => Promise<unknown>
+
 const BACKOFF_BASE_MS = 500
 const BACKOFF_MAX_MS = 30_000
 
@@ -85,6 +88,7 @@ export class KernelClient extends EventEmitter {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private stopped = false
   private authed = false
+  private readonly requestHandlers = new Map<string, HostRequestHandler>()
 
   constructor(deps: KernelDeps) {
     super()
@@ -237,6 +241,49 @@ export class KernelClient extends EventEmitter {
       clearTimeout(call.timer)
       if (frame.error) call.reject(frame.error)
       else call.resolve(frame.result)
+      return
+    }
+    // 内核→宿主请求帧（M4 F 段，§13.2）：id 不在 pending 且有 method →
+    // 交给注册的请求处理器，响应帧原样回显 id。
+    if (typeof frame.id === 'number' && typeof frame.method === 'string') {
+      const handler = this.requestHandlers.get(frame.method)
+      if (!handler) {
+        this.replyHostError(frame.id, { code: -32_601, message: `宿主未注册请求处理器: ${frame.method}` })
+        return
+      }
+      void handler(frame.params).then(
+        (result) => {
+          this.sendFrame({ jsonrpc: '2.0', id: frame.id, result })
+        },
+        (err) => {
+          const e = err as RpcError
+          this.replyHostError(frame.id, {
+            code: typeof e?.code === 'number' ? e.code : -32_000,
+            message: typeof e?.message === 'string' ? e.message : String(err),
+          })
+        },
+      )
+    }
+  }
+
+  /** 回宿主错误帧（原样回显 id，§5.6.1）。 */
+  private replyHostError(id: unknown, error: RpcError): void {
+    this.sendFrame({ jsonrpc: '2.0', id, error })
+  }
+
+  private sendFrame(frame: unknown): void {
+    if (!this.ws || this.ws.readyState !== 1) return
+    this.ws.send(JSON.stringify(frame))
+  }
+
+  /**
+   * 注册内核→宿主请求处理器（M4 F 段，§13.2）。
+   * 返回注销函数；同一 method 重复注册后者覆盖前者。
+   */
+  onRequest(method: string, handler: HostRequestHandler): () => void {
+    this.requestHandlers.set(method, handler)
+    return () => {
+      if (this.requestHandlers.get(method) === handler) this.requestHandlers.delete(method)
     }
   }
 

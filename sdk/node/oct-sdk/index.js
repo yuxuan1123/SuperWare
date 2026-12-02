@@ -146,6 +146,69 @@ class GateClient {
   spawn(params, timeoutMs) {
     return request("gate.spawn", params, timeoutMs);
   }
+  modelAcquire(modelId, timeoutMs) {
+    return request("gate.model_acquire", { modelId }, timeoutMs || 60000);
+  }
+  modelRelease(modelId, timeoutMs) {
+    return request("gate.model_release", { modelId }, timeoutMs);
+  }
+  modelList(timeoutMs) {
+    return request("gate.model_list", {}, timeoutMs).then(
+      (r) => (r || {}).models || []
+    );
+  }
+  /**
+   * 截图（gate.capture_screen，§13.2 OS 采集由宿主执行，M4 F 段）。
+   * 返回 {format,width,height,size,bytes}；bytes 恒为 PNG Buffer：小帧
+   * 经 base64 解码；大帧（>256KB）自动连数据面 A 端逐帧读毕
+   * （内核写完关流 → end 事件判结束，§3.5 拓扑）。
+   */
+  async captureScreen(timeoutMs) {
+    const res = (await request("gate.capture_screen", {}, timeoutMs || 30000)) || {};
+    if (res.bytes) {
+      return {
+        format: res.format || "png",
+        width: res.width || 0,
+        height: res.height || 0,
+        size: res.size || 0,
+        bytes: Buffer.from(res.bytes, "base64"),
+      };
+    }
+    if (!res.streamId) {
+      throw new SDKError(-32603, "capture 响应既无 bytes 也无 streamId（内核响应形态非法）", "E_IO");
+    }
+    const sock = net.connect(res.pipeName);
+    const st = new Stream(res.streamId, res.pipeName, "capture", res.maxFrameBytes, sock);
+    const chunks = [];
+    try {
+      for (;;) {
+        try {
+          chunks.push(await st.read());
+        } catch (e) {
+          if (/对端关闭/.test(String(e && e.message))) break; // EOF（内核写完关流）
+          throw e;
+        }
+      }
+    } finally {
+      st.close();
+    }
+    const data = Buffer.concat(chunks);
+    const size = res.size || 0;
+    if (size && data.length !== size) {
+      throw new SDKError(
+        -32603,
+        `截图字节校验失败（size=${size} 实读=${data.length}）`,
+        "E_IO"
+      );
+    }
+    return {
+      format: res.format || "png",
+      width: res.width || 0,
+      height: res.height || 0,
+      size: size || data.length,
+      bytes: data,
+    };
+  }
 }
 
 class Channel {

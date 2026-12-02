@@ -57,6 +57,9 @@ func TestMain(m *testing.M) {
 	gwOcrFallbackExe = filepath.Join(tmp, "gw-ocr-fallback.exe")
 	gwTransExe = filepath.Join(tmp, "gw-trans-provider.exe")
 	gwIOErrExe = filepath.Join(tmp, "gw-io-err.exe")
+	// M4 F 段：translate 插件 + 采集 fixture（SDK CaptureScreen 用例）。
+	translateExe = filepath.Join(tmp, "translate.exe")
+	captureExe = filepath.Join(tmp, "captureplug.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -82,6 +85,8 @@ func TestMain(m *testing.M) {
 	build(gwOcrFallbackExe, "./examples/gwplug")
 	build(gwTransExe, "./examples/gwplug")
 	build(gwIOErrExe, "./examples/gwplug")
+	build(translateExe, "./plugins/translate")
+	build(captureExe, "./examples/captureplug")
 	os.Exit(m.Run())
 }
 

@@ -75,6 +75,8 @@ func New(cfg *config.Config) (*App, error) {
 	// manager 依赖 ipc 的广播出口（注册回调）。
 	a.mgr = lifecycle.NewManager(cfg.Root, a.reg, a.gate, a.rt, a.res, nil, a.log, a.ipc.Broadcast)
 	a.ipc.SetManager(a.mgr)
+	// M4 F 段：内核→宿主请求桥（§13.2 OS 采集由宿主执行；ipc.Server 实现）。
+	a.mgr.SetHostRequester(a.ipc)
 	// M4 B 段：进程型 ensurer 后置注入（lifecycle 构造 resolver 依赖
 	// models 视图；须在 Run 前装配）。
 	a.mgr.AttachProcessEnsurer()

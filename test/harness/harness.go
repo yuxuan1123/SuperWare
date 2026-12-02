@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -39,6 +40,9 @@ var (
 	gwOcrFallbackExe string
 	gwTransExe       string
 	gwIOErrExe       string
+	// M4 F 段：translate 插件 + 采集 fixture。
+	translateExe string
+	captureExe   string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。
@@ -88,6 +92,49 @@ type hostClient struct {
 	closed   chan struct{}
 	seenMu   sync.Mutex
 	seen     []envelope
+
+	// reqHandlers 内核→宿主请求桥（M4 F 段：gate.capture_screen 宿主侧
+	// stub 采集源——harness 无真屏，注入式截图 mock，§13.2）。
+	reqMu      sync.Mutex
+	reqHandlers map[string]func(params json.RawMessage) (any, error)
+}
+
+// hostReqError 宿主请求 handler 的结构化错误（code/message 回错误帧）。
+type hostReqError struct {
+	Code int
+	Msg  string
+}
+
+func (e *hostReqError) Error() string { return e.Msg }
+
+// onRequest 注册内核→宿主请求处理器（M4 F 段；harness 宿主 stub）。
+func (hc *hostClient) onRequest(method string, fn func(params json.RawMessage) (any, error)) {
+	hc.reqMu.Lock()
+	if hc.reqHandlers == nil {
+		hc.reqHandlers = map[string]func(params json.RawMessage) (any, error){}
+	}
+	hc.reqHandlers[method] = fn
+	hc.reqMu.Unlock()
+}
+
+// respond 回内核请求的响应/错误帧（id 原样回显，§5.6.1）。
+func (hc *hostClient) respond(id json.RawMessage, result any, err error) {
+	if err != nil {
+		code := -32000
+		msg := err.Error()
+		var he *hostReqError
+		if errors.As(err, &he) {
+			code, msg = he.Code, he.Msg
+		}
+		_ = hc.tr.WriteFrame(mustJSON(map[string]any{
+			"jsonrpc": "2.0", "id": id,
+			"error": map[string]any{"code": code, "message": msg},
+		}))
+		return
+	}
+	_ = hc.tr.WriteFrame(mustJSON(map[string]any{
+		"jsonrpc": "2.0", "id": id, "result": result,
+	}))
 }
 
 func newHostClient(t *testing.T, tr hostTransport) *hostClient {
@@ -131,6 +178,22 @@ func (hc *hostClient) readLoop() {
 			case ch <- e:
 			default:
 			}
+			continue
+		}
+		// 内核→宿主请求帧（M4 F 段：id 不在宿主 inflight 且带 method）。
+		// 有注册 handler → 执行并应答；无 → -32601（与宿主正式行为一致）。
+		if e.Method != "" {
+			hc.reqMu.Lock()
+			fn := hc.reqHandlers[e.Method]
+			hc.reqMu.Unlock()
+			if fn == nil {
+				hc.respond(e.ID, nil, &hostReqError{Code: -32601, Msg: "harness 宿主未注册请求处理器: " + e.Method})
+				continue
+			}
+			go func() {
+				res, herr := fn(e.Params)
+				hc.respond(e.ID, res, herr)
+			}()
 		}
 	}
 }

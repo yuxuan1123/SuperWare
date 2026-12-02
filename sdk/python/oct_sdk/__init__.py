@@ -320,6 +320,65 @@ class GateClient:
     def spawn(self, params: dict, timeout_s: float = 30):
         return self._ch._runner.request("gate.spawn", params, timeout_s)
 
+    def capture_screen(self, timeout_s: float = 30) -> dict:
+        """截图（gate.capture_screen，§13.2 OS 采集由宿主执行，M4 F 段）。
+
+        返回 {"format","width","height","size","bytes"}；bytes 恒为 PNG
+        原始字节：小帧经 base64 解码，大帧（>256KB）自动连数据面 A 端
+        逐帧读毕（内核写完关流 → 对端关闭判结束，§3.5 拓扑）。
+        """
+        import base64
+        res = self._ch._runner.request("gate.capture_screen", {}, timeout_s) or {}
+        if res.get("bytes"):
+            out = dict(res)
+            out["bytes"] = base64.b64decode(res["bytes"])
+            return out
+        sid = res.get("streamId")
+        if not sid:
+            raise SDKError(-32603,
+                           "capture 响应既无 bytes 也无 streamId（内核响应形态非法）",
+                           "E_IO")
+        from .stream import Stream, _dial  # §11.1-5 重依赖延迟导入
+        pipe_name = res.get("pipeName", "")
+        conn = _dial(pipe_name)
+        st = Stream(sid, pipe_name, "capture",
+                    res.get("maxFrameBytes", 0) or 1 << 20, conn)
+        chunks = []
+        try:
+            while True:
+                try:
+                    chunks.append(st.read())
+                except ConnectionError:
+                    break  # EOF：内核写完关流（§3.5 拓扑）
+        finally:
+            st.close()
+        data = b"".join(chunks)
+        size = res.get("size", 0)
+        if size and len(data) != size:
+            raise SDKError(-32603,
+                           "截图字节校验失败（size=%d 实读=%d）" % (size, len(data)),
+                           "E_IO")
+        return {"format": res.get("format", "png"),
+                "width": res.get("width", 0),
+                "height": res.get("height", 0),
+                "size": size or len(data),
+                "bytes": data}
+
+    def model_acquire(self, model_id: str, timeout_s: float = 60):
+        """获取模型（gate.model_acquire，§9.5 用后即还）。"""
+        return self._ch._runner.request(
+            "gate.model_acquire", {"modelId": model_id}, timeout_s)
+
+    def model_release(self, model_id: str, timeout_s: float = 30):
+        """释放模型引用（gate.model_release，§9.5）。"""
+        return self._ch._runner.request(
+            "gate.model_release", {"modelId": model_id}, timeout_s)
+
+    def model_list(self, timeout_s: float = 30) -> list:
+        """模型视图（gate.model_list，§9.5）。"""
+        res = self._ch._runner.request("gate.model_list", {}, timeout_s) or {}
+        return res.get("models", [])
+
 
 class _BusyContext:
     """busy 上下文管理器（§6.5-4：配对进出，禁止手工 enter/exit）。"""

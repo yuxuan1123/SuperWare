@@ -61,10 +61,34 @@ type Manager struct {
 	handoverBusy bool
 	// datach 数据面流注册表（§3.5 ADR-5：E 段双实例中转，$/stream.* 接线）。
 	datach *datach.Server
+	// hostReq 内核→宿主请求桥（M4 F 段，§13.2 OS 采集由宿主执行：
+	// gate.capture_screen 经此向宿主请求截图；ipc.Server 注入实现）。
+	hostReq HostRequester
 
 	mu         sync.Mutex
 	plugins    map[string]*Plugin
 	installing map[string]bool // deps 后台安装中（防重复拉起，§8.3）
+}
+
+// HostRequester 是内核→宿主请求桥接口（M4 F 段，§13.2 OS 采集由宿主执行）。
+// 返回三态：raw=宿主成功结果（he 为 nil）；he=宿主错误帧透传（码不强制
+// §5.8 单源，gates 侧经 errs.FromCode 归一）；e=桥自身失败（宿主不在线/
+// 超时/断开，§5.8 已知诊断码）。
+type HostRequester interface {
+	RequestHost(ctx context.Context, method string, params json.RawMessage) (raw json.RawMessage, he *HostError, e *errs.Error)
+}
+
+// HostError 是宿主错误帧的结构化透传（不含 diag——宿主侧码不在内核单源）。
+type HostError struct {
+	Code    int
+	Message string
+}
+
+// SetHostRequester 注入宿主请求桥（app 装配：ipc 实现，F 段）。
+func (m *Manager) SetHostRequester(h HostRequester) {
+	m.mu.Lock()
+	m.hostReq = h
+	m.mu.Unlock()
 }
 
 // NewManager 创建管理器（§6.1 ⑥⑦ 之后由 app 装配）。

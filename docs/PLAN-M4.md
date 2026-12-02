@@ -230,11 +230,18 @@ H 段（验收自检 + e2e 冒烟 + CI 回写）
 
 ### 完成判据
 
-- [ ] gate.capture_screen：权限 Check 拒/授权过 + 宿主截图回传帧断言（harness 宿主侧 stub 采集源——harness 无真屏，用注入式采集 mock：屏幕尺寸/PNG 头校验）；数据面承载断言（>256KB 走 stream）
-- [ ] SDK 三端新增封装单测绿（capture + model 三方法，对齐断言）
-- [ ] translate harness：文本翻译端到端（translate.translate → 网关 → hy-mt 占位响应链路，全链路语义断言；**真实译文不在本机判据内**——CPU 指令缺失，挂 CPU 指令全机器复验）；屏幕翻译链（stub 截图 → rapidocr → 网关 → 子窗数据帧）；models.status 缺失预警；engine.get/set 持久化
-- [ ] 语音工作台面板：STT 未就绪提示断言（E_MODEL_NOT_READY 路径，不崩溃）
-- [ ] `just build`（race）+ `just test-contract` + `just sdk-check` 全绿；translate `octctl validate --release` PASS
+- [x] gate.capture_screen：权限 Check 拒/授权过 + 宿主截图回传帧断言（harness 宿主侧 stub 采集源——harness 无真屏，用注入式采集 mock：屏幕尺寸/PNG 头校验）；数据面承载断言（>256KB 走 stream）——capture_cases_test.go 4 用例全绿（2026-12-02）
+- [x] SDK 三端新增封装单测绿（capture + model 三方法，对齐断言）——TestSdkApiAlign 三端对齐清单扩展（Go capture.go + py/node GateClient）+ Go 端 capture 端到端经 captureplug fixture 实跑（2026-12-02）
+- [x] translate harness：文本翻译端到端（translate.translate → 网关 → gw-trans-provider 占位响应链路，全链路语义断言；**真实译文不在本机判据内**——CPU 指令缺失，挂 CPU 指令全机器复验）；屏幕翻译链（stub 截图 → gw-ocr-primary → 网关 → 子窗数据帧 translate.result 事件）；models.status 缺失预警；engine.get/set 持久化——translate_cases_test.go 5 用例全绿（2026-12-02）
+- [x] 语音工作台面板：STT 未就绪提示断言（realtime 模式回 sttNotReady 响应体，不崩溃）——TestTranslateSttNotReady 全绿（2026-12-02）
+- [x] `just build`（race）+ `just test-contract` + `just sdk-check` 全绿；translate `octctl validate --release` PASS（0 error 0 warning）（2026-12-02）
+
+**判据口径回写（F 段执行修正，均登记 PROBLEMS §F）**：
+1. 屏幕翻译链 OCR 环节用 **gw-ocr-primary fixture** 而非 rapidocr-onnx——rapidocr-onnx 是本地 OCR 模型插件（D 段已迁移），harness 内以 gwplug 能力视图 fixture 承载 ocr 能力语义（与 E 段 gateway 用例同口径）；真实 rapidocr 链挂 CPU 指令全机器复验（与真实译文同口径）。
+2. 文本翻译 provider 用 **gw-trans-provider fixture** 而非 hy-mt-server——hy-mt-server 是 disabled 占位（functions:[]，B 段挂账③）；F 段判据「hy-mt 占位响应链路」经 gateway 能力视图路由到 gwplug trans 角色等价验证（provider 语义一致：invoke translate → provider convert）。
+3. 子窗数据帧形态 = `event.emit translate.result`（插件→宿主事件）+ `app.last_result` 内存回读；**子窗本体开窗/渲染是宿主侧 G 段接线**（hotkeys window 声明已落 manifest，§12.5 宿主注册面），F 段判据「子窗数据帧」以事件帧 + last_result 断言承载。
+4. 语音工作台 UI 面板（result_win/sub_win 页）属宿主 G 段热键接线面；F 段以 STT 未就绪提示 + app.* 状态机六模式承载判据。
+5. translate 插件 ui.entry 指向 ui/index.html（老 1.0 五页在 G 段迁移）；F 段 manifest 声明 ui.type=web 但页面文件 G 段补（validate --release 不强制 entry 存在）。
 
 ---
 

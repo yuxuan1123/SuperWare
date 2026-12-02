@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "id": "oct.capture-noscreen",
+  "name": "Capture Fixture (no screen)",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "captureplug.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m4", "fixture"],
+  "permissions": [],
+  "functions": [
+    { "name": "oct.capture-noscreen.shot", "method": "shot", "desc": "无 screen 权限的截图调用（负例：E_PERMISSION_DENIED）" }
+  ],
+  "dataChannel": {
+    "maxFrameBytes": 1048576
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 30000
+  }
+}

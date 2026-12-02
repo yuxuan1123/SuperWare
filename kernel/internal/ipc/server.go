@@ -46,16 +46,30 @@ type Server struct {
 	hostSet  bool
 
 	writeMu sync.Mutex
+
+	// hostPending 内核→宿主请求桥（M4 F 段，§13.2 OS 采集由宿主执行）：
+	// 内核发请求帧给宿主连接、宿主响应帧按 id 投递回等待方。
+	pendingMu   sync.Mutex
+	hostPending map[int64]chan hostResult
+	hostSeq     int64
+}
+
+// hostResult 是内核→宿主请求的响应结果（code=0 表示成功）。
+type hostResult struct {
+	result json.RawMessage
+	code   int
+	msg    string
 }
 
 // New 创建服务。root 用于 §6.9 静态服务（resources/ 与 plugins/<id>/ui/ 基路径）。
 func New(token, root string, mgr *lifecycle.Manager, log *logx.Logger) *Server {
 	return &Server{
-		token: token,
-		root:  root,
-		mgr:   mgr,
-		log:   log,
-		evCh:  make(chan protocol.EventParams, 256),
+		token:       token,
+		root:        root,
+		mgr:         mgr,
+		log:         log,
+		evCh:        make(chan protocol.EventParams, 256),
+		hostPending: map[int64]chan hostResult{},
 	}
 }
 
@@ -178,10 +192,16 @@ func (s *Server) handleConn(ctx context.Context, conn frameConn) {
 			s.log.Warnf("ipc: 宿主帧信封违规，断连")
 			return
 		}
-		if kind != protocol.KindRequest {
-			continue // 宿主不应发响应/通知；忽略
+		switch kind {
+		case protocol.KindRequest:
+			go s.dispatch(conn, env)
+		case protocol.KindResponse:
+			s.deliverHost(env.ID, env.Result, nil)
+		case protocol.KindError:
+			s.deliverHost(env.ID, nil, env.Error)
+		default:
+			continue // 通知忽略
 		}
-		go s.dispatch(conn, env)
 	}
 }
 
@@ -469,10 +489,87 @@ func (s *Server) setHost(conn frameConn) {
 
 func (s *Server) clearHost(conn frameConn) {
 	s.hostMu.Lock()
-	defer s.hostMu.Unlock()
-	if s.hostConn == conn {
-		s.hostConn = nil
-		s.hostSet = false
+	s.hostConn, s.hostSet = nil, false
+	_ = conn // 新连接顶替旧连接时旧 conn 不匹配也清空（顶替语义，§5.4）
+	s.hostMu.Unlock()
+	s.rejectAllHostPending()
+}
+
+// RequestHost 内核→宿主请求（M4 F 段桥，§13.2 OS 采集由宿主执行）：
+// 发请求帧给唯一宿主连接并等待响应（ctx 超时 → E_TIMEOUT；宿主不在线 →
+// E_TOOL_UNAVAILABLE；宿主断开 → 在途请求立即以 E_TOOL_UNAVAILABLE 拒绝）。
+// 宿主错误帧以 (nil, *lifecycle.HostError, nil) 透传（码不强制单源，
+// gates 侧经 errs.FromCode 归一）。
+func (s *Server) RequestHost(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, *lifecycle.HostError, *errs.Error) {
+	s.hostMu.Lock()
+	conn := s.hostConn
+	ok := s.hostSet
+	s.hostMu.Unlock()
+	if !ok || conn == nil {
+		return nil, nil, errs.ToolUnavailable("宿主未连接，无法执行 OS 采集（§13.2 由宿主执行）")
+	}
+	s.pendingMu.Lock()
+	id := s.hostSeq
+	s.hostSeq++
+	ch := make(chan hostResult, 1)
+	s.hostPending[id] = ch
+	s.pendingMu.Unlock()
+	defer func() {
+		s.pendingMu.Lock()
+		delete(s.hostPending, id)
+		s.pendingMu.Unlock()
+	}()
+	frame := protocol.Request{
+		JSONRPC: protocol.JSONRPCVersion,
+		ID:      json.RawMessage(fmt.Sprintf("%d", id)),
+		Method:  method,
+		Params:  params,
+	}
+	s.writeMu.Lock()
+	err := protocol.WriteFrame(conn, frame)
+	s.writeMu.Unlock()
+	if err != nil {
+		s.log.Warnf("ipc: 宿主请求写失败: %v", err)
+		return nil, nil, errs.ToolUnavailable("宿主连接不可写")
+	}
+	select {
+	case <-ctx.Done():
+		return nil, nil, errs.Timeout("host." + method)
+	case res := <-ch:
+		if res.code != 0 {
+			return nil, &lifecycle.HostError{Code: res.code, Message: res.msg}, nil
+		}
+		return res.result, nil, nil
+	}
+}
+
+// deliverHost 把宿主响应帧投递给在途内核请求（id 匹配）。
+func (s *Server) deliverHost(id json.RawMessage, result json.RawMessage, e *protocol.RPCError) {
+	var n int64
+	if err := json.Unmarshal(id, &n); err != nil {
+		return // 非数字 id：不是内核发出的请求
+	}
+	s.pendingMu.Lock()
+	ch, ok := s.hostPending[n]
+	s.pendingMu.Unlock()
+	if !ok {
+		return
+	}
+	if e != nil {
+		ch <- hostResult{code: e.Code, msg: e.Message}
+		return
+	}
+	ch <- hostResult{result: result}
+}
+
+// rejectAllHostPending 宿主断开时拒绝全部在途请求（避免永久挂起）。
+func (s *Server) rejectAllHostPending() {
+	s.pendingMu.Lock()
+	pending := s.hostPending
+	s.hostPending = map[int64]chan hostResult{}
+	s.pendingMu.Unlock()
+	for _, ch := range pending {
+		ch <- hostResult{code: -32016, msg: "宿主已断开（§5.4 唯一连接清理）"}
 	}
 }
 

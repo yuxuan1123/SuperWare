@@ -6,6 +6,7 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { initAudit } from './audit'
 import { registerBridge, forwardKernelEvents, CHANNELS } from './bridge'
+import { registerCaptureHandlers } from './capture'
 import { startClipboardSync, stopClipboardSync } from './clipboard-sync'
 import { collectFileExts, registerFileAssoc, routeOpenedFiles } from './file-assoc'
 import { FrameRegistry } from './frame'
@@ -56,6 +57,9 @@ async function main(): Promise<void> {
   const frames = new FrameRegistry(root, () => (kernel.port === null ? null : `http://127.0.0.1:${kernel.port}`))
   const audit = initAudit(root)
   const win = createWindow()
+  // M4 F 段：OS 采集请求桥（§13.2 由宿主执行；gate.capture_screen 经
+  // 内核请求帧到达 → desktopCapturer 截图回内核）。
+  registerCaptureHandlers(kernel)
   registerBridge(kernel, () => (win.isDestroyed() ? null : win), { kernel, frames, audit })
   forwardKernelEvents(kernel, () => (win.isDestroyed() ? null : win))
   initManifest(root)

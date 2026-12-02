@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "id": "oct.capture-fixture",
+  "name": "Capture Fixture (screen)",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "go",
+  "entry": "captureplug.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["example", "m4", "fixture"],
+  "permissions": ["screen"],
+  "functions": [
+    { "name": "oct.capture-fixture.shot", "method": "shot", "desc": "SDK CaptureScreen 回传截图 meta（M4 F 段采集通路用例）" }
+  ],
+  "dataChannel": {
+    "maxFrameBytes": 1048576
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 30000
+  }
+}

@@ -233,3 +233,85 @@ describe('rpc 封装', () => {
     client.stop()
   })
 })
+
+describe('内核→宿主请求桥（M4 F 段，§13.2 OS 采集由宿主执行）', () => {
+  it('请求帧 → 注册处理器执行 → 响应帧原样回显 id', async () => {
+    const { client, child } = makeClient()
+    const startP = client.start()
+    child.stdout.write(AUTH_LINE + '\n')
+    await startP
+    const ws = FakeWS.instances[0]!
+    ws.emit('open')
+    const handler = vi.fn(async (params: unknown) => ({ ...(params as object), ok: true }))
+    client.onRequest('host.capture_screen', handler)
+    ws.emit('message', {
+      data: JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'host.capture_screen', params: {} }),
+    })
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => {
+      const reply = ws.sent.find((s) => s.includes('"id":42'))
+      expect(reply).toBeDefined()
+      expect(JSON.parse(reply!)).toMatchObject({ id: 42, result: { ok: true } })
+    })
+    client.stop()
+  })
+
+  it('handler 抛错 → 错误帧透传（code/message）', async () => {
+    const { client, child } = makeClient()
+    const startP = client.start()
+    child.stdout.write(AUTH_LINE + '\n')
+    await startP
+    const ws = FakeWS.instances[0]!
+    ws.emit('open')
+    client.onRequest('host.capture_screen', async () => {
+      throw { code: -32_016, message: '无屏幕源' }
+    })
+    ws.emit('message', {
+      data: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'host.capture_screen', params: {} }),
+    })
+    await vi.waitFor(() => {
+      const reply = ws.sent.find((s) => s.includes('"id":7'))
+      expect(reply).toBeDefined()
+      expect(JSON.parse(reply!).error).toMatchObject({ code: -32_016, message: '无屏幕源' })
+    })
+    client.stop()
+  })
+
+  it('未注册 method → -32601 错误帧', async () => {
+    const { client, child } = makeClient()
+    const startP = client.start()
+    child.stdout.write(AUTH_LINE + '\n')
+    await startP
+    const ws = FakeWS.instances[0]!
+    ws.emit('open')
+    ws.emit('message', {
+      data: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'host.unknown', params: {} }),
+    })
+    await vi.waitFor(() => {
+      const reply = ws.sent.find((s) => s.includes('"id":9'))
+      expect(reply).toBeDefined()
+      expect(JSON.parse(reply!).error.code).toBe(-32_601)
+    })
+    client.stop()
+  })
+
+  it('注销处理器 → 后续请求回 -32601', async () => {
+    const { client, child } = makeClient()
+    const startP = client.start()
+    child.stdout.write(AUTH_LINE + '\n')
+    await startP
+    const ws = FakeWS.instances[0]!
+    ws.emit('open')
+    const off = client.onRequest('host.capture_screen', async () => ({ ok: true }))
+    off()
+    ws.emit('message', {
+      data: JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'host.capture_screen', params: {} }),
+    })
+    await vi.waitFor(() => {
+      const reply = ws.sent.find((s) => s.includes('"id":11'))
+      expect(reply).toBeDefined()
+      expect(JSON.parse(reply!).error.code).toBe(-32_601)
+    })
+    client.stop()
+  })
+})

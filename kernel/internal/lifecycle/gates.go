@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"superware/kernel/internal/datach"
 	"superware/kernel/internal/errs"
 	"superware/kernel/internal/jobobj"
 	"superware/kernel/internal/perms"
@@ -346,14 +347,124 @@ func (p *Plugin) gateModelList(id json.RawMessage, _ json.RawMessage) {
 	p.respondGate(id, map[string]any{"models": models}, nil)
 }
 
-// ---- gate.capture_*（screen / mic 位；采集本体 M2 宿主，M1 -32601）----
+// ---- gate.capture_*（screen / mic 位；§13.2 OS 采集由宿主执行，M4 F 段）----
 
+// captureFrameThreshold 截图控制面分流阈值：PNG 字节数超过则经数据面
+// 送插件（PLAN-M4 §6 判据：>256KB 走 §3.5 数据面）。
+const captureFrameThreshold = 256 << 10
+
+// captureHostTimeout 内核等待宿主截图响应的超时（§5.8 E_TIMEOUT）。
+const captureHostTimeout = 10 * time.Second
+
+// gateCaptureScreen（M4 F 段真实现，§13.2）：Check(screen) → 宿主桥请求
+// host.capture_screen → 宿主回 {format,width,height,size,bytes}（base64 PNG）。
+// size > captureFrameThreshold 时 bytes 不入响应，改开数据面流
+// {streamId,pipeName,hostPipe,maxFrameBytes}，插件经 A 端自读。
 func (p *Plugin) gateCaptureScreen(id json.RawMessage) {
 	if err := p.mgr.gate.Check(p.ID, perms.PermScreen); err != nil {
 		p.respondGate(id, nil, err)
 		return
 	}
-	p.respondMethodNotFound(id, "gate.capture_screen")
+	p.mgr.mu.Lock()
+	hostReq := p.mgr.hostReq
+	p.mgr.mu.Unlock()
+	if hostReq == nil {
+		p.respondGate(id, nil, errs.ToolUnavailable("宿主请求桥未注入（§13.2 OS 采集由宿主执行）"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), captureHostTimeout)
+	defer cancel()
+	raw, he, e := hostReq.RequestHost(ctx, "host.capture_screen", json.RawMessage(`{}`))
+	if e != nil {
+		p.respondGate(id, nil, e)
+		return
+	}
+	if he != nil {
+		// 宿主错误帧透传（码不强制单源）：errs.FromCode 反查保码。
+		p.respondGate(id, nil, errs.FromCode(he.Code, "宿主采集失败: "+he.Message))
+		return
+	}
+	var shot struct {
+		Format string `json:"format"`
+		Width  int    `json:"width"`
+		Height int    `json:"height"`
+		Size   int    `json:"size"`
+		Bytes  string `json:"bytes"`
+	}
+	if err := json.Unmarshal(raw, &shot); err != nil {
+		p.respondGate(id, nil, errs.IO("宿主截图响应解析失败: "+err.Error()))
+		return
+	}
+	png, err := base64.StdEncoding.DecodeString(shot.Bytes)
+	if err != nil || len(png) != shot.Size {
+		p.respondGate(id, nil, errs.IO("宿主截图字节校验失败（§5.8 E_IO）"))
+		return
+	}
+	meta := map[string]any{
+		"format": shot.Format,
+		"width":  shot.Width,
+		"height": shot.Height,
+		"size":   shot.Size,
+	}
+	if len(png) <= captureFrameThreshold {
+		meta["bytes"] = shot.Bytes
+		p.respondGate(id, meta, nil)
+		return
+	}
+	// 大帧分流（PLAN-M4 §6：PNG >256KB 经数据面）。
+	info, e := p.mgr.OpenPluginStream(p.ID, "capture")
+	if e != nil {
+		p.respondGate(id, nil, e)
+		return
+	}
+	streamID, _ := info["streamId"].(string)
+	pipeName, _ := info["pipeName"].(string)
+	hostPipe, _ := info["hostPipe"].(string)
+	maxFrame, _ := info["maxFrameBytes"].(int64)
+	// 后台写流：内核自占 B 端（serve 双侧 accept 10s 超时防关流）→ 轮询
+	// WriteHost 直写 A 端（插件收到响应后才连）→ 写毕关流。
+	go func() {
+		bconn, err := datach.DialHost(streamID)
+		if err != nil {
+			p.mgr.log.Warnf("capture: dial B 失败: %v", err)
+			_ = p.mgr.datach.Close(streamID)
+			return
+		}
+		defer bconn.Close()
+		chunk := 512 << 10 // 分包上限（1MB maxFrame 之内）
+		if maxFrame > 0 && int64(chunk) > maxFrame {
+			chunk = int(maxFrame)
+		}
+		deadline := time.Now().Add(15 * time.Second)
+		off := 0
+		for off < len(png) {
+			end := off + chunk
+			if end > len(png) {
+				end = len(png)
+			}
+			payload := png[off:end]
+			for {
+				err := p.mgr.datach.WriteHost(streamID, payload)
+				if err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					p.mgr.log.Warnf("capture: 写流超时: %v", err)
+					_ = p.mgr.datach.Close(streamID)
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			off = end
+		}
+		// 数据写完关流 → 插件 A 端读到 EOF 判结束。
+		_ = p.mgr.datach.Close(streamID)
+	}()
+	meta["streamId"] = streamID
+	meta["pipeName"] = pipeName
+	meta["hostPipe"] = hostPipe
+	meta["maxFrameBytes"] = maxFrame
+	p.respondGate(id, meta, nil)
 }
 
 func (p *Plugin) gateCaptureAudio(id json.RawMessage) {

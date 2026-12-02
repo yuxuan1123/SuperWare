@@ -42,6 +42,17 @@ func NewDiag(diag, message string) *Error {
 	return New(0, diag, message)
 }
 
+// FromCode 由数字码构造（M4 F 段，§13.2 宿主错误透传）：反查单源表保码
+// 保 diag；查不到（宿主自定义码）→ 包装 E_IO（-32010，不伪造诊断码）。
+func FromCode(code int, message string) *Error {
+	for diag, c := range protocol.CodeByDiag {
+		if c == code {
+			return New(code, diag, message)
+		}
+	}
+	return IO(message)
+}
+
 // WithDetail 附加 data 字段。
 func (e *Error) WithDetail(k string, v any) *Error {
 	if e.Detail == nil {

@@ -88,6 +88,9 @@ dev-build:
     if not exist build\plugins\capability-gateway mkdir build\plugins\capability-gateway
     go build -o build/plugins/capability-gateway/capability-gateway.exe ./plugins/capability-gateway
     copy plugins\capability-gateway\manifest.json build\plugins\capability-gateway\manifest.json /Y
+    if not exist build\plugins\translate mkdir build\plugins\translate
+    go build -o build/plugins/translate/translate.exe ./plugins/translate
+    copy plugins\translate\manifest.json build\plugins\translate\manifest.json /Y
 
 # 校验插件契约（§7.4：octctl validate，加载期 + 发布期同一实现）
 # 用法：just validate-all —— 全量三正例（发布期全量规则，CI 用）

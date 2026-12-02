@@ -122,6 +122,15 @@ func TestSdkApiAlign(t *testing.T) {
 				"func (g *GateClient) FileExists(", "func (g *GateClient) Exec(",
 				"func (g *GateClient) NetRequest(", "func (g *GateClient) ModelEnsure(",
 				"func (g *GateClient) Spawn(",
+				"func (g *GateClient) ModelAcquire(", "func (g *GateClient) ModelRelease(",
+			},
+		},
+		{
+			// M4 F 段：采集 + model 视图封装（独立文件）。
+			filepath.Join(repoRoot, "sdk", "go", "capture.go"),
+			[]string{
+				"func (g *GateClient) CaptureScreen(", "func (g *GateClient) ModelList(",
+				"type Capture struct", "type ModelEntry struct",
 			},
 		},
 		{
@@ -132,6 +141,9 @@ func TestSdkApiAlign(t *testing.T) {
 				"def home_dir(", "def data_dir(", "def cache_dir(",
 				"def read_file(", "def write_file(", "def file_exists(",
 				"def exec(", "def model_ensure(", "def net_request(", "def spawn(",
+				// M4 F 段：采集 + model 三方法（PLAN-M4 §6 判据②）。
+				"def capture_screen(", "def model_acquire(", "def model_release(",
+				"def model_list(",
 				"class _BusyContext", "class Channel", "class GateClient",
 			},
 		},
@@ -143,6 +155,8 @@ func TestSdkApiAlign(t *testing.T) {
 				"homeDir()", "dataDir()", "cacheDir()",
 				"readFile(", "writeFile(", "fileExists(",
 				"exec(argv", "netRequest(", "modelEnsure(", "spawn(",
+				// M4 F 段：采集 + model 三方法（PLAN-M4 §6 判据②）。
+				"captureScreen(", "modelAcquire(", "modelRelease(", "modelList(",
 				"class Channel", "class GateClient",
 			},
 		},
