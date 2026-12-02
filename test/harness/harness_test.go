@@ -17,11 +17,27 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestMain(m *testing.M) {
+	// 启动自清理：强杀/超时/CI 取消导致 defer 不执行时，上一轮 build 目录
+	// 残留在 %TEMP%（每轮 ~100MB；2026-12-02 本机积累 117 个 ≈ 12.3GB，
+	// PROBLEMS 登记）。>24h 的 harness-bin-* 一律删除。
+	if entries, err := os.ReadDir(os.TempDir()); err == nil {
+		cutoff := time.Now().Add(-24 * time.Hour)
+		for _, e := range entries {
+			if !e.IsDir() || !strings.HasPrefix(e.Name(), "harness-bin-") {
+				continue
+			}
+			info, err := e.Info()
+			if err == nil && info.ModTime().Before(cutoff) {
+				_ = os.RemoveAll(filepath.Join(os.TempDir(), e.Name()))
+			}
+		}
+	}
 	wd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "harness: 取工作目录:", err)

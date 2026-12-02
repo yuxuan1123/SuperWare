@@ -13,6 +13,11 @@ jobs:
     env:
       # go.mod 基线 1.26（B-prep-2 裁决）；local 不触发网络下载工具链
       GOTOOLCHAIN: local
+      # 缓存/依赖一律落 D:\language（用户规则：禁止写 C 盘；2026-12-02 C 盘
+      # 被 CI 默认缓存吃掉 ~3GB，登记 PROBLEMS）
+      GOMODCACHE: D:\language\go\modcache
+      GOCACHE: D:\language\go\buildcache
+      GOPATH: D:\language\go\path
     steps:
       - uses: actions/checkout@v4
 
