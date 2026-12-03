@@ -1,48 +1,53 @@
 # build：全量构建门禁（设计文档 §4.4「任一红块阻断合并」三阶段之第 1 阶段）
-# 说明：文档要求 Windows 自托管 runner；若临时用托管 runner，把 runs-on 改为 windows-latest。
-# 注意：go test -race 在 Windows 需要 cgo（gcc/mingw），自托管 runner 必须预装。
+# 2026-12-03 起运行于 GitHub 托管 windows-latest（原自托管 runner，见 docs/PROBLEMS.md）。
+# 注意：go test -race 在 Windows 需要 cgo（gcc/mingw），由 Ensure mingw64 步骤保障。
 name: build
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: [self-hosted, windows]
+    runs-on: windows-latest
     env:
-      # go.mod 基线 1.26（B-prep-2 裁决）；local 不触发网络下载工具链
+      # go.mod 基线 1.26；local 不触发网络下载工具链。
+      # 托管 runner 无 D 盘：缓存一律用 runner 默认路径 + setup-go 的 GitHub cache
+      # （本机 D:\language 缓存策略只对本机有效，勿改回）。
       GOTOOLCHAIN: local
-      # 缓存/依赖一律落 D:\language（用户规则：禁止写 C 盘；2026-12-02 C 盘
-      # 被 CI 默认缓存吃掉 ~3GB，登记 PROBLEMS）
-      GOMODCACHE: D:\language\go\modcache
-      GOCACHE: D:\language\go\buildcache
-      GOPATH: D:\language\go\path
+      GOFLAGS: -mod=readonly
+      OCT_ENSURER_STUB: "1"
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
-          # 自托管 runner 的 _tool 已持久缓存 go 1.26.11（setup-go 日志 Found in cache），
-          # GitHub 缓存冗余且 restore 188MB 在慢网络下超时拖慢每个 job。
-          cache: false
+          cache: true
 
-      # runner 可能继承本机 GOROOT（trimmed go 残留，指向其他版本），会让 setup-go
-      # 装的 go 工具链错配（"does not match go tool version"）。从 go 二进制反推正确
-      # GOROOT 显式覆盖，保证后续 go 步骤用 1.26 工具链。
-      - name: Fix GOROOT for setup-go
+      - name: Install just
+        uses: extractions/setup-just@v2
+
+      # 托管 runner 无自托管全局 PATH 的 mingw64：race 测试需要 cgo。
+      # 优先探测已装位置，否则 choco 兜底安装。
+      - name: Ensure mingw64 (cgo for race)
         shell: pwsh
         run: |
-          $go = (Get-Command go).Source
-          $goroot = Split-Path -Parent (Split-Path -Parent $go)
-          Add-Content -Path $env:GITHUB_ENV -Value "GOROOT=$goroot"
-          Write-Host "GOROOT -> $goroot"
-
-      # just 是唯一构建入口（§4.1）；runner 预装或首次安装
-      - name: Install just
-        run: |
-          just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
+          $candidates = @("C:\msys64\mingw64\bin", "C:\mingw64\bin", "C:\tools\mingw64\bin")
+          $hit = $candidates | Where-Object { Test-Path (Join-Path $_ "gcc.exe") } | Select-Object -First 1
+          if (-not $hit) {
+            choco install mingw --no-progress -y
+            $hit = "C:\ProgramData\mingw64\bin"
+          }
+          if (-not (Test-Path (Join-Path $hit "gcc.exe"))) { throw "mingw64 gcc not found" }
+          Add-Content -Path $env:GITHUB_PATH -Value $hit
+          gcc --version | Select-Object -First 1
 
       - name: Build (vet + compile + race test)
         run: just build

@@ -311,6 +311,8 @@ H 段（验收自检 + e2e 冒烟 + CI 回写）
 | `just gen` 后 `git diff --exit-code` | 生成物幂等 |
 | 宿主冒烟（人工，本机） | e2e 冒烟记录进 ACCEPTANCE-M4 |
 
+**CI 四 job 自 2026-12-03 起运行于 GitHub 托管 windows-latest**（原自托管 runner；verify/contract 先 `just dev-build`，缓存走 runner 默认路径，见 PROBLEMS「M4 CI 托管化」条目）。
+
 **工期估算（裁决 A×4 前提，HANDOFF-M4 §6 重估）**：总 2.5~3 周。
 A 段 1.5 天；B 段 3 天；C 段 1.5 天；D 段 2 天；E 段 1.5 天；F 段 2 天；G 段 1.5 天；H 段 1.5 天 ≈ 14.5 天（不含裁决变体差异；裁决 2C 全采集 +2 天，裁决 1B −1.5 天）。
 

@@ -2,49 +2,44 @@
 # 步骤：octctl validate 正/负例 → 权限接线表静态检查 → SDK 化检查 →
 #       contract harness 坏帧矩阵（21 用例 + T7 正例 + M1 各段用例）+ 三端 SDK 单测
 #       + ui job（M2 H 段：typecheck/vitest/just ui-check，§12.15 机器可查）。
-# 前置：runner 需预装 python/node/uv/pnpm/mingw64（§14.2：缺解释器的语言用例 SKIP
-#       并标红；M1 D 段起 hello-py 带 codeDeps，py 用例需要真实 uv 装依赖，§8.3）。
+# 2026-12-03 起运行于 GitHub 托管 windows-latest（原自托管 runner，见 docs/PROBLEMS.md）。
+# 托管 runner 无持久工作区：verify/contract 必须先 just dev-build（build/plugins/ 产物
+# 是 validate-all 与 harness 的隐式前置，自托管时代被持久工作区掩盖）。
 name: e2e
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
-    runs-on: [self-hosted, windows]
+    runs-on: windows-latest
     env:
-      # go.mod 基线 1.26（B-prep-2 裁决）；local 不触发网络下载工具链
+      # go.mod 基线 1.26；local 不触发网络下载工具链。
+      # 托管 runner 无 D 盘：缓存一律走 runner 默认路径（勿改回 D:\language）。
       GOTOOLCHAIN: local
-      # 缓存/依赖一律落 D:\language（用户规则：禁止写 C 盘）
-      GOMODCACHE: D:\language\go\modcache
-      GOCACHE: D:\language\go\buildcache
-      GOPATH: D:\language\go\path
-      UV_CACHE_DIR: D:\language\uv\cache
+      OCT_ENSURER_STUB: "1"
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
-          # 自托管 runner 的 _tool 已持久缓存 go 1.26.11（setup-go 日志 Found in cache），
-          # GitHub 缓存冗余且 restore 188MB 在慢网络下超时拖慢每个 job。
-          cache: false
-
-      # runner 可能继承本机 GOROOT（trimmed go 残留，指向其他版本），会让 setup-go
-      # 装的 go 工具链错配（"does not match go tool version"）。从 go 二进制反推正确
-      # GOROOT 显式覆盖，保证后续 go 步骤用 1.26 工具链。
-      - name: Fix GOROOT for setup-go
-        shell: pwsh
-        run: |
-          $go = (Get-Command go).Source
-          $goroot = Split-Path -Parent (Split-Path -Parent $go)
-          Add-Content -Path $env:GITHUB_ENV -Value "GOROOT=$goroot"
-          Write-Host "GOROOT -> $goroot"
+          cache: true
 
       - name: Install just
-        run: |
-          just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
+        uses: extractions/setup-just@v2
+
+      # validate-all 校验 build/plugins/ 产物（§7.4 release 规则）：托管 runner
+      # 每次全新 VM，必须先构建。
+      - name: Dev-build plugins
+        run: just dev-build
 
       # 校验器全量：3 正例（dev-build 产物 + 源目录）+ 负例 fixtures 逐项
       - name: Validate examples (release rules)
@@ -89,43 +84,50 @@ jobs:
         run: just sdk-check
 
   contract:
-    runs-on: [self-hosted, windows]
+    runs-on: windows-latest
     env:
-      # go.mod 基线 1.26（B-prep-2 裁决）；local 不触发网络下载工具链
+      # go.mod 基线 1.26；local 不触发网络下载工具链。
+      # 托管 runner 无 D 盘：缓存一律走 runner 默认路径（勿改回 D:\language）。
       GOTOOLCHAIN: local
-      # 缓存/依赖一律落 D:\language（用户规则：禁止写 C 盘）
-      GOMODCACHE: D:\language\go\modcache
-      GOCACHE: D:\language\go\buildcache
-      GOPATH: D:\language\go\path
-      UV_CACHE_DIR: D:\language\uv\cache
+      OCT_ENSURER_STUB: "1"
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
-          # 自托管 runner 的 _tool 已持久缓存 go 1.26.11（setup-go 日志 Found in cache），
-          # GitHub 缓存冗余且 restore 188MB 在慢网络下超时拖慢每个 job。
-          cache: false
-
-      # runner 可能继承本机 GOROOT（trimmed go 残留，指向其他版本），会让 setup-go
-      # 装的 go 工具链错配（"does not match go tool version"）。从 go 二进制反推正确
-      # GOROOT 显式覆盖，保证后续 go 步骤用 1.26 工具链。
-      - name: Fix GOROOT for setup-go
-        shell: pwsh
-        run: |
-          $go = (Get-Command go).Source
-          $goroot = Split-Path -Parent (Split-Path -Parent $go)
-          Add-Content -Path $env:GITHUB_ENV -Value "GOROOT=$goroot"
-          Write-Host "GOROOT -> $goroot"
+          cache: true
 
       - name: Install just
+        uses: extractions/setup-just@v2
+
+      # 托管 runner 无自托管全局 PATH 的 mingw64：插件编译（cgo）需要 gcc。
+      - name: Ensure mingw64 (cgo for plugin builds)
+        shell: pwsh
         run: |
-          just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
+          $candidates = @("C:\msys64\mingw64\bin", "C:\mingw64\bin", "C:\tools\mingw64\bin")
+          $hit = $candidates | Where-Object { Test-Path (Join-Path $_ "gcc.exe") } | Select-Object -First 1
+          if (-not $hit) {
+            choco install mingw --no-progress -y
+            $hit = "C:\ProgramData\mingw64\bin"
+          }
+          if (-not (Test-Path (Join-Path $hit "gcc.exe"))) { throw "mingw64 gcc not found" }
+          Add-Content -Path $env:GITHUB_PATH -Value $hit
+          gcc --version | Select-Object -First 1
+
+      # Python SDK 单测用 uv run；托管 windows runner 自带 python3，无需再装。
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+
+      # harness 依赖 build/plugins/ 下的插件 exe：托管 runner 每次全新 VM，
+      # 必须先构建（自托管时代被持久工作区掩盖的隐性依赖）。
+      - name: Dev-build plugins
+        run: just dev-build
 
       # §14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例 + M1 各段用例
       # + M2 A 段静态服务/坏 token 用例（宿主信道 WS，§3.6）
-      # （缺 python/uv/node 时对应语言用例 SKIP 并标红，CI runner 必须预装）
+      # （缺 python/uv/node 时对应语言用例 SKIP 并标红，§14.2）
       - name: Contract harness (bad-frame matrix)
         run: just test-contract
 
@@ -146,74 +148,54 @@ jobs:
           Set-Location sdk\python; uv run --no-project python oct_sdk_test.py
 
   # ui：宿主 UI 门禁（PLAN-M2 §8 H 段，§12.15 机器可查 + §18 M2 验收行）。
-  # 前置：runner 需预装 pnpm 与 mingw64（见 docs/PROBLEMS.md「H 段 CI 环境」）。
   # Electron 冒烟（真实窗口）不跑——人工在每段完成时本机执行并记录 ACCEPTANCE-M2。
   ui:
-    runs-on: [self-hosted, windows]
+    runs-on: windows-latest
     env:
-      # go.mod 基线 1.26（B-prep-2 裁决）；local 不触发网络下载工具链
+      # go.mod 基线 1.26；local 不触发网络下载工具链。
       GOTOOLCHAIN: local
-      # 缓存/依赖一律落 D:\language（用户规则：禁止写 C 盘）
-      GOMODCACHE: D:\language\go\modcache
-      GOCACHE: D:\language\go\buildcache
-      GOPATH: D:\language\go\path
-      UV_CACHE_DIR: D:\language\uv\cache
+      OCT_ENSURER_STUB: "1"
     steps:
       - uses: actions/checkout@v4
 
-      # go.mod 基线 1.26（B-prep-2 裁决）；GOTOOLCHAIN=local 不触发网络下载工具链。
+      # lockfileVersion 9.0 需要 pnpm 9.x；托管 runner 已预装 Node。
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
-          # 自托管 runner 的 _tool 已持久缓存 go 1.26.11（setup-go 日志 Found in cache），
-          # GitHub 缓存冗余且 restore 188MB 在慢网络下超时拖慢每个 job。
-          cache: false
-
-      # runner 可能继承本机 GOROOT（trimmed go 残留，指向其他版本），会让 setup-go
-      # 装的 go 工具链错配（"does not match go tool version"）。从 go 二进制反推正确
-      # GOROOT 显式覆盖，保证后续 go 步骤用 1.26 工具链。
-      - name: Fix GOROOT for setup-go
-        shell: pwsh
-        run: |
-          $go = (Get-Command go).Source
-          $goroot = Split-Path -Parent (Split-Path -Parent $go)
-          Add-Content -Path $env:GITHUB_ENV -Value "GOROOT=$goroot"
-          Write-Host "GOROOT -> $goroot"
+          cache: true
 
       - name: Install just
-        run: |
-          just --version 2>$null || winget install --id Casey.Just --accept-source-agreements --accept-package-agreements --silent
+        uses: extractions/setup-just@v2
 
-      # 用户裁决（H 段）：PATH 显式前置 mingw64\bin——go/race 相关步骤在精简 CI
-      # 环境会因 cgo（gcc）缺失失败，不依赖 runner 全局 PATH。按候选路径探测，
-      # 找不到即失败（fail-fast，不静默降级）。
-      - name: Prepend mingw64\bin to PATH (cgo for go/race)
+      # PATH 显式前置 mingw64\bin——go/race 相关步骤在托管 runner 同样需要 cgo。
+      # 优先探测已装位置，否则 choco 兜底安装。
+      - name: Ensure mingw64 (cgo for go/race)
         shell: pwsh
         run: |
-          $candidates = @("D:\language\mingw64\bin", "C:\mingw64\bin", "C:\msys64\mingw64\bin", "C:\tools\mingw64\bin")
+          $candidates = @("C:\msys64\mingw64\bin", "C:\mingw64\bin", "C:\tools\mingw64\bin")
           $hit = $candidates | Where-Object { Test-Path (Join-Path $_ "gcc.exe") } | Select-Object -First 1
           if (-not $hit) {
-            Write-Error "mingw64 not found (gcc.exe missing). Runner must preinstall mingw64 (docs/PROBLEMS.md)."
-            exit 1
+            choco install mingw --no-progress -y
+            $hit = "C:\ProgramData\mingw64\bin"
           }
+          if (-not (Test-Path (Join-Path $hit "gcc.exe"))) { throw "mingw64 gcc not found" }
           Add-Content -Path $env:GITHUB_PATH -Value $hit
-          Write-Host "mingw64 prepended: $hit"
-
-      - name: Install pnpm
-        run: |
-          pnpm --version 2>$null || winget install --id pnpm.pnpm --accept-source-agreements --accept-package-agreements --silent
+          gcc --version | Select-Object -First 1
 
       # 镜像/缓存环境变量在 job 内显式声明（§8 判据：不依赖 runner 全局）。
-      # 缓存落 runner 工作区上级（跨 job 稳定，不假设盘符）。
+      # 托管 runner 用 runner.temp（VM 级临时目录，用完销毁）。
       - name: Declare mirrors and caches
         shell: pwsh
         run: |
-          $cacheRoot = Split-Path -Parent $env:RUNNER_WORKSPACE
           Add-Content -Path $env:GITHUB_ENV -Value "npm_config_registry=https://registry.npmmirror.com"
           Add-Content -Path $env:GITHUB_ENV -Value "ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/"
-          Add-Content -Path $env:GITHUB_ENV -Value "ELECTRON_CACHE=$cacheRoot\electron-cache"
-          Add-Content -Path $env:GITHUB_ENV -Value "npm_config_store_dir=$cacheRoot\pnpm-store"
-          Write-Host "cache root: $cacheRoot"
+          Add-Content -Path $env:GITHUB_ENV -Value "ELECTRON_CACHE=$env:RUNNER_TEMP\electron-cache"
+          Add-Content -Path $env:GITHUB_ENV -Value "npm_config_store_dir=$env:RUNNER_TEMP\pnpm-store"
+          Write-Host "cache root: $env:RUNNER_TEMP"
 
       - name: Install UI dependencies
         run: pnpm -C ui install --frozen-lockfile
