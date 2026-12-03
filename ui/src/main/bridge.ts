@@ -17,6 +17,7 @@ export const CHANNELS = {
   winToggleMaximize: 'win:toggle-maximize',
   winTray: 'win:tray',
   winClose: 'win:close',
+  winRpc: 'win:rpc',
   frameOpen: 'frame:open',
   frameHello: 'frame:hello',
   frameRpc: 'frame:rpc',
@@ -187,6 +188,22 @@ export function registerBridge(
   })
   ipcMain.handle(CHANNELS.winClose, () => getWin()?.close())
 
+  // 插件子窗桥（U-2 配套：§12.3 方式 2 子窗无 iframe 会话，经 win.js preload
+  // 的 octWin.rpc 走本通道；pluginId 由宿主 additionalArguments 注入（页面不可
+  // 伪造），方法仍过 RPC_WHITELIST——与主窗同白名单，无私有面）。
+  ipcMain.handle(CHANNELS.winRpc, (_event, req: { pluginId: string; method: string; params?: unknown }) => {
+    if (typeof req?.pluginId !== 'string' || !/^[\w.-]+$/.test(req.pluginId)) {
+      return Promise.reject({ code: -32_602, message: 'E_INVALID_PARAMS: pluginId' })
+    }
+    if (typeof req?.method !== 'string' || !RPC_WHITELIST.has(req.method)) {
+      return Promise.reject({
+        code: -32_605,
+        message: `E_PERMISSION_DENIED: 方法不在宿主白名单: ${req?.method ?? '<missing>'}`,
+      })
+    }
+    return kernel.rpc(req.method, req.params)
+  })
+
   // —— iframe 桥（§12.3 方式 1：iframe → 渲染层 → preload → 主进程 → WS → 内核）——
   ipcMain.handle(CHANNELS.frameOpen, (_event, req: { pluginId: string }) => {
     if (typeof req?.pluginId !== 'string' || !/^[\w.-]+$/.test(req.pluginId)) {
@@ -200,6 +217,7 @@ export function registerBridge(
       whitelist: r.session.whitelist,
       origin: r.session.origin,
       allowSameOrigin: r.allowSameOrigin,
+      hasUi: r.hasUi,
     }
   })
 

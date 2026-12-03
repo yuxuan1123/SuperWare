@@ -20,10 +20,41 @@ export interface HotkeyConflict {
   reason: string
 }
 
+/** plugin.list 摘要（§5.6：id,name,kind,type,state,loadMode；depsState 为
+ *  registry.list 聚合面字段，部分面板兼容使用，可选）。 */
+export interface PluginSummary {
+  id: string
+  name: string
+  kind?: string
+  type?: string
+  state?: string
+  loadMode?: string
+  depsState?: string
+}
+
+/**
+ * U-2 分类口径（2026-12-03 拍板，1.0 旧项目同源）：
+ * - 侧边栏 = 仅 kind==='app'（apps）；
+ * - 设置「工具」分组 = 仅 kind==='tool'（tools）；
+ * - overlay 不进侧栏与工具分组，只在管理面（E/H 面板，plugins 全量）可见。
+ * 过滤在 store 层派生，渲染层禁止再撒 if（用户拍板）。
+ */
+export function classify(list: PluginSummary[]): { apps: PluginSummary[]; tools: PluginSummary[] } {
+  return {
+    apps: list.filter((p) => p.kind === 'app'),
+    tools: list.filter((p) => p.kind === 'tool'),
+  }
+}
+
 export interface KernelState {
   connected: boolean
   port: number | null
-  plugins: unknown[]
+  /** plugin.list 全量镜像（管理面 E/H 面板数据源，含 overlay）。 */
+  plugins: PluginSummary[]
+  /** 侧边栏可见集：kind==='app'（U-2 拍板）。 */
+  apps: PluginSummary[]
+  /** 设置「工具」分组：kind==='tool'（U-2 拍板）。 */
+  tools: PluginSummary[]
   stats: unknown | null
   /** 最近 plugin.health 事件（≤50 条，新在前；J 面板诊断源）。 */
   healthEvents: HealthEvent[]
@@ -36,10 +67,18 @@ export interface KernelState {
   setHotkeyConflicts: (c: HotkeyConflict[]) => void
 }
 
+/** 落库统一入口：plugins 全量 + apps/tools 派生（U-2 拍板，禁止渲染层散写 if）。 */
+export function pluginSlice(raw: unknown[]): Pick<KernelState, 'plugins' | 'apps' | 'tools'> {
+  const plugins = raw as PluginSummary[]
+  return { plugins, ...classify(plugins) }
+}
+
 export const useKernelStore = create<KernelState>((set) => ({
   connected: false,
   port: null,
   plugins: [],
+  apps: [],
+  tools: [],
   stats: null,
   healthEvents: [],
   hotkeyConflicts: [],
@@ -52,7 +91,8 @@ export const useKernelStore = create<KernelState>((set) => ({
       }
       if (ev.source === 'host' && ev.type === 'state-resync') {
         const d = ev.data as { plugins: unknown[]; stats: unknown }
-        set({ connected: true, plugins: d.plugins ?? [], stats: d.stats ?? null })
+        set(pluginSlice(d.plugins ?? []))
+        set({ connected: true, stats: d.stats ?? null })
         return
       }
       if (ev.source === 'host' && ev.type === 'hotkeys.conflicts') {
@@ -68,13 +108,13 @@ export const useKernelStore = create<KernelState>((set) => ({
         // 状态以广播为准：事件到达即触发重拉（B 段最小实现）。
         void window.octHost
           .rpc('plugin.list')
-          .then((plugins) => set({ plugins: plugins as unknown[] }))
+          .then((plugins) => set(pluginSlice(plugins as unknown[])))
           .catch(() => {})
       }
     })
     void window.octHost
       .rpc('plugin.list')
-      .then((plugins) => set({ plugins: plugins as unknown[] }))
+      .then((plugins) => set(pluginSlice(plugins as unknown[])))
       .catch(() => {})
     void window.octHost
       .rpc('kernel.stats')
@@ -90,7 +130,7 @@ export const useKernelStore = create<KernelState>((set) => ({
   refreshPlugins: () => {
     void window.octHost
       .rpc('plugin.list')
-      .then((plugins) => set({ plugins: plugins as unknown[] }))
+      .then((plugins) => set(pluginSlice(plugins as unknown[])))
       .catch(() => {})
   },
   setHotkeyConflicts: (c) => set({ hotkeyConflicts: c }),

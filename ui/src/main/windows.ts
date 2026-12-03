@@ -73,6 +73,29 @@ export function installCsp(win: BrowserWindow): void {
   )
 }
 
+/**
+ * raiseWindow：窗口抬升统一序列（U-1 修复，2026-12-03 拍板）。
+ * 顺序：不可见则 show →（Windows）一次非持久置顶抬升 → moveTop → 可聚焦则 focus。
+ * 新窗 ready-to-show 与 win-proxy/overlay 复用分支统一走本函数，禁止散写
+ * show/focus 短序列（此前复用分支只有 restore+focus，已开窗被主窗/先开窗压住）。
+ *
+ * preserveAlwaysOnTop：持久置顶窗（overlay，§12.3）必须传 true——跳过非持久
+ * 抬升，否则 setAlwaysOnTop(false) 会抹掉 overlay 的持久置顶语义。
+ */
+export function raiseWindow(
+  win: BrowserWindow,
+  opts?: { preserveAlwaysOnTop?: boolean },
+): void {
+  if (!win.isVisible()) win.show()
+  // Windows：置顶后立即取消，仅改变 z-order 一次，不留持久 alwaysOnTop（overlay 除外）。
+  if (process.platform === 'win32' && !opts?.preserveAlwaysOnTop) {
+    win.setAlwaysOnTop(true)
+    win.setAlwaysOnTop(false)
+  }
+  win.moveTop()
+  if (win.isFocusable()) win.focus()
+}
+
 /** createWindow：全应用唯一的 BrowserWindow 创建出口（§12.2 MUST）。 */
 export function createWindow(opts: CreateWindowOpts = {}): BrowserWindow {
   const webPreferences: WebPreferences = {
@@ -102,7 +125,10 @@ export function createWindow(opts: CreateWindowOpts = {}): BrowserWindow {
     webPreferences,
   })
   installCsp(win)
-  win.once('ready-to-show', () => win.show())
+  // U-1：ready-to-show 统一走 raiseWindow（只 show 会落在已有窗之下）。
+  win.once('ready-to-show', () =>
+    raiseWindow(win, { preserveAlwaysOnTop: opts.winOpts?.alwaysOnTop === true }),
+  )
   if (opts.autoLoad === false) return win
   if (process.env['ELECTRON_RENDERER_URL']) {
     void win.loadURL(process.env['ELECTRON_RENDERER_URL'])

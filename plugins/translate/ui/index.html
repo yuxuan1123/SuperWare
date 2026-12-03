@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>翻译 · SuperWare</title>
+<!-- §12.12 插件页唯一主题接入：/res/theme/plugin.css（tokengen 生成，宿主插件同源）。 -->
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">翻译 · 文本工作台</h2>
+    <span class="tag tag-off" id="engineTag">引擎：读取中…</span>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label class="field-label" for="src">原文</label>
+      <textarea class="field-textarea" id="src" rows="5" placeholder="输入要翻译的文本"></textarea>
+    </div>
+    <div class="row">
+      <div class="field" style="flex:1">
+        <label class="field-label" for="from">源语言</label>
+        <select class="field-input" id="from"></select>
+      </div>
+      <div class="field" style="flex:1">
+        <label class="field-label" for="to">目标语言</label>
+        <select class="field-input" id="to"></select>
+      </div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="go">翻译</button>
+      <button type="button" class="btn btn-ghost" id="toggleMode">启动屏幕翻译（one_shot）</button>
+      <span class="tag tag-off" id="modeTag">idle</span>
+    </div>
+  </div>
+
+  <div class="card" id="outCard" style="display:none">
+    <div class="field">
+      <label class="field-label">译文 <span class="field-hint" id="meta"></span></label>
+      <pre class="code" id="out"></pre>
+    </div>
+  </div>
+
+  <p class="field-hint" id="foot">经宿主桥 oct-frame 调用（§11.5）：翻译动作转发 capability-gateway，provider 由网关偏好决定。</p>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

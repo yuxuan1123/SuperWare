@@ -42,6 +42,13 @@
       "bright": "1.07",
       "offset": "1px",
       "disabled": "0.45"
+    },
+    "z": {
+      "content": "0",
+      "titlebar": "10",
+      "sidebar": "10",
+      "palette": "100",
+      "dialog": "200"
     }
   },
   "semantic": {
@@ -217,7 +224,7 @@
         "success": { "borderLeft": "3px solid --celadon" },
         "warn": { "borderLeft": "3px solid --cinnabar-soft" },
         "error": { "borderLeft": "3px solid --cinnabar" },
-        "host": { "position": "fixed", "top": "--sp-16", "right": "--sp-16", "display": "flex", "flexDirection": "column", "gap": "--sp-8", "zIndex": "1300" }
+        "host": { "position": "fixed", "top": "--sp-16", "right": "--sp-16", "display": "flex", "flexDirection": "column", "gap": "--sp-8", "zIndex": "--z-dialog" }
       },
       "states": {}
     },
@@ -232,9 +239,11 @@
           "display": "flex",
           "alignItems": "center",
           "justifyContent": "center",
-          "zIndex": "1000"
+          "zIndex": "--z-dialog"
         },
         "panel": {
+          "position": "relative",
+          "zIndex": "--z-dialog",
           "background": "--card",
           "border": "1px solid --card-line",
           "borderRadius": "--rd-14",
@@ -313,7 +322,7 @@
         "borderRadius": "--rd-7",
         "padding": "--sp-4 --sp-8",
         "fontSize": "--fs-12",
-        "zIndex": "1100"
+        "zIndex": "--z-dialog"
       },
       "variants": {
         "anchor": { "position": "relative", "display": "inline-flex" }
@@ -353,7 +362,7 @@
         "borderRadius": "--rd-10",
         "boxShadow": "--shadow",
         "padding": "--sp-4",
-        "zIndex": "1200",
+        "zIndex": "--z-dialog",
         "minWidth": "160px"
       },
       "variants": {

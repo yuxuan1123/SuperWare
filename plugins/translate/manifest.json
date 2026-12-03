@@ -58,7 +58,8 @@
   ],
   "ui": {
     "type": "web",
-    "entry": "ui/index.html"
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
   },
   "settingsSchema": {
     "type": "object",

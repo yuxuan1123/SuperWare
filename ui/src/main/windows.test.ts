@@ -1,6 +1,7 @@
 // windows.test.ts：工厂参数快照断言（nodeIntegration:false 等五项）
-// + CSP 字符串精确匹配（§12.2 防回归漂移）。
-import { describe, expect, it, vi } from 'vitest'
+// + CSP 字符串精确匹配（§12.2 防回归漂移）
+// + U-1 raiseWindow 抬升序列（2026-12-03 拍板：show→置顶抬升→moveTop→focus）。
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({
   BrowserWindow: class {
@@ -13,7 +14,7 @@ vi.mock('electron', () => ({
   session: { defaultSession: { webRequest: { onHeadersReceived: () => {} } } },
 }))
 
-import { CSP, SECURE_PREFS } from './windows'
+import { CSP, SECURE_PREFS, raiseWindow } from './windows'
 
 describe('§12.2 窗口安全工厂', () => {
   it('SECURE_PREFS 五项精确（文档顺序）', () => {
@@ -35,5 +36,74 @@ describe('§12.2 窗口安全工厂', () => {
     expect(CSP).toBe(
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src ws://127.0.0.1:*; frame-src http://127.0.0.1:*",
     )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// U-1：raiseWindow 抬升序列（win32 非持久置顶抬升 + preserveAlwaysOnTop 豁免）
+
+interface FakeWin {
+  calls: string[]
+  isVisible: () => boolean
+  show: () => void
+  setAlwaysOnTop: (v: boolean) => void
+  moveTop: () => void
+  isFocusable: () => boolean
+  focus: () => void
+}
+
+function fakeWin(opts: { visible?: boolean; focusable?: boolean } = {}): FakeWin {
+  const calls: string[] = []
+  const w = {
+    calls,
+    isVisible: () => opts.visible ?? false,
+    show: () => {
+      calls.push('show')
+    },
+    setAlwaysOnTop: (v: boolean) => {
+      calls.push(`setAlwaysOnTop(${v})`)
+    },
+    moveTop: () => {
+      calls.push('moveTop')
+    },
+    isFocusable: () => opts.focusable ?? true,
+    focus: () => {
+      calls.push('focus')
+    },
+  }
+  return w
+}
+
+describe('U-1 raiseWindow 抬升序列（win32）', () => {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform')
+  beforeAll(() => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+  })
+  afterAll(() => {
+    if (original) Object.defineProperty(process, 'platform', original)
+  })
+
+  it('不可见窗：show → 非持久置顶抬升 → moveTop → focus', () => {
+    const w = fakeWin({ visible: false })
+    raiseWindow(w as never)
+    expect(w.calls).toEqual(['show', 'setAlwaysOnTop(true)', 'setAlwaysOnTop(false)', 'moveTop', 'focus'])
+  })
+
+  it('已可见窗：跳过 show，仍做置顶抬升与 focus（切回已开窗不被压住）', () => {
+    const w = fakeWin({ visible: true })
+    raiseWindow(w as never)
+    expect(w.calls).toEqual(['setAlwaysOnTop(true)', 'setAlwaysOnTop(false)', 'moveTop', 'focus'])
+  })
+
+  it('preserveAlwaysOnTop（overlay 持久置顶）：跳过非持久抬升，置顶语义不被抹掉', () => {
+    const w = fakeWin({ visible: false })
+    raiseWindow(w as never, { preserveAlwaysOnTop: true })
+    expect(w.calls).toEqual(['show', 'moveTop', 'focus'])
+  })
+
+  it('focusable=false（overlay）：不 focus，仍 moveTop', () => {
+    const w = fakeWin({ visible: true, focusable: false })
+    raiseWindow(w as never, { preserveAlwaysOnTop: true })
+    expect(w.calls).toEqual(['moveTop'])
   })
 })

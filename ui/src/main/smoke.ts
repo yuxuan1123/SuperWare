@@ -13,8 +13,9 @@
 import { readFileSync } from 'node:fs'
 import { get } from 'node:http'
 import { join } from 'node:path'
-import type { BrowserWindow } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import type { KernelClient } from './kernel'
+import { openPluginWindow } from './win-proxy'
 import { closeOverlay, getOverlayWindow, overlaySessionOf, phaseOf, setOverlayTimeout } from './overlay'
 
 /** 主进程直连内核 /res/*（不经 CSP），返回 HTTP 状态码（0=失败）。 */
@@ -298,10 +299,55 @@ export async function runSmoke(
     }
   }
 
+  // —— U-1：窗口层级抬升（2026-12-03 拍板：后开窗置前；复用已开窗
+  // restore→show→moveTop→focus 置前，不被主窗/先开窗压住）——
+  // 经 win-proxy 开 translate 两个 singleton 子窗（真实窗口），断言焦点状态；
+  // 渲染层层叠（palette 遮 iframe）由 z-tokens.test.ts + Palette.test.tsx 覆盖。
+  let zPass = false
+  {
+    // 无用户交互启动时 Windows 前台锁会否决 focus（getFocusedWindow=NONE），
+    // 与「用户点击已有窗」语义不符；先 app.focus({steal:true}) 取回前台权，
+    // 再验证 raiseWindow 的 show/moveTop/focus 序列。
+    app.focus({ steal: true })
+    await new Promise((r) => setTimeout(r, 800))
+    const origin = `http://127.0.0.1:${port}`
+    const base = {
+      pluginId: 'translate',
+      origin,
+      singleton: true,
+    } as const
+    const w1 = openPluginWindow({ ...base, page: 'result_win', title: 'U1-z1' })
+    w1.setTitle('U1-z1')
+    const w2 = openPluginWindow({ ...base, page: 'sub_win', title: 'U1-z2' })
+    w2.setTitle('U1-z2')
+    await new Promise((r) => setTimeout(r, 1500))
+    const w2FocusedAfterOpen = w2.isFocused()
+    const visAfterOpen = { w1: w1.isVisible(), w2: w2.isVisible(), focused: BrowserWindow.getFocusedWindow()?.getTitle() ?? 'NONE' }
+    // 复用 w1（singleton 同 key）：raiseWindow 必须把它提回最前。
+    const w1Reuse = openPluginWindow({ ...base, page: 'result_win', title: 'U1-z1' })
+    await new Promise((r) => setTimeout(r, 1500))
+    const w1FocusedAfterReuse = w1.isFocused()
+    const w2StillFocused = w2.isFocused()
+    const visAfterReuse = { w1: w1.isVisible(), w2: w2.isVisible(), focused: BrowserWindow.getFocusedWindow()?.getTitle() ?? 'NONE' }
+    console.log(
+      `SMOKE: z-order sameWin=${w1Reuse === w1} newFocus=${w2FocusedAfterOpen} ` +
+        `reuseFocus=${w1FocusedAfterReuse} prevWinFocused=${w2StillFocused} ` +
+        `visOpen=${JSON.stringify(visAfterOpen)} visReuse=${JSON.stringify(visAfterReuse)}`,
+    )
+    zPass = w1Reuse === w1 && w2FocusedAfterOpen && w1FocusedAfterReuse && !w2StillFocused
+    if (!zPass) {
+      console.error('SMOKE: FAIL - U-1 窗口抬升：后开窗未置前，或复用已开窗未提回最前')
+    }
+    for (const w of [w1, w2]) {
+      if (!w.isDestroyed()) w.destroy()
+    }
+  }
+
   const ok =
     wsPass &&
     cspActive &&
     gPass &&
+    zPass &&
     (!ctx.demoPluginReady || framePass) &&
     (!ctx.busyPluginReady || busyPass) &&
     (!ctx.overlayPluginReady || overlayPass)

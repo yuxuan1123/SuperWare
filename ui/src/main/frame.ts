@@ -38,13 +38,22 @@ export interface UiDecl {
   entry: string
   bridgeMethods: string[]
   allowSameOrigin: boolean
+  /** manifest 是否显式声明 ui（U-2：app 无 ui 声明走宿主内置入口页）。 */
+  declared: boolean
 }
 
 /** loadUiDecl：宿主只读 manifest.json 取 ui 声明（文档外扩展：
  * 内核 plugin.list 不含 manifest 面；分发态 state/plugins-installed/
- * 查找顺序随 E 段安装功能扩展）。文件缺失/字段非法 → 保守默认（全禁）。 */
+ * 查找顺序随 E 段安装功能扩展）。文件缺失/字段非法 → 保守默认（全禁）。
+ * declared 区分「无声明」（false，宿主内置入口页）与「声明但字段非法」
+ * （true，仍按保守默认渲染插件页）。 */
 export function loadUiDecl(root: string, pluginId: string): UiDecl {
-  const fallback: UiDecl = { entry: 'ui/index.html', bridgeMethods: [], allowSameOrigin: false }
+  const fallback: UiDecl = {
+    entry: 'ui/index.html',
+    bridgeMethods: [],
+    allowSameOrigin: false,
+    declared: false,
+  }
   try {
     const raw = JSON.parse(
       readFileSync(join(root, 'plugins', pluginId, 'manifest.json'), 'utf-8'),
@@ -57,6 +66,7 @@ export function loadUiDecl(root: string, pluginId: string): UiDecl {
         ? ui.bridgeMethods.filter((m): m is string => typeof m === 'string')
         : [],
       allowSameOrigin: ui.allowSameOrigin === true,
+      declared: true,
     }
   } catch {
     return fallback
@@ -74,9 +84,9 @@ export class FrameRegistry {
   }
 
   /** issueSession：签发会话子 token（24B hex，§2.4 同规格；仅本文件）。 */
-  issueSession(
-    pluginId: string,
-  ): { session: FrameSession; src: string; allowSameOrigin: boolean } | { error: string } {
+  issueSession(pluginId: string):
+    | { session: FrameSession; src: string; allowSameOrigin: boolean; hasUi: boolean }
+    | { error: string } {
     const origin = this.originOf()
     if (!origin) return { error: '内核未连接' }
     const decl = loadUiDecl(this.root, pluginId)
@@ -93,7 +103,8 @@ export class FrameRegistry {
     // 相对插件根（§7.2 示例 ui/index.html），URL 面需剥 ui/ 前缀。
     const urlEntry = decl.entry.replace(/^ui\//, '')
     const src = `${origin}/plugin/${pluginId}/${urlEntry}`
-    return { session, src, allowSameOrigin: decl.allowSameOrigin }
+    // U-2：hasUi=false 时渲染层走宿主内置入口页（app 无 ui 声明不得白屏）。
+    return { session, src, allowSameOrigin: decl.allowSameOrigin, hasUi: decl.declared }
   }
 
   get(sessionId: string): FrameSession | undefined {

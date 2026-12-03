@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实时翻译 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body style="margin:0;overflow:hidden">
+<div class="panel" style="min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;gap:10px">
+  <div class="row" style="justify-content:space-between">
+    <h3 style="margin:0">实时翻译工作台</h3>
+    <span class="tag tag-off" id="stateTag">idle</span>
+  </div>
+  <div class="card" style="flex:1;overflow:auto">
+    <p>语音 STT 链挂 M5（mic 采集 + sherpa 一起落地）——本窗当前展示工作模式状态，可经「切换」验证 app.toggle 与状态回读。</p>
+    <div class="field">
+      <label class="field-label">状态（app.status 轮询）</label>
+      <pre class="code" id="status"></pre>
+    </div>
+  </div>
+  <div class="row" style="justify-content:flex-end">
+    <button type="button" class="btn btn-primary" id="toggle">切换工作模式</button>
+    <button type="button" class="btn btn-ghost" id="close">关闭</button>
+  </div>
+</div>
+<script src="sub_win.js"></script>
+</body>
+</html>

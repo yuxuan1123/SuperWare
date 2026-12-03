@@ -17,14 +17,21 @@ interface BridgeMessage {
   params?: unknown
 }
 
-/** openFrame：经主进程签发会话 → 创建 iframe（sandbox 按声明装配）。 */
+/** openFrame：经主进程签发会话 → 创建 iframe（sandbox 按声明装配）。
+ *  U-2：hasUi=false（manifest 无 ui 声明）时关闭会话、不建 iframe，
+ *  渲染层走宿主内置入口页（app 无 ui 不得白屏，2026-12-03 拍板）。 */
 export async function openFrame(pluginId: string): Promise<{
   sessionId: string
   origin: string
-  iframe: HTMLIFrameElement
+  hasUi: boolean
+  iframe: HTMLIFrameElement | null
   off: () => void
 }> {
   const meta = await window.octHost.frame.open(pluginId)
+  if (!meta.hasUi) {
+    void window.octHost.frame.close(meta.sessionId)
+    return { sessionId: meta.sessionId, origin: meta.origin, hasUi: false, iframe: null, off: () => {} }
+  }
   const iframe = document.createElement('iframe')
   // §12.3：sandbox="allow-scripts allow-forms"；allow-same-origin 须
   // manifest 显式声明（主进程 loadUiDecl 读取）并接受审计。
@@ -36,7 +43,7 @@ export async function openFrame(pluginId: string): Promise<{
   // 懒加载：此时才设 src（§12.3）。
   iframe.src = meta.src
   const off = wire(iframe, meta.sessionId, meta.origin, meta.allowSameOrigin)
-  return { sessionId: meta.sessionId, origin: meta.origin, iframe, off }
+  return { sessionId: meta.sessionId, origin: meta.origin, hasUi: true, iframe, off }
 }
 
 /** wire：postMessage 监听 + 四型帧转发（origin/sessionId 双重校验）。

@@ -4,7 +4,7 @@
 // node/ipcRenderer。
 import type { BrowserWindow } from 'electron'
 import { join } from 'node:path'
-import { createWindow } from './windows'
+import { createWindow, raiseWindow } from './windows'
 
 export interface PluginWindowOpts {
   pluginId: string
@@ -25,8 +25,10 @@ export function openPluginWindow(opts: PluginWindowOpts): BrowserWindow {
   const key = `${opts.pluginId}/${opts.page}`
   const existing = singletonWins.get(key)
   if (existing && opts.singleton !== false && !existing.isDestroyed()) {
+    // U-1：复用分支 restore? → show → moveTop → focus（统一走 raiseWindow，
+    // 不再散写 restore+focus——缺 show/moveTop 会导致切回被主窗/先开窗压住）。
     if (existing.isMinimized()) existing.restore()
-    existing.focus()
+    raiseWindow(existing)
     return existing
   }
   const win = createWindow({

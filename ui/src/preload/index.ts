@@ -47,6 +47,8 @@ const octHost = {
       whitelist: string[]
       origin: string
       allowSameOrigin: boolean
+      /** U-2：manifest 未声明 ui 时 false → 渲染层走宿主内置入口页。 */
+      hasUi: boolean
     }> => ipcRenderer.invoke('frame:open', { pluginId }),
     hello: (sessionId: string): Promise<unknown> =>
       ipcRenderer.invoke('frame:hello', { sessionId }),

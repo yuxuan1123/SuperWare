@@ -10,6 +10,7 @@ export const primitive = {
   spaces: { 4: "4px", 8: "8px", 10: "10px", 12: "12px", 16: "16px", 18: "18px", 20: "20px" },
   radii: { 5: "5px", 7: "7px", 9: "9px", 10: "10px", 14: "14px", 999: "999px" },
   motion: { bright: "1.07", disabled: "0.45", offset: "1px", press: ".06s", trans: ".18s" },
+  z: { content: "0", dialog: "200", palette: "100", sidebar: "10", titlebar: "10" },
 } as const
 
 export const semanticLight = {
@@ -80,7 +81,7 @@ export const component = {
     base: { display: "flex", flexDirection: "column", gap: "--sp-10" },
   },
   contextmenu: {
-    base: { background: "--card", border: "1px solid --card-line", borderRadius: "--rd-10", boxShadow: "--shadow", minWidth: "160px", padding: "--sp-4", position: "fixed", zIndex: "1200" },
+    base: { background: "--card", border: "1px solid --card-line", borderRadius: "--rd-10", boxShadow: "--shadow", minWidth: "160px", padding: "--sp-4", position: "fixed", zIndex: "--z-dialog" },
     variants: {
       "item": { background: "transparent", border: "none", borderRadius: "--rd-7", color: "--ink", cursor: "pointer", display: "block", fontSize: "--fs-14", padding: "--sp-8 --sp-12", textAlign: "left", width: "100%" },
     },
@@ -91,8 +92,8 @@ export const component = {
   },
   dialog: {
     variants: {
-      "mask": { alignItems: "center", background: "--ink", display: "flex", inset: "0", justifyContent: "center", opacity: "0.32", position: "fixed", zIndex: "1000" },
-      "panel": { background: "--card", border: "1px solid --card-line", borderRadius: "--rd-14", boxShadow: "--shadow", minWidth: "320px", padding: "--sp-20" },
+      "mask": { alignItems: "center", background: "--ink", display: "flex", inset: "0", justifyContent: "center", opacity: "0.32", position: "fixed", zIndex: "--z-dialog" },
+      "panel": { background: "--card", border: "1px solid --card-line", borderRadius: "--rd-14", boxShadow: "--shadow", minWidth: "320px", padding: "--sp-20", position: "relative", zIndex: "--z-dialog" },
       "text": { color: "--ink-soft", fontSize: "--fs-14", margin: "0 0 --sp-16" },
       "title": { color: "--ink", fontSize: "--fs-16", fontWeight: "600", letterSpacing: "--ls-3", margin: "0 0 --sp-8" },
     },
@@ -175,14 +176,14 @@ export const component = {
     base: { alignItems: "center", background: "--card", border: "1px solid --card-line", borderRadius: "--rd-10", boxShadow: "--shadow", color: "--ink", display: "flex", fontSize: "--fs-14", gap: "--sp-8", padding: "--sp-10 --sp-16" },
     variants: {
       "error": { borderLeft: "3px solid --cinnabar" },
-      "host": { display: "flex", flexDirection: "column", gap: "--sp-8", position: "fixed", right: "--sp-16", top: "--sp-16", zIndex: "1300" },
+      "host": { display: "flex", flexDirection: "column", gap: "--sp-8", position: "fixed", right: "--sp-16", top: "--sp-16", zIndex: "--z-dialog" },
       "info": { borderLeft: "3px solid --ink-soft" },
       "success": { borderLeft: "3px solid --celadon" },
       "warn": { borderLeft: "3px solid --cinnabar-soft" },
     },
   },
   tooltip: {
-    base: { background: "--ink", borderRadius: "--rd-7", color: "--paper", fontSize: "--fs-12", padding: "--sp-4 --sp-8", position: "absolute", zIndex: "1100" },
+    base: { background: "--ink", borderRadius: "--rd-7", color: "--paper", fontSize: "--fs-12", padding: "--sp-4 --sp-8", position: "absolute", zIndex: "--z-dialog" },
     variants: {
       "anchor": { display: "inline-flex", position: "relative" },
     },

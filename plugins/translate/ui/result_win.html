@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>屏幕翻译结果 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body style="margin:0;overflow:hidden">
+<div class="panel" style="min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;gap:10px">
+  <div class="row" style="justify-content:space-between">
+    <h3 style="margin:0">屏幕翻译 · one_shot 结果</h3>
+    <span class="tag tag-off" id="stateTag">等待结果…</span>
+  </div>
+  <div class="card" style="flex:1;overflow:auto">
+    <div class="field">
+      <label class="field-label">识别原文</label>
+      <pre class="code" id="srcText">（热键 Alt+X 触发屏幕翻译后，结果在此回读）</pre>
+    </div>
+    <div class="field">
+      <label class="field-label">译文</label>
+      <pre class="code" id="dstText"></pre>
+    </div>
+    <p class="field-hint" id="meta"></p>
+  </div>
+  <div class="row" style="justify-content:flex-end">
+    <button type="button" class="btn btn-ghost" id="copy">复制译文</button>
+    <button type="button" class="btn btn-primary" id="close">关闭</button>
+  </div>
+</div>
+<script src="result_win.js"></script>
+</body>
+</html>

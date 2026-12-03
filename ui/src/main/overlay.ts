@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { dispatchFrameHello, dispatchFrameRpc, type BridgeDeps } from './bridge'
 import { loadUiDecl } from './frame'
 import { readManifestView } from './manifest'
-import { createWindow } from './windows'
+import { createWindow, raiseWindow } from './windows'
 
 export type OverlayPhase = 'idle' | 'active' | 'closing'
 
@@ -61,7 +61,9 @@ export async function openOverlay(
   if (!origin) throw { code: -32_009, message: 'E_KERNEL_NOT_READY: 内核未就绪' }
   const existing = overlayWins.get(pluginId)
   if (existing && !existing.isDestroyed()) {
-    existing.focus()
+    // U-1：复用分支统一 raiseWindow（preserveAlwaysOnTop：overlay 持久置顶
+    // 不可被非持久抬升序列抹掉；focusable:false 由 raiseWindow 内部跳过 focus）。
+    raiseWindow(existing, { preserveAlwaysOnTop: true })
     return
   }
   const mv = await readManifestView(deps.root, pluginId)

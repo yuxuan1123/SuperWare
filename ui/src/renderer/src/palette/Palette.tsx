@@ -61,7 +61,7 @@ export function Palette({ onClose }: { onClose: () => void }): React.JSX.Element
 
   return (
     <>
-      <div className="dialog-mask" onClick={onClose} />
+      <div className="palette-mask" onClick={onClose} />
       <div className="palette-pop" role="dialog" aria-modal="true">
         <div className="palette-search">
           <FieldInput

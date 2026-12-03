@@ -14,12 +14,7 @@ import { SECTIONS, DEFAULT_ROUTE, deriveMainTitle } from '../generated/sections-
 import { SettingsPage } from './pages/Settings/SettingsPage'
 import { Home } from './pages/Home'
 import { Palette } from './palette/Palette'
-
-interface PluginSummary {
-  id?: string
-  name?: string
-  state?: string
-}
+import { BuiltinEntry } from './pages/BuiltinEntry'
 
 /** FrameMount：把 frame-bridge 创建的 iframe 挂进 React 树（ref 回调挂载，
  * React 不直接管理该节点；unmount 时随容器移除）。 */
@@ -30,12 +25,15 @@ function FrameMount({ iframe }: { iframe: HTMLIFrameElement }): React.JSX.Elemen
   return <div ref={ref} className="content-host" />
 }
 
-/** PluginHost：选中插件 → 懒加载 iframe（§12.3 方式 1；首次展开才设 src）。 */
-function PluginHost({ pluginId }: { pluginId: string }): React.JSX.Element {
+/** PluginHost：选中插件 → 懒加载 iframe（§12.3 方式 1；首次展开才设 src）。
+ *  U-2：manifest 无 ui 声明的 app（如 conversion）走宿主内置入口页（BuiltinEntry），
+ *  不渲染 iframe、不白屏。 */
+function PluginHost({ pluginId, pluginName }: { pluginId: string; pluginName?: string }): React.JSX.Element {
   const [opened, setOpened] = useState<{
     sessionId: string
     origin: string
-    iframe: HTMLIFrameElement
+    hasUi: boolean
+    iframe: HTMLIFrameElement | null
   } | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -53,10 +51,17 @@ function PluginHost({ pluginId }: { pluginId: string }): React.JSX.Element {
           return
         }
         offFrame = o.off
-        offEvent = window.octHost.onEvent(
-          makeEventForwarder(o.sessionId, pluginId, o.origin),
-        )
-        setOpened({ sessionId: o.sessionId, origin: o.origin, iframe: o.iframe })
+        if (o.hasUi && o.iframe) {
+          offEvent = window.octHost.onEvent(
+            makeEventForwarder(o.sessionId, pluginId, o.origin),
+          )
+        }
+        setOpened({
+          sessionId: o.sessionId,
+          origin: o.origin,
+          hasUi: o.hasUi,
+          iframe: o.iframe,
+        })
       } catch {
         if (!disposed) setFailed(true)
       }
@@ -70,6 +75,9 @@ function PluginHost({ pluginId }: { pluginId: string }): React.JSX.Element {
 
   if (failed) return <p className="welcome-text">插件 UI 加载失败</p>
   if (!opened) return <p className="welcome-text">加载插件 UI…</p>
+  if (!opened.hasUi || !opened.iframe) {
+    return <BuiltinEntry pluginId={pluginId} pluginName={pluginName} />
+  }
   return <FrameMount iframe={opened.iframe} />
 }
 
@@ -83,7 +91,9 @@ function titleFromHash(): string {
 export default function App(): React.JSX.Element {
   const connected = useKernelStore((s) => s.connected)
   const port = useKernelStore((s) => s.port)
-  const plugins = useKernelStore((s) => s.plugins) as PluginSummary[]
+  // U-2（2026-12-03 拍板）：侧边栏数据源 = store 层派生的 apps（kind==='app'），
+  // tool/overlay 不在 store 层进侧栏，渲染层不撒 if。
+  const apps = useKernelStore((s) => s.apps)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [view, setView] = useState<'home' | 'settings'>('home')
   const [winTitle, setWinTitle] = useState<string>(titleFromHash)
@@ -131,7 +141,7 @@ export default function App(): React.JSX.Element {
       />
       <div className="app-body">
         <Sidebar
-          plugins={plugins as { id: string; name: string; state?: string }[]}
+          plugins={apps}
           activeId={activeId}
           settingsOpen={view === 'settings'}
           onSelect={(id) => {
@@ -144,7 +154,10 @@ export default function App(): React.JSX.Element {
           {view === 'settings' ? (
             <SettingsPage />
           ) : activeId ? (
-            <PluginHost pluginId={activeId} />
+            <PluginHost
+              pluginId={activeId}
+              pluginName={apps.find((p) => p.id === activeId)?.name}
+            />
           ) : (
             <Home
               onOpenSettings={openSettings}

@@ -57,14 +57,15 @@ var colorAllowFiles = []string{
 // colorAllowLines 色值检查行级豁免（文件 → 行号 → 理由）：
 //   - tray.ts L23：托盘图标加载失败时的占位圆点（数据图，正式图标在 resources/logo/；
 //     主进程无 CSS 变量可用，占位色固定 §12.8 celadon #3F7E75）。
-//   - windows.ts L93：主窗 backgroundColor（BrowserWindow 原生属性，无法引用 CSS 变量；
+//   - windows.ts L116：主窗 backgroundColor（BrowserWindow 原生属性，无法引用 CSS 变量；
 //     与令牌 paper（浅色 #f3ecdd）/paper 暗色（#1f1c17）对齐的固定底色）。
+//     （U-1 raiseWindow 注释插入后行号由 L93 移至 L116，豁免同步更新。）
 var colorAllowLines = map[string]map[int]string{
 	"ui/src/main/tray.ts": {
 		23: "托盘占位圆点（正式图标缺失时的防御回落，§12.8 celadon）",
 	},
 	"ui/src/main/windows.ts": {
-		93: "主窗 backgroundColor（BrowserWindow 原生属性，与令牌 paper 对齐）",
+		116: "主窗 backgroundColor（BrowserWindow 原生属性，与令牌 paper 对齐）",
 	},
 }
 

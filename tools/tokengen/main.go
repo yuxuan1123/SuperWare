@@ -65,6 +65,7 @@ var primPrefix = map[string]string{
 	"spaces":         "sp",
 	"radii":          "rd",
 	"motion":         "motion",
+	"z":              "z",
 }
 
 // pseudoStates：状态键 → 生成 CSS 伪类选择器（其余状态生成 .is-* 修饰类）。
@@ -305,7 +306,7 @@ func writeRule(b *strings.Builder, sel string, props map[string]string) {
 
 // sortedPrimVars：primitive 变量按「组序 + 组内数值/字母序」稳定输出。
 func sortedPrimVars(raw map[string]json.RawMessage) []struct{ name, value string } {
-	groupOrder := []string{"fontSerif", "fontMono", "fontSizes", "letterSpacings", "spaces", "radii", "motion"}
+	groupOrder := []string{"fontSerif", "fontMono", "fontSizes", "letterSpacings", "spaces", "radii", "motion", "z"}
 	type pv struct{ name, value string }
 	var out []pv
 	for _, group := range groupOrder {
@@ -319,7 +320,14 @@ func sortedPrimVars(raw map[string]json.RawMessage) []struct{ name, value string
 			var m map[string]string
 			_ = json.Unmarshal(val, &m)
 			keys := sortedKeys(m)
-			sort.Slice(keys, func(i, j int) bool { return num(keys[i]) < num(keys[j]) })
+			// 数字键按数值序，非数字键（z 组 content/titlebar/…）按字母序。
+			sort.Slice(keys, func(i, j int) bool {
+				ni, nj := num(keys[i]), num(keys[j])
+				if ni >= 0 && nj >= 0 {
+					return ni < nj
+				}
+				return keys[i] < keys[j]
+			})
 			for _, k := range keys {
 				out = append(out, pv{primPrefix[group] + "-" + k, m[k]})
 			}
@@ -361,6 +369,10 @@ func emitTS(t *Tokens) string {
 	var motion map[string]string
 	_ = json.Unmarshal(raw["motion"], &motion)
 	b.WriteString("  motion: { " + tsMap(motion) + " },\n")
+	// z 组（层叠阶值表，U-1 令牌化）：content/titlebar/sidebar/palette/dialog。
+	var z map[string]string
+	_ = json.Unmarshal(raw["z"], &z)
+	b.WriteString("  z: { " + tsMap(z) + " },\n")
 	b.WriteString("} as const\n\n")
 
 	b.WriteString("export const semanticLight = {\n")

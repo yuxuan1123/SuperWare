@@ -40,6 +40,9 @@ body {
   background: var(--paper-2);
   -webkit-app-region: drag;
   flex-shrink: 0;
+  /* U-1 层叠令牌：titlebar 档 10（浮层只在 content 档之上方渲染，防被内容区覆盖）。 */
+  position: relative;
+  z-index: var(--z-titlebar);
 }
 .titlebar-logo {
   font-size: var(--fs-16);
@@ -87,6 +90,9 @@ body {
   background: var(--paper-2);
   display: flex;
   flex-direction: column;
+  /* U-1 层叠令牌：sidebar 档 10。 */
+  position: relative;
+  z-index: var(--z-sidebar);
 }
 .sidebar-search {
   padding: var(--sp-10) var(--sp-12) var(--sp-8);
@@ -118,6 +124,9 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* U-1 层叠令牌：内容档 0（插件 iframe 所在层；palette 100/dialog 200 盖于其上）。 */
+  position: relative;
+  z-index: var(--z-content);
 }
 
 /* 状态栏 24px（§12.9）：内核状态点 · 插件状态摘要 · 版本。 */
@@ -362,7 +371,15 @@ body {
   gap: var(--sp-10);
 }
 
-/* ---- §12.5 命令面板浮层（Ctrl+K；mask 复用 dialog-mask） ---- */
+/* ---- §12.5 命令面板浮层（Ctrl+K；mask 独立 .palette-mask，z 走令牌 --z-palette，
+ * 不复用 dialog-mask——dialog 档 200 会把 palette-pop 100 压在下面，U-1 修复） ---- */
+.palette-mask {
+  position: fixed;
+  inset: 0;
+  background: var(--ink);
+  opacity: 0.32;
+  z-index: var(--z-palette);
+}
 .palette-pop {
   position: fixed;
   top: 64px;
@@ -380,7 +397,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--sp-10);
-  z-index: 100;
+  z-index: var(--z-palette);
 }
 .palette-list {
   max-height: 320px;
