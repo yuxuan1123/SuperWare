@@ -12,6 +12,7 @@
 // 本机资源（非 git）：onnxruntime.dll（旧插件目录）、PP-OCRv6 det/rec onnx
 // （D:\AI_Model）、pandoc/soffice（env 探测）——任一缺失 SKIP 对应用例
 // （判据口径：本机已装则全量，缺则负例 + 自检，§PLAN-M4 D 段）。
+// 例外：TestRapidocrBadDLL 自造 fake DLL、不读任何资产，不设 guard（CI 全量）。
 package harness
 
 import (
@@ -281,14 +282,13 @@ func TestRapidocrOcr(t *testing.T) {
 }
 
 // TestRapidocrBadDLL：放错 DLL（sha256 不符）→ 加载拒绝 E_TOOL_UNAVAILABLE。
+// 自造 fake DLL（不读任何本机资产），withModels=false——status 自检先验
+// DLL 后验模型（handleStatus: loadORT → acquirePaths），坏 DLL 直接返回
+// -32016 与模型无关。不设资产 guard：CI 托管 runner 无 D:\AI_Model 也全量
+// 执行（恢复 CI 判据覆盖，非 SKIP）。
 func TestRapidocrBadDLL(t *testing.T) {
-	for _, p := range []string{rapidocrAssetPaths.dll, rapidocrAssetPaths.det, rapidocrAssetPaths.rec} {
-		if _, err := os.Stat(p); err != nil {
-			t.Skipf("本机缺 %s（SKIP，模型/DLL 非 git 产物；托管 runner 同口径）", p)
-		}
-	}
 	root := t.TempDir()
-	assembleRapidocr(t, root, true)
+	assembleRapidocr(t, root, false)
 	if err := os.MkdirAll(filepath.Join(root, "state"), 0o755); err != nil {
 		t.Fatal(err)
 	}
