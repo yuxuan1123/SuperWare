@@ -12,6 +12,7 @@ import { touchRecent } from './tray'
 export const CHANNELS = {
   kernelRpc: 'kernel:rpc',
   kernelEvent: 'kernel:event',
+  kernelStatus: 'kernel:status',
   winMinimize: 'win:minimize',
   winToggleMaximize: 'win:toggle-maximize',
   winTray: 'win:tray',
@@ -161,6 +162,14 @@ export function registerBridge(
     return kernel.rpc(req.method, req.params)
   })
 
+  // 连接状态查询（M4 H 段修复：renderer store 挂载晚于 resync/connected
+  // 事件，事件可能已错过——init 时主动查询一次，杜绝「已连接却显示
+  // 内核未连接」的时序竞态）。
+  ipcMain.handle(CHANNELS.kernelStatus, () => ({
+    connected: kernel.connected,
+    port: kernel.port,
+  }))
+
   ipcMain.handle(CHANNELS.winMinimize, () => getWin()?.minimize())
   ipcMain.handle(CHANNELS.winToggleMaximize, () => {
     const win = getWin()
@@ -246,12 +255,24 @@ export function forwardKernelEvents(
   kernel: KernelClient,
   getWin: () => BrowserWindow | null,
 ): void {
-  kernel.onEvent((ev) => {
-    const win = getWin()
-    if (win && !win.isDestroyed()) win.webContents.send(CHANNELS.kernelEvent, ev)
-  })
-  kernel.on('state-resync', (payload: unknown) => {
+  const send = (payload: unknown): void => {
     const win = getWin()
     if (win && !win.isDestroyed()) win.webContents.send(CHANNELS.kernelEvent, payload)
+  }
+  kernel.onEvent((ev) => {
+    send(ev)
+  })
+  // state-resync / connected / disconnected → renderer kernel store
+  // （§2.3 第 5 条：UI 状态以内核广播为准）。renderer 侧按
+  // {source:'host', type:...} 分拣（store/kernel.ts），此处必须补包装；
+  // M4 H 段修复：此前裸转发 payload 缺 source/type，connected 恒 false。
+  kernel.on('state-resync', (payload: unknown) => {
+    send({ source: 'host', type: 'state-resync', data: payload })
+  })
+  kernel.on('connected', () => {
+    send({ source: 'host', type: 'kernel.status', data: { connected: true, port: kernel.port } })
+  })
+  kernel.on('disconnected', () => {
+    send({ source: 'host', type: 'kernel.status', data: { connected: false, port: null } })
   })
 }

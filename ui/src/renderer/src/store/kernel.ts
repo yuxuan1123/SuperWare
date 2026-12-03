@@ -80,6 +80,11 @@ export const useKernelStore = create<KernelState>((set) => ({
       .rpc('kernel.stats')
       .then((stats) => set({ stats }))
       .catch(() => {})
+    // M4 H 段修复：主动查询连接状态（事件可能早于本订阅而错过）。
+    void window.octHost
+      .status()
+      .then((s) => set({ connected: s.connected, port: s.port }))
+      .catch(() => {})
     return off
   },
   refreshPlugins: () => {

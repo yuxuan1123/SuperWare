@@ -13,6 +13,9 @@ const octHost = {
   /** 调内核 RPC（方法白名单在主进程 bridge.ts；未知方法 E_PERMISSION_DENIED）。 */
   rpc: (method: string, params?: unknown): Promise<unknown> =>
     ipcRenderer.invoke('kernel:rpc', { method, params }),
+  /** 查询内核连接状态（M4 H 段：store 挂载时主动查，防事件竞态）。 */
+  status: (): Promise<{ connected: boolean; port: number | null }> =>
+    ipcRenderer.invoke('kernel:status'),
   /** 订阅内核事件广播；返回退订函数。 */
   onEvent: (cb: (ev: KernelEventPayload) => void): (() => void) => {
     const listener = (_event: unknown, ev: KernelEventPayload): void => cb(ev)

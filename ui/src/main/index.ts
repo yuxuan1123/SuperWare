@@ -107,9 +107,9 @@ async function main(): Promise<void> {
       })
     }
   }
-  void hotkeys.reload().then(broadcastConflicts)
+  void hotkeys.reload().then(broadcastConflicts).catch(() => {})
   kernel.on('state-resync', () => {
-    void hotkeys.reload().then(broadcastConflicts)
+    void hotkeys.reload().then(broadcastConflicts).catch(() => {})
   })
   // —— M4 G 段：L 面板热键编辑 channel（§12.5 编辑语义：renderer 只发意图，
   // 主进程执行 RPC → 重载注册 → 广播冲突清单）。renderer 不直连 hotkeys.set
