@@ -75,6 +75,24 @@ func newTestMachine(t *testing.T) (*Machine, *recorder) {
 	return m, r
 }
 
+// TestStartTimeoutGetter：§5.3 握手超时配置可读（ensureRunning 预算对齐用，
+// H 段验收修正——启动等待窗口须 ≥ 握手窗口，见 rpc.go ensureRunning）。
+func TestStartTimeoutGetter(t *testing.T) {
+	m, _ := newTestMachine(t)
+	if got := m.StartTimeout(); got != 5*time.Second {
+		t.Fatalf("默认 StartTimeout = %v, want 5s", got)
+	}
+	m.SetTimeouts(2500*time.Millisecond, 0)
+	if got := m.StartTimeout(); got != 2500*time.Millisecond {
+		t.Fatalf("配置后 StartTimeout = %v, want 2500ms", got)
+	}
+	// 0 不改动（SetTimeouts 语义：仅正数生效）。
+	m.SetTimeouts(0, 0)
+	if got := m.StartTimeout(); got != 2500*time.Millisecond {
+		t.Fatalf("SetTimeouts(0) 不应改动 StartTimeout: %v", got)
+	}
+}
+
 // TestHappyPath 全路径正例：registered→starting→running→draining→stopped（§6.2）。
 func TestHappyPath(t *testing.T) {
 	m, r := newTestMachine(t)

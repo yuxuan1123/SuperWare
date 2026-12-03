@@ -307,6 +307,10 @@ func (m *Machine) SetTimeouts(start, drainGrace time.Duration) {
 	}
 }
 
+// StartTimeout 返回握手超时配置（§5.3 默认 5s；供启动等待方对齐预算，
+// H 段验收修正 ensureRunning 语义错位，PROBLEMS 登记）。
+func (m *Machine) StartTimeout() time.Duration { return m.startTimeout }
+
 // publish 发布修饰字段不可变快照（loop 内调用）。
 func (m *Machine) publish() {
 	s := Snapshot{

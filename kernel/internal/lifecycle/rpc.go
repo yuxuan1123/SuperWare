@@ -100,11 +100,18 @@ func (m *Manager) CallPlugin(pluginID, method string, params json.RawMessage,
 // 复用 startPlugin（spawn + §6.4 退避自动重拉，codeDeps 走 Plan/就绪检查）；
 // 等待超时或拉不起来返回 E_PLUGIN_DOWN（§5.8 处置「按需拉起」未果）。
 // 并发多路调用重复拉起无害：EvStart 在非等待态被状态机拒绝（illegal 计数），
-// 各调用方各自等待 running。超时时长取 manifest request_timeout_ms（文档外
-// 扩展，PROBLEMS.md 登记）。
+// 各调用方各自等待 running。
+//
+// 启动预算（H 段验收修正，PROBLEMS 登记）：等待窗口对齐 §5.3 握手超时
+// startTimeout + §6.4 一轮退避重拉余量（Base + 第二个握手窗口 + 1s），
+// 不再复用 request_timeout_ms——那是业务调用超时，语义不适用启动等待。
+// 历史实现以 conv.md2docx 的 3s 业务窗口等 5s 握手窗口：race 高负载下
+// spawn 变慢落入 3~5s 区间时，fsm 正常转 running、此处却已误报
+// E_PLUGIN_DOWN（TestConversionConvert flaky 根因）。
 func (m *Manager) ensureRunning(p *Plugin) *errs.Error {
 	m.startPlugin(p)
-	deadline := time.Now().Add(time.Duration(p.Manifest.RequestTimeoutMs()) * time.Millisecond)
+	budget := p.fsm.StartTimeout()*2 + p.backoff.Base + time.Second
+	deadline := time.Now().Add(budget)
 	for time.Now().Before(deadline) {
 		if p.State() == StateRunning {
 			return nil
