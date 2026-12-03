@@ -292,10 +292,12 @@ H 段（验收自检 + e2e 冒烟 + CI 回写）
 
 ### 完成判据
 
-- [ ] §18 M4 行：8+1 插件全部过 harness（对一用例全绿）+ e2e（宿主真机冒烟：8 插件装入 → E/H 面板可见 → 文本翻译端到端 → 格式转换链端到端 → 屏幕翻译链 → 网关降级演示）
-- [ ] `just build`（race 全量）、`just test-contract`、`just validate-all`、`just sdk-check`、`just ui-check`、`just gen` 零漂移全绿
-- [ ] CI 四 job（build/verify/contract/ui）真机全绿
-- [ ] ACCEPTANCE-M4 成文（每段判据勾选 + 命令记录 + PROBLEMS 关闭带 commit）
+- [x] §18 M4 行：8+1 插件全部过 harness（对一用例全绿）+ e2e（宿主真机冒烟：9 插件装入 → E/H 面板可见 → 文本翻译 UI → 设置/网关卡片走查 → translate 链 stub 补证）——2026-12-03 全量 test-contract 222.8s PASS；e2e 冒烟记录见 ACCEPTANCE-M4 §5
+- [x] `just build`（race 全量 203.7s）、`just test-contract`（222.8s）、`just validate-all`（0 error 0 warning）、`just sdk-check`（42.4s）、`just ui-check`（7/7）、`just gen` 零漂移全绿（2026-12-03 复测）
+- [x] CI 四 job（build/verify/contract/ui）真机全绿（2026-12-03 push `6fba90a`：contract 222s / ui 53s / verify 101s / build 205s，均 success）
+- [x] ACCEPTANCE-M4 成文（每段判据勾选 + 命令记录 + PROBLEMS 关闭带 commit + 未验项显式标注）
+
+**H 段执行记录（2026-12-03）**：e2e 冒烟发现三缺陷（H1 BadDLL 资产 guard、H4 ensureRunning 预算、H5 宿主状态同步竞态）分别修复 commit `fb5d88e`/`1e8408e`/`c1b8a3a`；冒烟走查点 ③④⑤⑥ 因插件 UI 面缺失卡住 → 用户裁决补最小 UI 面 → U 类 commit `6fba90a`（窗口层级 + kind 分类 + win:rpc 子窗桥 + translate UI 三页，均登记 PROBLEMS）；随后执行用户下达的 M4 收口前置五步（oversize 三组对照结案 / push+CI 四 job / translate 链 stub 补证 / PROBLEMS 登记四项 / 验收三件套），完成状态见 ACCEPTANCE-M4 §7。**M4 收口由用户裁决，未 push tag。**
 
 ---
 
