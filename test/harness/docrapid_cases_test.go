@@ -282,6 +282,11 @@ func TestRapidocrOcr(t *testing.T) {
 
 // TestRapidocrBadDLL：放错 DLL（sha256 不符）→ 加载拒绝 E_TOOL_UNAVAILABLE。
 func TestRapidocrBadDLL(t *testing.T) {
+	for _, p := range []string{rapidocrAssetPaths.dll, rapidocrAssetPaths.det, rapidocrAssetPaths.rec} {
+		if _, err := os.Stat(p); err != nil {
+			t.Skipf("本机缺 %s（SKIP，模型/DLL 非 git 产物；托管 runner 同口径）", p)
+		}
+	}
 	root := t.TempDir()
 	assembleRapidocr(t, root, true)
 	if err := os.MkdirAll(filepath.Join(root, "state"), 0o755); err != nil {

@@ -1,3 +1,9 @@
-# pnpm 12 设置（pnpm-workspace.yaml 是 pnpm.onlyBuiltDependencies 的新家）
+# pnpm 设置：本目录即单包工作区根（packages 指向自身——pnpm 9 要求该字段
+# 存在，缺省会报 "packages field missing or empty"；2026-12-03 托管 runner
+# pnpm 9 首跑暴露）。
+packages:
+  - "."
+# pnpm 12 默认 ignore-scripts，electron postinstall 需 onlyBuiltDependencies 放行
 onlyBuiltDependencies:
   - electron
+
