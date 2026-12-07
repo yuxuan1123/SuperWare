@@ -3,9 +3,14 @@
 
 就绪协议（NDJSON 行帧，stdin/stdout；文档外扩展，PROBLEMS 登记）：
   ready 首帧: {"v":1,"type":"ready","backend":"hy-mt-server","stub":true|false}
-  请求帧:     {"id":N,"method":"acquire|release","params":{...}}
+  请求帧:     {"id":N,"method":"acquire|release|infer|convert","params":{...}}
   响应帧:     {"id":N,"ok":true,"result":{...}} | {"id":N,"ok":false,"error":{"code":...,"message":...}}
   单向通知:   {"method":"shutdown"}
+
+infer（M4 收口 D 方案）：内核 registry.call 隧道把 provider 方法调用转发到
+本 backend（method 即 registry.call name 的后缀，capability-gateway 走
+"convert"）。stub 模式返回 {"text":"TR:<原文>","stub":true}；真实模式留
+TODO（M5：CPU 指令全机器复验），不加载权重。
 
 占位推理开关（拍板）：OCT_ENSURER_STUB 默认占位（未设或非 "0"）。
   - stub 模式：acquire 立即 ok（warmMs=1），不读路径、不校验权重在位性；
@@ -76,6 +81,30 @@ def main():
             model = params.get("model", "")
             loaded.pop(model, None)  # RefCount 归零 → 卸载（进程常驻）
             send({"id": mid, "ok": True, "result": {}})
+        elif method in ("infer", "convert"):
+            # 推理调用面（M4 收口 D 方案）：内核 infer 隧道转发的 provider 方法。
+            if not STUB:
+                # 真实推理：本机 CPU 指令集不完整，严禁加载权重（M5 迁
+                # CPU 指令全机器后实现，TODO）。
+                send({"id": mid, "ok": False,
+                      "error": {"code": CODE_NOT_READY,
+                                "message": "真实推理未实现（M5/CPU 指令全机器）"}})
+                continue
+            text = params.get("text")
+            if text is None:
+                nested = params.get("params") or {}
+                text = nested.get("text")
+            if text is None:
+                send({"id": mid, "ok": False,
+                      "error": {"code": CODE_INVALID_PARAMS,
+                                "message": "%s 缺 text" % method}})
+                continue
+            send({"id": mid, "ok": True, "result": {
+                "text": "TR:" + str(text),
+                "stub": True,
+                "from": params.get("from", ""),
+                "to": params.get("to", ""),
+            }})
         else:
             send({"id": mid, "ok": False,
                   "error": {"code": CODE_METHOD_NOT_FOUND, "message": "未知方法 %s" % method}})

@@ -14,8 +14,32 @@
   "permissions": ["local_model"],
   "functions": [],
   "load_mode": "disabled",
+  "backend": {
+    "kind": "process"
+  },
   "limits": {
     "request_timeout_ms": 30000
   },
-  "providesModels": []
+  "providesModels": [
+    {
+      "id": "hy_mt-v2",
+      "capability": "translate",
+      "backend": "hy-mt-server",
+      "path": "hy-mt/Hy-MT2-1.8B-q4_k_m.gguf",
+      "quant": "q4_k_m",
+      "languages": ["zh", "en"],
+      "coldStartMs": 15000,
+      "default": true,
+      "fallbacks": []
+    }
+  ],
+  "conversions": [
+    {
+      "from": ["txt"],
+      "to": ["txt"],
+      "method": "convert",
+      "requiresCapability": "translate",
+      "note": "能力边（§10.2）：施加翻译能力、不改格式"
+    }
+  ]
 }

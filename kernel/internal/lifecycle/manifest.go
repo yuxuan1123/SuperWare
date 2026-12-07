@@ -93,6 +93,13 @@ type Manifest struct {
 	// ProvidesModels 模型声明（§9.5：宿主登记、宿主加载）。
 	ProvidesModels []ProvidedModel `json:"providesModels"`
 
+	// Backend 推理后端身份声明（§7.2 文档外扩展，M4 收口 D 方案：
+	// kind=process 的插件由进程型 ensurer 直管，内核 registry.call 可经
+	// infer 隧道调用；缺省 external，外置服务不拉起）。
+	Backend struct {
+		Kind string `json:"kind"`
+	} `json:"backend"`
+
 	// ---- M4 G 段字段（§7.2/§12.4/§12.5：plugin.contracts 数据源）----
 
 	// Commands 命令面板条目（§12.5：{pluginId,name,desc,method,params}）。

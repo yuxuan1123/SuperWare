@@ -301,6 +301,18 @@
       },
       "default": []
     },
+    "backend": {
+      "type": "object",
+      "description": "推理后端身份声明（§7.2 文档外扩展，M4 收口 D 方案）：kind=process 表示 backend 由内核进程型 ensurer 直管（plugins/<backend>/ 脚本 + stdio 就绪协议，可经 registry.call 隧道调用）；kind=external 表示外置服务（ollama 等，内核不拉起）。缺省 external。后端身份由声明决定，禁止按「脚本存在」探测（§9.4）。",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["process", "external"],
+          "default": "external"
+        }
+      }
+    },
     "nativeLibs": {
       "type": "array",
       "description": "原生库声明（§7.2）；发布期 sha256 必填，optional 例外须显式 skip + note（§7.4）",

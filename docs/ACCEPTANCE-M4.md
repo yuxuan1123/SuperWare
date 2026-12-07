@@ -77,7 +77,27 @@
 - BuiltinEntry 宿主内置入口页正常（conversion 未声明 ui）；
 - U-1 z 序 OS 层扫描留证（`D:\language\zorder-scan2.log`）：复用已开窗 `U1-z1 > U1-z2 > SuperWare 宿主` 连续稳定；新开窗 `U1-z1 > SuperWare 宿主`——**两项待人工复核（PROBLEMS 登记）**。
 
-### 5.3 translate 链 stub 补证（收口前置③，2026-12-03）
+### 5.3 translate 链路补证（收口前置③；2026-12-04 D 方案复证）
+
+#### 5.3.1 真实插件集链路（F 段主判据）：hy-mt stub，经内核 infer 隧道
+
+装配 `translate` + **真实 `plugins/hy-mt-server`**（manifest 声明 `providesModels` / `backend.kind=process`，`load_mode` 保持 disabled）+ `capability-gateway`（**不装 `gw-trans-provider`**）→ harness `TestTranslateRealChainHyMt`。请求/响应原文（`-run ... -v`，2026-12-04）：
+
+```
+>> registry.capabilities.list
+<< [{"name":"translate","default":"hy_mt-v2","fallbacks":null,"limit":1,"providers":["hy-mt-server"]}]
+>> plugin.call capability-gateway.invoke
+   {"capability":"translate","method":"convert","modelId":"hy_mt-v2",
+    "params":{"text":"hello","from":"en","to":"zh"}}
+<< {"capability":"translate","hop":0,"modelId":"hy_mt-v2","ok":true,"provider":"hy-mt-server",
+    "result":{"from":"en","stub":true,"text":"TR:hello","to":"zh"},"tried":["hy-mt-server"]}
+```
+
+链路：网关（**零改动**，硬判据 `git diff --stat -- plugins/capability-gateway` 为空）→ `callProvider` 发 `registry.call(name="hy-mt-server.convert")` → 内核 functions 注册表未命中 → 前缀命中「backend.kind=process」插件 → 自动 ensure（`hy_mt-v2`）→ ensurer infer 帧（复用 id 帧序）→ backend stub 回 `TR:hello`。并发 5 路 invoke（text `p0..p4`、各自 id）逐路回本路译文，不串帧。
+
+**教训**：B 段以 `examples/modelplug/manifest-hymt.json`（`oct.hymt-fixture`）补证 `providesModels`，真实 `plugins/hy-mt-server` 当时 `providesModels: []`、`functions: []`——能力视图无 provider、真实链路不通，F 段判据事实上由 fixture 单独承担（PROBLEMS 同条目登记）。
+
+#### 5.3.2 降级链 fixtures（辅助用例，不再承担 F 段主判据）
 
 冒烟环境装齐 9 插件 + 装配 `gw-trans-provider` stub（`examples/gwplug` 构建，manifest-trans-provider）→ 独立 octd（smoke root）→ WS 客户端走链，**请求/响应原文**：
 
@@ -94,7 +114,7 @@
            "result":{"ok":true,"provider":"gw-trans-provider","text":"TR:hello"},"tried":["gw-trans-provider"]}
 ```
 
-结论：capabilities.list 确认 translate provider（gw-trans-provider）✓ → gate warmup 内部 gate.model_ensure（stub）ready ✓ → 网关 invoke 拿到 stub 占位译文 `"TR:hello"`（stub 标记 TR: 前缀）✓。**未出现 E_TOOL_UNAVAILABLE**，无需按缺陷修。证据：`D:\language\translate-chain-proof.txt`。
+用途：验证**降级链语义**（providerChain 依次重试、`tried`/`hop` 标注、业务错误不降级）与真实 backend 不可用时的兜底形态；`TestTranslateText` / `TestTranslateScreenChain` 等 gw 插件 fixture 用例保留。**F 段主判据以 §5.3.1 为准**，fixture 用例不再单独承担。证据：`D:\language\translate-chain-proof.txt`（fixture 版）。
 
 ## 6. CI 四 job（2026-12-03，push `98cf1c2..6fba90a` 触发）
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"superware/kernel/internal/config"
@@ -74,7 +75,10 @@ func (m *Manager) rebuildModelsLocked() {
 		}
 	}
 	m.caps.SetLimits(limits)
+	m.rebuildProcBackendsLocked()
 }
+
+// 进程型 backend 身份视图见 procbackend.go（M4 收口 D 方案）。
 
 // syncModelState 同步模型加载态：models Store 视图 + registry.json 资源段
 // （§6.8 resources 段是最近态缓存，重启经 modelStates 恢复）。
@@ -317,7 +321,13 @@ func (m *Manager) buildModelResolver() resources.ModelResolver {
 			return resources.ModelRef{}, perr
 		}
 		info, _ := m.models.Lookup(id)
-		return resources.ModelRef{Backend: procBackend(info.Backend), Path: p, Quant: info.Quant}, nil
+		// 进程型 backend 由声明决定（backend.kind=process，M4 收口 D 方案）；
+		// 未声明的外置 backend 交空 Backend 直通（级联未实现，§9.4）。
+		backend := ""
+		if m.isProcessBackend(info.Backend) {
+			backend = strings.TrimSpace(info.Backend)
+		}
+		return resources.ModelRef{Backend: backend, Path: p, Quant: info.Quant}, nil
 	}
 }
 
@@ -356,17 +366,6 @@ func (m *Manager) resolveModelPath(id string) (string, *errs.Error) {
 		return "", errs.IO(fmt.Sprintf("模型 %s 路径解析失败: %v", id, perr))
 	}
 	return p, nil
-}
-
-// procBackend 过滤进程型 backend 白名单（M4 B 段）：仅 hy-mt-server 走
-// 进程就绪协议；外置 backend（ollama 等）级联未实现 → 空 Backend 直通
-// 成功（D 段 mock 语义，PROBLEMS 登记）。禁止按「脚本存在」探测——
-// 后端身份由声明决定，避免 plugins/ 目录摆放劫持语义。
-func procBackend(b string) string {
-	if b == "hy-mt-server" {
-		return b
-	}
-	return ""
 }
 
 // resolveModelsRoot 按 §9.7 四级序解析当前生效 models-root。

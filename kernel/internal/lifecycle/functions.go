@@ -52,16 +52,25 @@ func (m *Manager) rebuildFuncsLocked() {
 
 // CallFunc 跨插件调用（registry.call name 模式，§5.6）：解析 functions
 // 注册表 → 复用 CallPlugin（lazy 插件经 ensureRunning 自动拉起，§7.3）。
-// name 未登记 → E_PLUGIN_MISSING（§5.6 registry.call 错误面）。
+// name 未登记 → 若前缀命中「声明 backend.kind=process」的已登记插件，
+// 转 ensurer infer 隧道（M4 收口 D 方案，backend_call.go）；否则
+// E_PLUGIN_MISSING（§5.6 registry.call 错误面）。
 func (m *Manager) CallFunc(name string, params json.RawMessage,
 	timeoutMs int64) (json.RawMessage, *errs.Error) {
+	name = strings.TrimSpace(name)
 	m.mu.Lock()
-	fn, ok := m.funcs[strings.TrimSpace(name)]
+	fn, ok := m.funcs[name]
 	m.mu.Unlock()
-	if !ok {
-		return nil, errs.PluginMissing(name)
+	if ok {
+		return m.CallPlugin(fn.PluginID, fn.Method, params, timeoutMs)
 	}
-	return m.CallPlugin(fn.PluginID, fn.Method, params, timeoutMs)
+	if pluginID, method, isProc := m.splitProcessProvider(name); isProc {
+		backend, declared := m.ProcessBackendOf(pluginID)
+		if declared {
+			return m.CallProcessBackend(pluginID, backend, method, params, timeoutMs)
+		}
+	}
+	return nil, errs.PluginMissing(name)
 }
 
 // FuncRegistered 判断 function name 是否已登记（诊断/测试用）。

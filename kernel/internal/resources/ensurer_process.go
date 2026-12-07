@@ -105,6 +105,39 @@ func (e *ProcessEnsurer) Ensure(ctx context.Context, id string) error {
 	return nil
 }
 
+// BackendCall 在 backend 进程上执行一次推理调用（M4 收口 D 方案文档外
+// 扩展：进程型 backend 的 infer 调用面）。请求帧复用既有 id 帧序与
+// pending 分派（并发多路各持 id，readLoop 按 id 投递，不串帧）。
+// 超时语义：infer 超时 → E_TIMEOUT(-32001)，区别于 acquire/release 的
+// E_MODEL_LOAD_TIMEOUT；超时不杀进程（其他在途请求不受牵连，迟到响应
+// 因 pending 已摘除被丢弃）。backend 死亡/EOF → 在途全部 E_MODEL_NOT_READY
+// （failAll 统一，§9.1 错误传播）。
+func (e *ProcessEnsurer) BackendCall(ctx context.Context, backend, method string,
+	params json.RawMessage, timeout time.Duration) (json.RawMessage, *errs.Error) {
+	if backend == "" {
+		return nil, errs.ToolUnavailable("infer: backend 为空（未声明进程型后端）")
+	}
+	p, ee := e.getOrSpawn(ctx, backend)
+	if ee != nil {
+		return nil, ee
+	}
+	var m map[string]any
+	if len(params) > 0 {
+		if err := json.Unmarshal(params, &m); err != nil {
+			return nil, errs.InvalidParams(fmt.Sprintf("infer 参数非对象: %v", err))
+		}
+	}
+	resp := p.callInfer(ctx, method, m, timeout)
+	if resp.err != nil {
+		return nil, resp.err
+	}
+	b, err := json.Marshal(resp.result)
+	if err != nil {
+		return nil, errs.IO(fmt.Sprintf("infer 结果序列化失败: %v", err))
+	}
+	return b, nil
+}
+
 // Unload 实现 ModelEnsurer：release 帧（请求-响应，独立预算；拍板 4）。
 // 幂等：无进程后端/进程不在/已死直接返回（§9.3 卸载不删盘，进程常驻）。
 func (e *ProcessEnsurer) Unload(id string) {
@@ -365,6 +398,16 @@ func backendErrToErrs(code int, msg string) *errs.Error {
 
 // call 发请求帧并同步等响应（独立 loadTimeout 预算；超时杀进程——拍板）。
 func (p *backendProc) call(ctx context.Context, method string, params map[string]any, timeout time.Duration) callResp {
+	return p.callWith(ctx, method, params, timeout, false)
+}
+
+// callInfer infer 调用面（M4 收口 D 方案）：与 call 同帧序/pending 分派，
+// 差别只有超时语义——E_TIMEOUT（不杀进程，other 在途请求不受牵连）。
+func (p *backendProc) callInfer(ctx context.Context, method string, params map[string]any, timeout time.Duration) callResp {
+	return p.callWith(ctx, method, params, timeout, true)
+}
+
+func (p *backendProc) callWith(ctx context.Context, method string, params map[string]any, timeout time.Duration, infer bool) callResp {
 	if p.isDead() {
 		return callResp{err: errs.ModelNotReady(p.backend)}
 	}
@@ -395,10 +438,16 @@ func (p *backendProc) call(ctx context.Context, method string, params map[string
 	case resp := <-ch:
 		return resp
 	case <-time.After(timeout):
+		if infer {
+			return callResp{err: errs.Timeout(fmt.Sprintf("backend %s %s 推理超时（%v）", p.backend, method, timeout))}
+		}
 		p.kill() // 各自超时各自杀进程（拍板）
 		return callResp{err: errs.New(protocol.CodeEModelLoadTimeout, protocol.DiagEModelLoadTimeout,
 			fmt.Sprintf("backend %s %s 响应超时（%v）", p.backend, method, timeout))}
 	case <-ctx.Done():
+		if infer {
+			return callResp{err: errs.Timeout(fmt.Sprintf("backend %s %s 推理被取消", p.backend, method))}
+		}
 		p.kill()
 		return callResp{err: errs.New(protocol.CodeEModelLoadTimeout, protocol.DiagEModelLoadTimeout,
 			fmt.Sprintf("backend %s %s 被取消", p.backend, method))}

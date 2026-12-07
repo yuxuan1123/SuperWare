@@ -2,8 +2,12 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"sync"
 	"time"
+
+	"superware/kernel/internal/errs"
 )
 
 // MockEnsurer 是 ModelEnsurer 的内存实现（D 段：开发/测试用假加载；
@@ -52,6 +56,13 @@ func (m *MockEnsurer) Unload(id string) {
 
 // Close 空操作（内存实现无进程可回收）。
 func (m *MockEnsurer) Close() {}
+
+// BackendCall 内存实现无推理面（M4 收口 D 方案）：一律 E_TOOL_UNAVAILABLE
+// ——进程型 backend 隧道仅 ProcessEnsurer 具备，mock 不得伪造译文。
+func (m *MockEnsurer) BackendCall(_ context.Context, backend, method string,
+	_ json.RawMessage, _ time.Duration) (json.RawMessage, *errs.Error) {
+	return nil, errs.ToolUnavailable(fmt.Sprintf("infer: backend %s 非进程型（mock ensurer 无推理面）", backend))
+}
 
 // Loaded 查询是否已加载（测试断言）。
 func (m *MockEnsurer) Loaded(id string) bool {

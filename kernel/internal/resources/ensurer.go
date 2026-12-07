@@ -2,6 +2,8 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
+	"time"
 
 	"superware/kernel/internal/errs"
 )
@@ -11,11 +13,15 @@ import (
 //
 //   - Ensure：模型加载就绪（acquire 侧，§9.2 伪代码 ensureModel）；
 //   - Unload：卸载通知（release 归零且策略到点，§9.3 真值表卸载列）；
-//   - Close：内核退出兜底（backend 进程 shutdown + 回收，§6.7）。
+//   - Close：内核退出兜底（backend 进程 shutdown + 回收，§6.7）；
+//   - BackendCall：进程型 backend 的 infer 调用面（M4 收口 D 方案，
+//     文档外扩展——原就绪协议只有 acquire/release 控制面，无推理调用面；
+//     仅 ProcessEnsurer 具备，内存 mock 一律 E_TOOL_UNAVAILABLE）。
 type ModelEnsurer interface {
 	Ensure(ctx context.Context, id string) error
 	Unload(id string)
 	Close()
+	BackendCall(ctx context.Context, backend, method string, params json.RawMessage, timeout time.Duration) (json.RawMessage, *errs.Error)
 }
 
 // ModelRef 是 Ensure/Unload 定位后端所需的模型元信息（装配方经

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"superware/kernel/internal/conversions"
@@ -53,6 +54,11 @@ type Manager struct {
 	// ens 模型就绪注入（D 段 mock 假加载；M4 B 段进程型真对接——
 	// AttachProcessEnsurer 后置注入）。
 	ens resources.ModelEnsurer
+	// procBackends 进程型 backend 身份快照（M4 收口 D 方案）：
+	// 插件 manifest 的 backend.kind=process 声明聚合。rebuildModelsLocked
+	// 时重建；读者（resolver / registry.call 隧道）无锁读 atomic.Value——
+	// resolver 在 Ensure 深栈被调用，避开 m.mu 防重入死锁。
+	procBackends atomic.Value // procBackendView
 	// handoverBusy 交接窗口占用（§9.6 窗口内二次 switch → E_HANDOVER_BUSY）。
 	handoverMu   sync.Mutex
 	handoverBusy bool

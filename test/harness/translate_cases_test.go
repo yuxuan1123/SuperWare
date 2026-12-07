@@ -12,6 +12,7 @@ package harness
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -311,4 +312,152 @@ func containsStrIn(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+// ---------------------------------------------------------------------------
+// M4 收口补证：真实插件集链路（hy-mt stub）——不装 gw-trans-provider。
+// 背景：B 段以 examples/modelplug 的 fixture manifest 补证 providesModels，
+// 真实 plugins/hy-mt-server 的 manifest 当时是空数组 → 真实插件集下
+// translate 能力无 provider，fixture 单独承担了 F 段判据（PROBLEMS 登记）。
+// 本用例只装配真实插件目录 + capability-gateway，断言：
+//   ① registry.capabilities.list 中 translate.providers == ["hy-mt-server"]
+//   ② capability-gateway invoke translate → provider=hy-mt-server 的 stub 译文
+
+// assembleRealHyMtChain 装配真实插件集（hy-mt-server + capability-gateway）。
+func assembleRealHyMtChain(t *testing.T, root string) {
+	t.Helper()
+	cp := func(src, dst string, mode os.FileMode) {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatalf("读 %s: %v", src, err)
+		}
+		if err := os.WriteFile(dst, b, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hsDir := filepath.Join(root, "plugins", "hy-mt-server")
+	if err := os.MkdirAll(hsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cp(filepath.Join(repoRoot, "plugins", "hy-mt-server", "manifest.json"),
+		filepath.Join(hsDir, "manifest.json"), 0o644)
+	cp(filepath.Join(repoRoot, "plugins", "hy-mt-server", "hy_mt_server.py"),
+		filepath.Join(hsDir, "hy_mt_server.py"), 0o755)
+
+	gwDir := filepath.Join(root, "plugins", "capability-gateway")
+	if err := os.MkdirAll(gwDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cp(filepath.Join(repoRoot, "plugins", "capability-gateway", "manifest.json"),
+		filepath.Join(gwDir, "manifest.json"), 0o644)
+	cp(gatewayExe, filepath.Join(gwDir, "capability-gateway.exe"), 0o755)
+}
+
+// TestTranslateRealChainHyMt 真实插件集链路（hy-mt stub，无 gw-trans-provider）。
+func TestTranslateRealChainHyMt(t *testing.T) {
+	root := t.TempDir()
+	assembleTranslatePlugin(t, root)
+	assembleRealHyMtChain(t, root)
+	grantPerms(t, root, map[string][]string{
+		"translate":         {"screen", "local_model"},
+		"capability-gateway": {"local_model"},
+	})
+	inst := startOctd(t, root, "normal", nil)
+	hc := inst.client
+
+	// ① 能力视图：translate 的 providers 只应有真实 hy-mt-server。
+	capsResp, err := hc.call(1, "registry.capabilities.list", map[string]any{}, 15*time.Second)
+	if err != nil {
+		t.Fatalf("capabilities.list: %v", err)
+	}
+	var caps []struct {
+		Name      string   `json:"name"`
+		Default   string   `json:"default"`
+		Providers []string `json:"providers"`
+	}
+	if err := json.Unmarshal(capsResp.Result, &caps); err != nil {
+		t.Fatalf("能力视图解析: %v（%s）", err, capsResp.Result)
+	}
+	var providers []string
+	for _, c := range caps {
+		if c.Name == "translate" {
+			providers = c.Providers
+		}
+	}
+	if len(providers) != 1 || providers[0] != "hy-mt-server" {
+		t.Fatalf("translate providers 应 == [hy-mt-server]，got %+v", providers)
+	}
+
+	// ② 网关 invoke（真实链路）：provider=hy-mt-server、modelId=hy_mt-v2、
+	// stub 译文 TR: 前缀。网关零改动——provider 方法经内核 registry.call
+	// 隧道转 ensurer.BackendCall（M4 收口 D 方案）。
+	invokeParams := map[string]any{
+		"capability": "translate", "method": "convert",
+		"modelId": "hy_mt-v2",
+		"params":  map[string]any{"text": "hello", "from": "en", "to": "zh"},
+	}
+	resp, err := hc.call(2, "plugin.call", map[string]any{
+		"pluginId": "capability-gateway", "method": "invoke", "params": invokeParams,
+	}, 60*time.Second)
+	if err != nil {
+		t.Fatalf("gateway.invoke 调用失败: %v", err)
+	}
+	if resp.Error != nil {
+		t.Fatalf("gateway.invoke 返回错误: %+v", resp.Error)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(resp.Result, &out); err != nil {
+		t.Fatalf("invoke 结果解析: %v（%s）", err, resp.Result)
+	}
+	if out["ok"] != true || out["provider"] != "hy-mt-server" || out["modelId"] != "hy_mt-v2" {
+		t.Fatalf("invoke 应 ok=true provider=hy-mt-server modelId=hy_mt-v2: %+v", out)
+	}
+	result, _ := out["result"].(map[string]any)
+	if result == nil || !containsStr(result["text"], "TR:") || result["stub"] != true {
+		t.Fatalf("stub 译文应带 TR: 前缀且 stub=true: %+v", out)
+	}
+	t.Logf("capabilities.list=%s", capsResp.Result)
+	t.Logf("invoke=%s", resp.Result)
+
+	// ③ 并发 5 路 invoke：验证 infer 帧按 id 分派、不串帧（D 方案 infer
+	// 隧道复用就绪协议帧序；每路各持 id，迟到响应按 id 投递）。
+	const parallel = 5
+	type one struct {
+		i    int
+		out  map[string]any
+		resp envelope
+		err  error
+	}
+	ch := make(chan one, parallel)
+	for i := 0; i < parallel; i++ {
+		go func(i int) {
+			text := fmt.Sprintf("p%d", i)
+			r, e := hc.call(100+i, "plugin.call", map[string]any{
+				"pluginId": "capability-gateway", "method": "invoke",
+				"params": map[string]any{
+					"capability": "translate", "method": "convert", "modelId": "hy_mt-v2",
+					"params": map[string]any{"text": text, "from": "en", "to": "zh"},
+				},
+			}, 90*time.Second)
+			var m map[string]any
+			if e == nil && r.Error == nil {
+				_ = json.Unmarshal(r.Result, &m)
+			}
+			ch <- one{i: i, out: m, resp: r, err: e}
+		}(i)
+	}
+	for k := 0; k < parallel; k++ {
+		o := <-ch
+		if o.err != nil {
+			t.Fatalf("并发 #%d 调用失败: %v", o.i, o.err)
+		}
+		if o.resp.Error != nil || o.out["ok"] != true || o.out["provider"] != "hy-mt-server" {
+			t.Fatalf("并发 #%d 应成功: err=%+v out=%+v", o.i, o.resp.Error, o.out)
+		}
+		res, _ := o.out["result"].(map[string]any)
+		want := fmt.Sprintf("TR:p%d", o.i)
+		if res == nil || res["text"] != want {
+			t.Fatalf("并发 #%d 串帧：want %q got %+v", o.i, want, o.out)
+		}
+	}
 }
