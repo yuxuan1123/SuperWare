@@ -27,12 +27,12 @@
   },
   "conversions": [
     {
-      "from": ["json", "yaml", "csv", "txt", "xls"],
+      "from": ["json", "yaml", "csv", "txt"],
       "to": ["json", "yaml", "csv", "txt"],
       "method": "convert",
       "costMs": 400,
       "cacheable": false,
-      "note": "纯代码；yaml 失败必须报错（禁止伪装成功）；xls 仅读（写回 E_TOOL_UNAVAILABLE）"
+      "note": "纯代码；yaml 失败必须报错（禁止伪装成功）"
     },
     {
       "from": ["json", "yaml", "csv", "txt", "xlsx", "xls"],
@@ -48,7 +48,7 @@
       "method": "convert",
       "costMs": 800,
       "cacheable": false,
-      "note": "表格解析直连边"
+      "note": "表格解析直连边；xls 仅读（写回 E_TOOL_UNAVAILABLE）"
     }
   ]
 }

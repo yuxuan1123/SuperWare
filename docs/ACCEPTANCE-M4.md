@@ -164,3 +164,92 @@
 5. **octx 安装器 / 打包分发**：M4 落文件拷贝版 import，octx 解包 M5 替换；
 6. **子窗（result_win/sub_win）与 overlay 全场景视觉走查**：最小 UI 面已可加载，真机交互全场景（Alt+X/Alt+C 热键链）待人工走查；
 7. **§12.15 插件页引用检查**：M4 首批插件迁移逐个走查随人工验收执行。
+
+## 10. H 段报验（2026-12-07，只落盘未提交）
+
+> 依据：PLAN-M4 §8 完成判据；§18 M4 行。基线 HEAD = 远端 `b8ded85`（`git ls-remote` 实读；`git fetch` 后本地 `origin/main` 已同步，此前停在 `6fba90a` 系 push 未回写跟踪 ref，不代表未推）。
+> 性质：**本节为 H 段报验，不等价于「M4 已完成」宣告**；M4 收口由用户裁决。本节随 M4 收口 commit 入库（报验阶段曾只落盘未提交，见 §10.7）。
+> 相对 2026-12-03 版的增量：D 方案（进程型 backend 调用隧道，commit `b8ded85`）落地，F 段主判据从 fixture 改判为真实插件集链路；判据 ①–③ 结论未变，证据按 2026-12-07 复测重列。
+
+### 10.1 PLAN-M4 §8 完成判据（逐条）
+
+| 判据 | 状态 | 2026-12-07 证据 |
+| --- | --- | --- |
+| ① §18 M4 行：8+1 插件全部过 harness（对一用例全绿） | ✅ | `just build` 内 `go test -race ./...`：`test/harness` 452.5s，除 `TestColdStartP50`（环境性，见 §10.3）外全绿；非 race 全量 `-skip TestColdStartP50` 417.3s PASS（含 `TestTranslateRealChainHyMt` 3.46s） |
+| ② e2e 宿主真机冒烟（9 插件装入 → 面板可见 → 翻译 UI → 设置/网关卡片 → translate 链 stub） | ✅ | 走查记录见 §5；translate 链补证见 §5.3.1（D 方案后重跑） |
+| ③ 六项命令判据（5 条命令覆盖：`build` 已含 `test-contract`） | ✅（1 项环境性红） | 见 §10.2：`sdk-check`/`ui-check`/`validate-all`/`gen` 退出码 0；`build` 内仅 `TestColdStartP50` 红，按 §10.3 例外条款处理 |
+| ④ CI 四 job 真机全绿 | ✅ | 2026-12-07 push `b8ded85`：build 3m19s / verify 1m42s / ui 49s / contract 3m51s，均 success（run 见 §10.4） |
+| ⑤ ACCEPTANCE-M4 成文（判据 + 命令 + PROBLEMS 关闭 + 未验项） | ✅ | 本文档 §1–§9 + 本节 |
+
+**D 方案增量判据（2026-12-04 拍板，commit `b8ded85`）**：
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| 网关零改动（硬判据） | ✅ | `git diff --stat -- plugins/capability-gateway` 为空（工作树为空；`b8ded85` 改动文件清单不含 gateway） |
+| 真实插件集链路（hy-mt stub，经内核 infer 隧道） | ✅ | `TestTranslateRealChainHyMt`：`providers=["hy-mt-server"]`、`ok=true`、`provider=hy-mt-server`、`modelId=hy_mt-v2`、`text=TR:hello`、`stub=true` |
+| 并发不串帧 | ✅ | 同用例 5 路 `p0..p4` 各回本路 `TR:pN` |
+| 身份声明化（`backend.kind`，删 `b=="hy-mt-server"` 硬编码） | ✅ | `schema/manifest.schema.json` + `kernel/internal/lifecycle/procbackend.go`；`tools/kernelpurity` 未落地，白名单清理记 M5（PROBLEMS 211） |
+| 错误语义 | ✅ | 未 ensure 自动 ensure / ensure 失败 `E_MODEL_NOT_READY` / infer 超时 `E_TIMEOUT`（不杀进程）/ backend EOF 在途全 `E_MODEL_NOT_READY`（`backend_call.go` 实现与注释一致） |
+
+### 10.2 五命令退出码与日志
+
+| 命令 | 退出码 | 日志 |
+| --- | --- | --- |
+| `just build`（vet + compile + `go test -race ./...`） | 1（仅 `TestColdStartP50`，见 §10.3） | `D:\language\m4h-build.out` |
+| `just sdk-check` | 0（82.8s） | `D:\language\m4h-sdk-check.out` |
+| `just ui-check` | 0（7/7 全绿） | `D:\language\m4h-ui-check.out` |
+| `just validate-all` | 0（3 文件 0 error 0 warning） | `D:\language\m4h-validate-all.out` |
+| `just gen && git diff --exit-code` | 0（零漂移；双份 manifest schema 一致） | `D:\language\m4h-gen.out` |
+| `octctl validate plugins/data-convert/manifest.json --release`（收口修复后补测） | 0（1 文件 0 error 0 warning） | 终端输出 |
+| `just gen` 前后 `git diff` 哈希比对（收口修复后补测） | 一致（`d226679f…` → `d226679f…`） | `D:\language\m4c-gen2.out` |
+
+> 说明：工作区存在待提交修改时 `git diff --exit-code` 必然非零，无法区分「生成器漂移」与「人工改动」；收口阶段改用 `just gen` 前后 `git diff` 哈希比对（相等即零漂移）。
+
+### 10.3 环境性红（不计失败）
+
+`TestColdStartP50`：P50 **338.6ms** / P90 402.7ms（预算 100ms）。同机 A/B 已证非代码回归——HEAD 源码 262/267ms、当前源码 269/271ms、11-26 旧二进制 240ms；~260ms 为本会话沙箱进程启动开销。**CI 托管 runner 上该用例为绿**（§10.4），按例外条款以 CI 为准，不改预算。
+
+### 10.4 CI 四 job（2026-12-07，push `b8ded85`）
+
+| job | run | 结论 | 耗时 |
+| --- | --- | --- | --- |
+| build | [47748715061](https://github.com/yuxuan1123/SuperWare/actions/runs/47748715061) | ✅ success | 3m19s |
+| verify | [47748715094](https://github.com/yuxuan1123/SuperWare/actions/runs/47748715094) | ✅ success | 1m42s |
+| ui | 同上（e2e run） | ✅ success | 49s |
+| contract | 同上（e2e run） | ✅ success | 3m51s |
+
+### 10.5 未验项
+
+同 §9（7 项不变），与本轮报验直接相关的两项：
+- **hy-mt 真实推理**（真实权重加载/推理；本机 CPU 指令集不完整）——挂 CPU 指令全机器复验；
+- **真实 OCR 链**（rapidocr-onnx 真模型推理；harness 以 gw-ocr fixture 承载语义）——同上。
+
+两项均不阻塞 M4 收口裁决。
+
+### 10.6 PROBLEMS 状态
+
+| 条目 | 内容 | 状态 |
+| --- | --- | --- |
+| 210 | M4 B 段 backend 就绪协议原缺 infer 调用面（文档外扩展，D 方案拍板） | 已登记，随 `b8ded85` 关闭 |
+| 211 | M4 procBackend 特化消除（原 M5 首项提前完成） | 已登记，随 `b8ded85` 关闭；kernelpurity 清理顺延 M5 |
+| 212 | U 类 hy-mt-server providesModels/conversions 声明补缺陷 | 已登记，随 `b8ded85` 关闭 |
+| 其余 | D/G/H 段登记项 | 照旧，见 §8 关闭清单 |
+
+### 10.7 报验后自查与回源修正
+
+**用例名回源**（报验阶段叙述有笔误，仓库内不存在 `TestDataConvertXlsWrite` / `TestConversionMultiHop`）：
+
+| 判据点 | 正确用例 | 位置 |
+| --- | --- | --- |
+| 写 xls → `-32016 E_TOOL_UNAVAILABLE` | `TestDataConvertNegatives` | `test/harness/converts_cases_test.go:324` |
+| 多跳端到端（md→docx→pdf） | `TestConversionConvert` | `test/harness/conversion_cases_test.go:123` |
+| doc 边 + 多跳路径存在 | `TestGraphDocEdges` | `test/harness/docrapid_cases_test.go:734` |
+| 最短路径 + 多跳编排 | `TestGraphPathAndCall` | `test/harness/graph_cases_test.go:116` |
+
+**发现 1 修复（P3，随本 commit 关闭）**：`plugins/data-convert/manifest.json` 中 `xls→{json,yaml,csv,txt}` 原被 edge1（costMs 400）与 edge3（costMs 800）重复声明，`conversions.BuildEdges` 不去重 → `graph.edges` 出现 4 组同 from/to 异 cost 重复边、`graph.path` 对 xls 源取 400（低估）。修复：edge1 的 `from` 去掉 `xls`，xls 出边仅由 edge3（表格解析，800）声明，`note` 中「xls 仅读」同步迁至 edge3。展开边 34 → 30，重复 0；`octctl validate --release` PASS。
+
+**无 manifest 哈希基线校验**：`registry.json` 的 `manifestHash` 仅在 `plugin.import` 安装时写入（`hostpanels_install.go:94`），启动/加载期不与磁盘 manifest 比对，故本次修改无需同步基线。
+
+**发现 2/3（P4/M5，不阻塞）**：三插件同格式自环 22 条导致启动 warn 噪声；`CallProcessBackend` 的 ctx 超时（`request_timeout_ms`）与 `Ensure` 冷启动（`coldStartMs`）共用预算。均登记 PROBLEMS 挂 M5。
+
+**本节随 M4 收口 commit 入库**；M4 是否完成由用户裁决。
