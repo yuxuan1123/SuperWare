@@ -56,7 +56,10 @@ async function main(): Promise<void> {
   // iframe 桥：会话表（子 token 仅 frame.ts 签发）+ 审计（§14.1 host-audit.jsonl）。
   const frames = new FrameRegistry(root, () => (kernel.port === null ? null : `http://127.0.0.1:${kernel.port}`))
   const audit = initAudit(root)
-  const win = createWindow()
+  // 主窗：无边框（§12.9 36px 自定义 titlebar，拖动区由 theme.css app-region 提供）。
+  // U-3：frame 必须显式 false——之前靠 undefined 被误转成 false 才“碰巧”无边框，
+  // 修掉 focusable 后此副作用消失，需显式声明。
+  const win = createWindow({ winOpts: { frame: false } })
   // M4 F 段：OS 采集请求桥（§13.2 由宿主执行；gate.capture_screen 经
   // 内核请求帧到达 → desktopCapturer 截图回内核）。
   registerCaptureHandlers(kernel)

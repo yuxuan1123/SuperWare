@@ -62,7 +62,10 @@ export function Sidebar({
             />
           </li>
         ))}
-        {visible.length === 0 && <li className="welcome-text">无匹配插件</li>}
+        {visible.length === 0 && (
+          // 区分两种空态：未搜索却空 = 插件未登记/无 app；搜索后空 = 无匹配。
+          <li className="welcome-text">{q ? '无匹配插件' : '暂无可用插件'}</li>
+        )}
       </ul>
       <div className="sidebar-foot">
         <button

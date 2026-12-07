@@ -107,23 +107,30 @@ export function createWindow(opts: CreateWindowOpts = {}): BrowserWindow {
     sandbox: true,
     webSecurity: true,
   }
+  // U-3 修复（2026-12-04）：窗口级选项只在调用方**明确给出**时才传进构造器。
+  // 显式 `key: undefined` 会被 Chromium 侧的类型转换当成 false（实测：
+  // focusable:undefined → WS_EX_NOACTIVATE，主窗点不激活、点不到前台、键盘不进），
+  // 因此这里改为条件展开 + focusable 默认 true（仅 overlay 传 false）。
+  const wo = opts.winOpts
+  const winOpts: Record<string, unknown> = {}
+  if (wo?.frame !== undefined) winOpts.frame = wo.frame
+  if (wo?.transparent !== undefined) winOpts.transparent = wo.transparent
+  if (wo?.fullscreen !== undefined) winOpts.fullscreen = wo.fullscreen
+  if (wo?.alwaysOnTop !== undefined) winOpts.alwaysOnTop = wo.alwaysOnTop
+  if (wo?.skipTaskbar !== undefined) winOpts.skipTaskbar = wo.skipTaskbar
+  if (wo?.resizable !== undefined) winOpts.resizable = wo.resizable
+  if (wo?.opacity !== undefined) winOpts.opacity = wo.opacity
+  winOpts.focusable = wo?.focusable ?? true
   const win = new BrowserWindow({
     width: opts.width ?? 1080,
     height: opts.height ?? 720,
     minWidth: 800,
     minHeight: 600,
     show: false,
-    backgroundColor: opts.winOpts?.transparent ? '#00000000' : '#f6f2ec',
-    frame: opts.winOpts?.frame,
-    transparent: opts.winOpts?.transparent,
-    fullscreen: opts.winOpts?.fullscreen,
-    alwaysOnTop: opts.winOpts?.alwaysOnTop,
-    skipTaskbar: opts.winOpts?.skipTaskbar,
-    resizable: opts.winOpts?.resizable,
-    focusable: opts.winOpts?.focusable,
-    opacity: opts.winOpts?.opacity,
+    backgroundColor: wo?.transparent ? '#00000000' : '#f6f2ec',
+    ...winOpts,
     webPreferences,
-  })
+  } as Electron.BrowserWindowConstructorOptions)
   installCsp(win)
   // U-1：ready-to-show 统一走 raiseWindow（只 show 会落在已有窗之下）。
   win.once('ready-to-show', () =>
