@@ -209,14 +209,16 @@
 
 `TestColdStartP50`：P50 **338.6ms** / P90 402.7ms（预算 100ms）。同机 A/B 已证非代码回归——HEAD 源码 262/267ms、当前源码 269/271ms、11-26 旧二进制 240ms；~260ms 为本会话沙箱进程启动开销。**CI 托管 runner 上该用例为绿**（§10.4），按例外条款以 CI 为准，不改预算。
 
-### 10.4 CI 四 job（2026-12-07，push `b8ded85`）
+### 10.4 CI 四 job（2026-12-07，收口 commit `0fa87e1`）
 
 | job | run | 结论 | 耗时 |
 | --- | --- | --- | --- |
-| build | [47748715061](https://github.com/yuxuan1123/SuperWare/actions/runs/47748715061) | ✅ success | 3m19s |
-| verify | [47748715094](https://github.com/yuxuan1123/SuperWare/actions/runs/47748715094) | ✅ success | 1m42s |
-| ui | 同上（e2e run） | ✅ success | 49s |
-| contract | 同上（e2e run） | ✅ success | 3m51s |
+| build | [47772571971](https://github.com/yuxuan1123/SuperWare/actions/runs/47772571971) | ✅ success | 3m46s |
+| verify | [47772572112](https://github.com/yuxuan1123/SuperWare/actions/runs/47772572112) | ✅ success | 1m38s |
+| ui | 同上（e2e run） | ✅ success | 57s |
+| contract | 同上（e2e run） | ✅ success | 3m32s |
+
+前次基线（`b8ded85`）四 job 亦全绿：build [47748715061](https://github.com/yuxuan1123/SuperWare/actions/runs/47748715061)、e2e [47748715094](https://github.com/yuxuan1123/SuperWare/actions/runs/47748715094)。
 
 ### 10.5 未验项
 
