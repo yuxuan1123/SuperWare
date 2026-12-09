@@ -1,0 +1,298 @@
+# PLAN-M5.md — M5 实施计划（分发链 + 工具链 + 全量迁移 + 工程收尾）
+
+> 依据：`新项目设计.md` §18 M5 行；`docs/HANDOFF-M5.md` 差距清单；`docs/PROBLEMS.md` 210–215。
+> 基线：HEAD `832ce4d`（M4 收口），9/27 插件已迁移，CI 四 job 全绿。
+> 性质：**计划文档，不含生产代码**。裁决点见 `HANDOFF-M5.md` §4，**未拍板前不落码**。
+> 节奏（沿用 M4 D–G）：连续推进不逐段停验；**关键段 / 裁决点 / 里程碑收口停**。
+
+---
+
+## 段落总览与依赖
+
+| 段 | 内容 | 依赖 | 裁决点 |
+|---|---|---|---|
+| **0** | 清账：PROBLEMS 214 / 215 + kernelpurity + oct-frame 双源 | 无（先做，避免污染后续基线） | 9 |
+| **A** | octx 格式 + `octctl pack` + 安装解包 + 版本回滚 | 0 | 2/3/4/6 |
+| **B** | electron-builder 流水线 + CI 打包 job | A（包边界确定后） | 5/6 |
+| **C** | octctl `init` / `dev` / `migrate` | A（pack 落地后 CLI 骨架成型） | — |
+| **D** | 插件 batch 1：轻量纯逻辑 6 个 | 0（不依赖分发链） | 7 |
+| **E** | 插件 batch 2：交互/系统集成 5 个 | D（复用 D 段用例模板） | 7 |
+| **F** | 插件 batch 3：高危/重依赖 4 个 | E | 7 |
+| **G** | 模型 provider 3 个（含真实推理复验） | F + CPU 指令全机器 | 7 |
+| **H** | docs + SBOM + 问题清单清零 + 收口 | A–G 全绿 | 8/10 |
+
+> D–G 与 A–C 无强耦合，可交错推进；但**每段收尾都必须过门禁**，红项不滚入下一段。
+
+---
+
+## 1. 段 0：清账（M4 挂账四条）
+
+### 现状 → 目标
+
+| 项 | 现状 | 目标 |
+|---|---|---|
+| PROBLEMS 214 | data/image/media-convert 三插件 conversions 声明同格式自环共 22 条（`png→png`、`json→json`、`mp3→mp3` 等），内核按 §10.2 判「退化自环」跳过并 warn，每次启动刷 22 行 | 自环声明归零（首选删声明）**或**内核侧降为 debug 级；启动 warn 面干净 |
+| PROBLEMS 215 | `CallProcessBackend` 单一 ctx（`request_timeout_ms`=30s）同时喂 `Ensure`（`coldStartMs`=15s）与 `BackendCall` | 拆成两个预算：ensure = `coldStartMs` + 余量，infer = `request_timeout_ms`；stub 链路行为不变 |
+| PROBLEMS 211 | `tools/kernelpurity` 未落地；procBackend 硬编码已删但白名单清理未做 | 工具落地 + justfile recipe + 对现有内核零违规 |
+| U 类双源 | `sdk/js-frame/oct-frame.js` 与 `resources/oct-frame.js` 手工复制 | 单一真源 + 生成/校验步骤（`just gen` 覆盖或 `ui-check` 加一致性断言） |
+
+### 文件清单
+
+| 文件 | 动作 |
+|---|---|
+| `plugins/{data-convert,image-convert,media-convert}/manifest.json` | 删同格式自环边 |
+| `kernel/internal/conversions/*.go`（自环判定处） | 若选降级路线：warn → debug |
+| `kernel/internal/lifecycle/backend_call.go` | ensure/infer 预算拆分（两 ctx 或分阶段 deadline） |
+| `kernel/internal/lifecycle/backend_call_test.go` | 补预算拆分单测（ensure 超时 ≠ infer 超时） |
+| `kernel/internal/resources/ensurer_process.go` | 如需把 coldStart 预算下传，同步接口/调用 |
+| `tools/kernelpurity/main.go`（新） | 禁止清单检查（如 `b == "<plugin-id>"` 硬编码、绝对路径、平台分支） |
+| `justfile` | `kernelpurity` recipe |
+| `resources/oct-frame.js` | 改为生成产物或加校验断言 |
+| `tools/uicheck/main.go` | 若走校验路线：加 oct-frame 一致性检查 |
+
+### 完成判据
+
+1. 启动日志 warn 行数 = 0（自环项），且 `graph.edges` 展开边数不变（34→30 的既有结论不被回退）；
+2. `TestContractMatrix` / conversions 单测全绿；
+3. 新增预算拆分单测：ensure 超时回 `E_MODEL_NOT_READY`、infer 超时回 `E_TIMEOUT`，两者互不影响；
+4. `just kernelpurity` 退出码 0，且故意注入一处 `b == "hy-mt-server"` 能被检出（负例自测）；
+5. oct-frame 双源一致性检查进 `ui-check` 或 `gen` 校验，`just gen` 后零漂移；
+6. `just build` / `just ui-check` / `just validate-all` 全绿。
+
+---
+
+## 2. 段 A：octx 格式 + 打包 + 安装解包 + 回滚
+
+### 现状 → 目标
+
+- 现状：`ImportPlugin`（`kernel/internal/lifecycle/hostpanels_install.go:31` 注释明确）为**文件拷贝版**，入参是插件目录；无 `.octx` 格式定义、无打包器、无版本历史（`state/registry.json` 只有单个 `version` 字段）。
+- 目标：`.octx`（zip）成为唯一分发单元；`octctl pack` 产出；内核安装走解包 + 结构校验 + 双 hash 校验；`registry` 记版本历史并支持回滚到上一版。
+
+### 文件清单
+
+| 文件 | 动作 |
+|---|---|
+| `docs/SPEC-OCTX.md`（新） | 格式规格：zip 布局、`manifest.json` 位置、`files/`、可选 `ui/`、校验字段、版本约定 |
+| `kernel/cmd/octctl/main.go` | 增 `pack` 分支（后续 C 段拆分子命令文件） |
+| `kernel/internal/lifecycle/octx.go`（新） | 解包、路径穿越防护（`..`/绝对路径/符号链接）、结构校验、hash 校验 |
+| `kernel/internal/lifecycle/octx_test.go`（新） | 解包/坏包/穿越/hash 不符单测 |
+| `kernel/internal/lifecycle/hostpanels_install.go` | `ImportPlugin` 支持 `.octx` 输入；registry 增 `versions[]` |
+| `kernel/internal/lifecycle/registry*.go` | 版本历史读写 |
+| `kernel/internal/lifecycle/hostpanels.go` | 新增 `plugin.rollback` 方法（RPC 白名单同步） |
+| `schema/rpc.schema.json` | `plugin.rollback` 定义 |
+| `schema/errors.json` | 坏包/校验失败错误码（复用 `E_INSTALL_HASH_MISMATCH -32022` 或新增，需裁决） |
+| `test/harness/hostpanels_install_cases_test.go` | pack→import→rollback 端到端用例 |
+
+### 完成判据
+
+1. `octctl pack plugins/translate -o build/dist/translate-<ver>.octx` 产出可安装包，重复打包字节稳定（时间戳归零）；
+2. 内核安装 `.octx` 与安装源目录语义等价（`plugin.list` 输出一致）；
+3. 坏包矩阵全过：缺 manifest / 多余顶层项 / 路径穿越 / hash 不符 / 版本重复，各回明确错误码；
+4. 回滚：装 v2 后回滚回 v1，`plugin.list` 版本正确、数据区未丢（`state/plugins/<id>/` 保留）；
+5. `plugin.rollback` 进 RPC 白名单且 harness 覆盖正负例；
+6. `just gen` 零漂移（rpc.schema / errors.json 改动已生成）。
+
+---
+
+## 3. 段 B：electron-builder 流水线
+
+### 现状 → 目标
+
+- 现状：`ui/package.json` 仅 `"build": "electron-vite build"`；无 electron-builder 依赖、无 `build` 段、无安装器目标；`build/` 下是 dev 产物（octd + 插件 + resources），不是安装包。
+- 目标：一条命令产出可安装的 Windows 包（nsis + portable），内嵌 octd 与 resources；CI 增打包 job 并上传 artifact。
+
+### 文件清单
+
+| 文件 | 动作 |
+|---|---|
+| `ui/package.json` | 增 `electron-builder` devDep + `build` 段（appId/productName/nsis/portable/extraResources） |
+| `ui/electron-builder.yml`（或 package.json 内联） | 打包配置：`extraResources` 带 `octd.exe`、`resources/`、`plugins/` 分发策略 |
+| `justfile` | `dist` / `dist-portable` recipe |
+| `.github/workflows/release.yml`（新） | 打包 job：dev-build → electron-builder → artifact 上传（不自动发 release） |
+| `docs/SPEC-OCTX.md` | 补「宿主包 vs 插件包」边界说明 |
+
+### 完成判据
+
+1. `just dist` 本机产出 `.exe` 安装器 + portable 包，安装后能起宿主、`octd` 握手成功、9 个内置插件可见；
+2. 安装包内**不含** `node_modules` 开发依赖、不含 `.map`（或明示保留策略）；
+3. 未签名状态在 README/安装说明中明示（deferral）；
+4. CI 新 job 绿且总时长不拖垮现有四 job（可并行）；
+5. artifact 可下载，解包后目录结构与 §4 目录树一致。
+
+---
+
+## 4. 段 C：octctl `init` / `dev` / `migrate`
+
+### 现状 → 目标
+
+- 现状：`main.go` 单文件 `switch` 仅 `validate`、`graph`（`main.go:62-65`）。
+- 目标：六子命令齐备，`main.go` 拆为 `cmd_*.go`（每文件 <500 行，§12.1）。
+
+### 文件清单
+
+| 文件 | 动作 |
+|---|---|
+| `kernel/cmd/octctl/main.go` | 只留分发与 usage |
+| `kernel/cmd/octctl/cmd_validate.go` / `cmd_graph.go` | 从 main.go 迁出 |
+| `kernel/cmd/octctl/cmd_init.go`（新） | 脚手架：manifest + 入口 + `ui/index.html` + 最小 harness 用例 |
+| `kernel/cmd/octctl/cmd_pack.go`（新） | 复用 A 段打包逻辑 |
+| `kernel/cmd/octctl/cmd_dev.go`（新） | 开发态：装载指定插件目录 + 热重载（或至少「装→改→重装」一键） |
+| `kernel/cmd/octctl/cmd_migrate.go`（新） | 1.0 manifest/目录 → 2.0 结构（只做结构迁移） |
+| `docs/REFERENCE.md` | 由 gen 产出，补 octctl 用法（若 gen 覆盖该节则改模板） |
+
+### 完成判据
+
+1. `octctl init demo` 产出的骨架能直接 `octctl validate --release` PASS 且过 harness（自举用例）；
+2. `octctl dev <plugin-dir>` 能装到临时 `OCT_ROOT` 并起 octd 握手；
+3. `octctl migrate <1.0-plugin-dir>` 对至少 2 个 1.0 真实插件（只读参考 `老架构1.0/`）产出可通过 `validate --release` 的 2.0 目录；
+4. 六子命令 `--help` 齐备，`main.go` <200 行、各 `cmd_*.go` <500 行；
+5. `just ui-check`（含行数检查）绿。
+
+---
+
+## 5. 段 D：插件 batch 1（轻量纯逻辑 6 个）
+
+### 范围
+
+| 插件 | §16 规格要点 | 迁移难点 |
+|---|---|---|
+| `tree` | 目录扫描、生成文本树、文件预览；UI 经 iframe 桥 | 大目录性能与路径校验 |
+| `hashcheck` | 文件哈希/校验清单；异步任务（start/status/results/cancel）、导出、已知向量自检 | 异步任务模型（taskId + 进度快照） |
+| `hardware` | OS/CPU/内存/磁盘/GPU + 系统报错日志 + 全量快照 | 平台信息采集面收敛 |
+| `browser` | 浏览器面板意图转发（open/close-tab/shell 事件） | 插件进程不得依赖 Electron |
+| `screenlock` | 全屏锁屏留言 + 密码解锁 + 热键 Alt+L + 应急出口 | 锁屏进程纳入 Job 树 |
+| `mdeditor` | Monaco MD 编辑器：目录扫描、编辑、原子写、预览 | Monaco 定制构建 ≤6MB；大文件走数据面 |
+
+### 文件清单（每个插件统一五件套）
+
+`plugins/<id>/manifest.json` + 入口源码 + `ui/`（如需要）+ `test/harness/<x>_cases_test.go` + `e2e` 冒烟条目。
+
+### 完成判据
+
+1. 6 个插件 `octctl validate <manifest> --release` PASS（0 error 0 warning）；
+2. 每插件 ≥2 用例（正例 + 一个负例/边界），全量 `go test ./test/harness -count=1` 绿；
+3. 权限面如实声明，`verify` job 的权限接线静态检查通过（不出现「声明了不用」或「用了没声明」）；
+4. `just ui-check` 文件行数与色值检查绿；
+5. 真机冒烟：6 插件装入后侧栏可见、面板可开、无启动 warn。
+
+---
+
+## 6. 段 E：插件 batch 2（交互/系统集成 5 个）
+
+### 范围
+
+| 插件 | §16 规格要点 | 迁移难点 |
+|---|---|---|
+| `home` | 考勤打卡（checkin API + 冗余打卡）、工作模式脚本开关、网络状态、隐私黑屏 | 凭据走 §13.3 密钥库；`load_mode=always` |
+| `colorpicker` | 全局取色 + 历史持久化（Rust napi） | napi 模块构建与权限面 |
+| `colorpicker_overlay` | 取色放大镜：透明置顶窗 + 放大预览 + 取色回传 | §12.3 标准桥协议；禁宿主私有 IPC |
+| `translate_overlay` | 翻译选区：全屏选区截取 + 结果浮窗 | 同上 + 与 translate 采集面复用 |
+| `seat-query` | 座位表查询：lark-cli 导出 xlsx → python 转 JSON → 缓存 + 查询/自动刷新 | 表格 token 走密钥库；保留样式 |
+
+### 完成判据
+
+1. 5 插件 validate PASS；overlay 两件必须有 commands/functions 自描述（不许零声明壳）；
+2. 密钥库链路有正负例（凭据缺失 → 明确错误码，不崩不伪造）；
+3. `home` 的 `load_mode=always` 冷启动不影响 `TestColdStartP50` 预算（必要时分轮采样）；
+4. 每插件 ≥2 用例；overlay 走标准桥协议的断言（禁止私有通道）；
+5. 真机冒烟：透明置顶窗可见、选区回传成功、取色历史落 `OCT_PLUGIN_DATA`。
+
+---
+
+## 7. 段 F：插件 batch 3（高危/重依赖 4 个）
+
+### 范围
+
+| 插件 | §16 规格要点 | 迁移难点 |
+|---|---|---|
+| `napi_rs_tool` | napi 原生模块桥：load/call/subscribe/unload/list | **权限面必须如实声明**（任意 `.node` 执行 = 高危，走 §13.2 审计） |
+| `proxy` | Mihomo 控制台：策略组/节点切换、延迟测试、Rule/Global/Direct、系统代理开关 | 节点凭据走密钥库；mihomo 按需下载（网络面） |
+| `sync` | 剪贴板跨设备同步：引擎在主进程，插件为声明与设置面 | 引擎属宿主模块，不属插件逃逸 |
+| `oim` | OCT 输入法：TSF DLL ⇄ oimd broker(librime) ⇄ 插件 TCP 桥；词库、热键部署、剪贴板桥、上屏历史 | 双向通道 + 上行事件广播；最小权限；最重 |
+
+### 完成判据
+
+1. 4 插件 validate PASS；`napi_rs_tool` 的权限声明与审计日志有正负例（越权调用被拒且留审计）；
+2. `proxy` 的网络面声明显式（离线默认，联网需显式 profile，与 media-convert m3u8 同口径）；
+3. `sync` 引擎接线不破坏宿主既有模块边界（插件侧只有声明/设置面，无逃逸通道）；
+4. `oim` 双向通道有最小连通用例（无真实 TSF 环境时用 mock broker 承载语义，并登记未验项）；
+5. 每插件 ≥2 用例；全量 harness 绿；真机冒烟（能起则起，起不来的登记未验项 + 原因）。
+
+---
+
+## 8. 段 G：模型 provider 3 个（含真实推理复验）
+
+### 范围
+
+| 插件 | §16 规格要点 | 迁移难点 |
+|---|---|---|
+| `opus-mt-server` | opus-mt zh↔en 降级（ctranslate2 int8，冷启动 3s） | 双方向模型；batch>1（禁止逐行推理）；迁完给 hy-mt `fallbacks` 补 `["opusMT"]` |
+| `sherpa-onnx` | SenseVoiceSmall STT + Kokoro TTS（53 音色） | 双能力；`params.model` 覆盖必须生效；音色默认值 |
+| `moss-tts-onnx` | MOSS-TTS-Nano：18 音色 + 参考音频克隆 | **分块拼接用 padding，禁止 min_len 截断** |
+
+### 完成判据
+
+1. 3 插件 validate PASS + `providesModels` 全字段（含 `coldStartMs` / `quant` / `languages` / `default`）；
+2. `backend.kind=process` 声明齐备，走 D 方案 infer 隧道（不新增特化）；
+3. **真实推理复验**（CPU 指令全机器）：hy-mt 真实译文、opus-mt 降级链、sherpa STT/TTS、moss-tts 多块拼接输出完整；
+4. 降级链闭环：hy-mt `fallbacks` 指向 `opusMT` 后，warmup/降级用例绿；
+5. `capability-gateway` **零改动**（硬判据：`git diff --stat -- plugins/capability-gateway` 为空）；
+6. 若本机 CPU 指令不全 → 用例以 stub/mock 承载语义，真实推理登记未验项并说明阻塞原因。
+
+---
+
+## 9. 段 H：docs + SBOM + 问题清单清零 + 收口
+
+### 文件清单
+
+| 文件 | 动作 |
+|---|---|
+| `docs/USER-GUIDE.md`（新） | 用户手册：安装、首启、插件管理、热键、设置、故障排查 |
+| `docs/PLUGIN-DEV.md`（新） | 插件开发指南：manifest、协议、SDK 三端、harness 写法、`octctl init/dev/pack` |
+| `docs/MIGRATE-1.0.md`（新） | 1.0 → 2.0 迁移指南（含 `octctl migrate` 边界与不迁移项） |
+| `docs/SPEC-OCTX.md` | A 段产出，此处定稿 |
+| `docs/SBOM.md`（新） | SBOM 生成方式、产物位置、更新时机 |
+| `justfile` | `sbom` recipe |
+| `.github/workflows/*.yml` | SBOM job（或并入 build job） |
+| `docs/PROBLEMS.md` | 214/215 关闭 + 本轮新增清零 |
+| `docs/ACCEPTANCE-M5.md`（新） | M5 验收自检（体例沿用 ACCEPTANCE-M4） |
+
+### 完成判据
+
+1. **27 插件全部过 harness**（全量 `go test ./test/harness -count=1` 绿，含 18 个新插件用例）；
+2. **SBOM 生成**：一条 recipe 产出 SBOM 文件（覆盖 Go / Node / Python 三侧依赖），CI 可复现；
+3. **问题清单清零**：PROBLEMS 无 open 项（仅保留明确 deferral 与「CPU 指令全机器」未验项）；
+4. 三份 docs 成文且示例命令可复制执行；
+5. CI 五 job（原四 + 打包/SBOM）全绿；
+6. `docs/ACCEPTANCE-M5.md` 成文，§18 M5 行三项逐条对齐。
+
+---
+
+## 10. 验收命令总表（每段完成后 + 最终）
+
+| 命令 | 覆盖 | 频率 |
+|---|---|---|
+| `just build` | vet + compile + `go test -race ./...`（含全量 harness） | 每段 |
+| `just validate-all` | 三正例路径（禁用无路径 `octctl validate --release`，那是 0 文件假绿） | 每段 |
+| `just sdk-check` | SDK 三端对齐 | 段 A/B/C/D–G 涉及 SDK 时 |
+| `just ui-check` | 行数/色值/CSP/token/生成一致性 | 每段 |
+| `just gen` + `git diff \| sha256sum` 前后比对 | 生成物零漂移 | 每段 |
+| `just kernelpurity` | 内核硬编码/绝对路径禁令（段 0 落地） | 每段 |
+| `octctl validate plugins/<id>/manifest.json --release` | 单插件发布规则 | 每插件 |
+| `just dist` | electron-builder 产物 | 段 B、H |
+| `just sbom` | SBOM 产物 | 段 H |
+
+**环境例外条款**（沿用 M4，本机红一律以 CI 为准、不停手）：`TestColdStartP50`、`oversize-py` 饥饿、`TestDocConvertFlow` 冷缓存；仅「编译错误」或「不在清单内的逻辑/契约/数据断言失败」才停手上报。
+
+---
+
+## 11. 段间裁决停点
+
+| 停点 | 时机 | 需要拍板的事 |
+|---|---|---|
+| 停点 1 | 段 0 完成 | 214 走「删声明」还是「warn 降级」；kernelpurity 检查清单范围 |
+| 停点 2 | 段 A 完成 | octx 格式定稿（裁决 2/3/4）是否与实现一致 |
+| 停点 3 | 段 B 完成 | 安装器形态与签名 deferral 是否认可 |
+| 停点 4 | 段 D 完成 | 插件迁移用例密度（≥2 是否够）与 e2e 冒烟口径 |
+| 停点 5 | 段 G 完成 | 真实推理复验结论（本机能否覆盖，哪些挂全机器） |
+| 停点 6 | 段 H 收口 | M5 验收签字 |

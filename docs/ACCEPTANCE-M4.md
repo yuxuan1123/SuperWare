@@ -2,7 +2,7 @@
 
 > 依据：§18 里程碑表 M4 行；PLAN-M4 A–H 段完成判据；§16 插件功能规格；§7/§8/§9/§10/§13.2。
 > 口径：验收命令全部本机 Windows 实测；CI 四 job 走 GitHub 托管 windows-latest（2026-12-03 裁决）。
-> 状态：**本文档为 M4 收口前置交付物，不等价于「M4 已完成」宣告；M4 收口由用户裁决。**
+> 状态：**M4 已完成（2026-12-07，验收签字）。** 收口 commit `0fa87e1`（H 段报验入库 + data-convert xls 边去重）+ 回填 `832ce4d`（CI run 回填）；远端 = 本地，CI 两轮四 job 全绿。收口记录见 §11。
 > M4 commit 链（新→旧）：`6fba90a`(U) → `c1b8a3a`(H5) → `1e8408e`(H4) → `fb5d88e`(H1) →
 > `98cf1c2`(ci-hosted) → `48f9724`(CI 托管) → `278ffea`(h-fix-c) → `0417ec9`(G) →
 > `49299b6`(F) → `3add1fc`(E) → `4abfa95`(D) → `546c429`(C) → `049e909`(B) → `cfb1812`(A)。
@@ -168,7 +168,7 @@
 ## 10. H 段报验（2026-12-07，只落盘未提交）
 
 > 依据：PLAN-M4 §8 完成判据；§18 M4 行。基线 HEAD = 远端 `b8ded85`（`git ls-remote` 实读；`git fetch` 后本地 `origin/main` 已同步，此前停在 `6fba90a` 系 push 未回写跟踪 ref，不代表未推）。
-> 性质：**本节为 H 段报验，不等价于「M4 已完成」宣告**；M4 收口由用户裁决。本节随 M4 收口 commit 入库（报验阶段曾只落盘未提交，见 §10.7）。
+> 性质：**本节为 H 段报验存档**（报验时不等价于「M4 已完成」宣告）；该报验已于 2026-12-07 由验收方签字通过，M4 达成，收口记录见 §11。本节随 M4 收口 commit 入库（报验阶段曾只落盘未提交，见 §10.7）。
 > 相对 2026-12-03 版的增量：D 方案（进程型 backend 调用隧道，commit `b8ded85`）落地，F 段主判据从 fixture 改判为真实插件集链路；判据 ①–③ 结论未变，证据按 2026-12-07 复测重列。
 
 ### 10.1 PLAN-M4 §8 完成判据（逐条）
@@ -254,4 +254,15 @@
 
 **发现 2/3（P4/M5，不阻塞）**：三插件同格式自环 22 条导致启动 warn 噪声；`CallProcessBackend` 的 ctx 超时（`request_timeout_ms`）与 `Ensure` 冷启动（`coldStartMs`）共用预算。均登记 PROBLEMS 挂 M5。
 
-**本节随 M4 收口 commit 入库**；M4 是否完成由用户裁决。
+**本节随 M4 收口 commit 入库**；M4 已于 2026-12-07 完成，见 §11。
+
+## 11. M4 收口记录（2026-12-07，验收签字）
+
+| 项 | 内容 |
+| --- | --- |
+| 验收结论 | **M4 通过**（验收方签字，2026-12-07）。判据载体 = §1 §18 M4 行三项 + §2 A–H 段 + §10 H 段报验 + 本轮独立实测（`TestTranslateRealChainHyMt` 含并发不串帧、conversions 单测、data-convert `--release` PASS、`graph.edges` 34→30 重复 0） |
+| 收口 commit | `0fa87e1` M4 收口（H 段报验入库 + data-convert xls 边声明去重 P3）→ `832ce4d` §10.4 CI run 回填 |
+| 远端状态 | `git ls-remote` 实读 = 本地 HEAD，无待推 |
+| CI | 两轮四 job（build/verify/contract/ui）均 success |
+| 遗留 | PROBLEMS 214（同格式自环 warn 噪声）、215（ensure/infer 共用超时预算）挂 M5；kernelpurity 工具与白名单清理挂 M5（PROBLEMS 211）；§9 未验项（真实译文/真实 OCR 链）挂 CPU 指令全机器 |
+| 下一阶段 | M5 分发与全量迁移（§18 M5 行），交接见 `docs/HANDOFF-M5.md`、计划见 `docs/PLAN-M5.md` |
