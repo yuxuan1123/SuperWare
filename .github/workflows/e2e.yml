@@ -83,6 +83,10 @@ jobs:
       - name: SDK migration static check
         run: just sdk-check
 
+      # 内核纯净度静态检查（PROBLEMS 211 / PLAN-M5 段 0）：禁插件 id 字面量 + 禁绝对路径字面量
+      - name: Kernel purity static check
+        run: just kernelpurity
+
   contract:
     runs-on: windows-latest
     env:

@@ -70,8 +70,38 @@ func (m *Manager) defaultModelOf(pluginID, backend string) string {
 	return first
 }
 
+// ensureMargin 是 ensure 预算在 coldStartMs 之上的余量（进程拉起 + 就绪
+// 握手 + 宿主调度抖动）。PROBLEMS 215：原实现让 Ensure 与 infer 共用
+// request_timeout_ms，接真实推理时「冷启动 15s + 推理耗时」必顶穿 30s。
+const ensureMargin = 5 * time.Second
+
+// coldStartOf 取模型声明的冷启动预算（coldStartMs）。未声明或未找到模型时
+// 返回 0，调用方按「与 infer 同预算」的旧口径兜底。
+func (m *Manager) coldStartOf(pluginID, backend, modelID string) time.Duration {
+	m.mu.Lock()
+	var decls []ProvidedModel
+	if p := m.plugins[pluginID]; p != nil {
+		decls = p.Manifest.ProvidesModels
+	}
+	m.mu.Unlock()
+	for _, pm := range decls {
+		if pm.ID != modelID || strings.TrimSpace(pm.Backend) != backend {
+			continue
+		}
+		if pm.ColdStartMs > 0 {
+			return time.Duration(pm.ColdStartMs) * time.Millisecond
+		}
+		return 0
+	}
+	return 0
+}
+
 // CallProcessBackend 经 ensurer infer 隧道调用进程型 backend（错误语义见
 // 文件头）。timeoutMs<=0 时取插件 manifest 的 request_timeout_ms。
+//
+// 超时预算（PROBLEMS 215，M5 段 0）：ensure 与 infer 分账——
+// ensure 用 coldStartMs + ensureMargin（缺声明时退化为 infer 预算），
+// infer 用 request_timeout_ms。两者互不挤占。
 func (m *Manager) CallProcessBackend(pluginID, backend, method string,
 	params json.RawMessage, timeoutMs int64) (json.RawMessage, *errs.Error) {
 	modelID := m.defaultModelOf(pluginID, backend)
@@ -92,14 +122,23 @@ func (m *Manager) CallProcessBackend(pluginID, backend, method string,
 		}
 	}
 	timeout := time.Duration(timeoutMs) * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
 
 	// 未 ensure 自动 ensure（进程型 ensurer 内 acquire 帧幂等）。
-	if err := m.ens.Ensure(ctx, modelID); err != nil {
+	// ensure 独立预算：冷启动可能远长于单次推理超时。
+	ensureBudget := m.coldStartOf(pluginID, backend, modelID) + ensureMargin
+	if ensureBudget <= ensureMargin {
+		ensureBudget = timeout // 未声明 coldStartMs：沿用 infer 预算（旧口径）
+	}
+	ensureCtx, cancelEnsure := context.WithTimeout(context.Background(), ensureBudget)
+	err := m.ens.Ensure(ensureCtx, modelID)
+	cancelEnsure()
+	if err != nil {
 		return nil, errs.ModelNotReady(fmt.Sprintf("%s（ensure %s 失败: %v）", pluginID, modelID, err))
 	}
-	res, ee := m.ens.BackendCall(ctx, backend, method, params, timeout)
+
+	inferCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	res, ee := m.ens.BackendCall(inferCtx, backend, method, params, timeout)
 	if ee != nil {
 		return nil, ee
 	}

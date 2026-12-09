@@ -59,7 +59,11 @@
 - 模型 provider 3 个：opus-mt-server、sherpa-onnx、moss-tts-onnx
 - overlay 2 个：colorpicker_overlay、translate_overlay
 
-> **计数口径（裁决点 1）**：§18 M5 行写「剩余 19 个插件」= 27 − 8（M4 行只列 8 个核心插件）。M4 实际同时交付第 9 个 hy-mt-server，故真实待迁移 = **18**。27 是 §16 总数（14 app + 6 tool + 5 provider + 2 overlay），不受口径影响。
+> **计数口径（裁决点 1，2026-12-09 复核）**：三套数字必须分开说——
+> ① §16 规格 = **27**（14 app + 6 tool + 5 provider + 2 overlay）；
+> ② 1.0 老项目 `plugins/` 实有 **28** 个目录（`D:\Project\ElectronProject\OctPlugins\plugins`，比 §16 多一个 `netwatch`）；
+> ③ §18 M5 行写「剩余 19 个」= 27 − 8（M4 行只列 8 个核心插件），但 M4 实际同时交付第 9 个 hy-mt-server，故 §16 范围内真实待迁移 = **18**。
+> **netwatch 待拍板**：`plugins/netwatch`（1.0 实存，不在 §16）——app/Node、`load_mode=always`、permissions `[network]`、1 command（`/net`）+ 5 functions（`status/events/set_gateway/ping_now/clear`），语义 = 网关连通状态与最近断连记录。纳入则 M5 目标 **19**（27 + netwatch），不纳入则 **18** 并在 §18 行注明「netwatch 不在 §16 规格，M5 不迁」。裁决前不计入批次。
 
 ### 2.2 内核能力面（`kernel/internal/`，17 个包 / 103 个 .go）
 
@@ -121,7 +125,7 @@
 | octctl `pack` | 无 | 见 A | A |
 | octctl `migrate` | 无 | 1.0 manifest/目录 → 2.0 结构 | C |
 | octctl `validate` / `graph` | 有 | 无 | — |
-| 剩余 19（实为 18）插件 | 9/27 | 18 个插件 + 各自 harness 用例 | D/E/F/G |
+| 剩余 19（§16 范围内实为 18；含 netwatch 则 19）插件 | 9/27 | 18 个 §16 插件 + 各自 harness 用例；netwatch 待拍板 | D/E/F/G |
 | docs | 有 M0–M4 验收/计划/问题文档 + `REFERENCE.md`（gen 产物） | 用户手册、插件开发指南、迁移指南、分发说明 | H |
 | SBOM 生成 | 无（仅文档提及） | 工具选型 + 产物 + CI | H |
 | 问题清单清零 | PROBLEMS 214/215 挂 M5；210–213 已关闭 | 214/215 关闭 + 本轮新增项清零 | 0 + H |
@@ -133,7 +137,7 @@
 
 | # | 裁决点 | 建议 | 影响面 |
 |---|---|---|---|
-| 1 | 插件计数口径：§18 写「剩余 19」，实为 18 | 按 **18** 执行，§18 行加注说明（27−8 的算式未扣 hy-mt-server） | 验收判据文字 |
+| 1 | 插件计数口径：§18 写「剩余 19」，§16 范围内实为 18；1.0 另有 netwatch（第 28 个，不在 §16） | 按 §16 的 **18** 执行；netwatch 单独裁决（纳入则 19 并补 §16 规格，不纳入则在 §18 行注明） | 验收判据文字 + 批次划分 |
 | 2 | octx 格式细节：zip 结构、`manifest.json` 位置、是否含 `ui/`、是否含二进制产物 | 顶层 `manifest.json` + `files/` + 可选 `ui/`；不含构建产物（构建期生成） | A 段全部 |
 | 3 | octx 完整性校验强度：仅 `contentSha256`（= manifest.json sha256，G 段口径）还是整包 sha256 + 签名 | 首版 = 整包 sha256 + manifest hash 双校验，签名留 deferral（无证书） | A 段 |
 | 4 | 回滚语义：保留 N 个历史版本？数据区是否回滚？registry 是否留版本历史 | 保留最近 2 版；**数据区不回滚**（避免误删用户数据）；registry 增 `versions[]` | A 段 |

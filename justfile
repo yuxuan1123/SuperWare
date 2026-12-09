@@ -11,11 +11,14 @@ default:
     @just --list
 
 # 从 schema/ 单源重新生成协议产物（幂等；生成物勿手改，CI 以 git diff --exit-code 校验一致）
+# 末行：子窗桥分发件（§12.3 方式 2）resources/oct-frame.js 由 sdk/js-frame/ 单源复制，
+# 消除 M4 登记的双源漂移风险（PROBLEMS「U 类 oct-frame.js 复制分发」）。
 gen:
     go run ./tools/protogen all
     go run ./tools/tokengen all
     go run ./tools/sectionsgen all
     go run ./tools/icongen all
+    copy sdk\js-frame\oct-frame.js resources\oct-frame.js /Y
 
 # 设计令牌一致性检查（§12.8 单源：tokens.ts/plugin.css 与 ui-tokens.json 比对，CI 用）
 ui-check-tokens:
@@ -34,6 +37,12 @@ ui-check-icons:
 # sectionsgen check 与 icongen check）+ tokengen 令牌一致。
 ui-check: ui-check-tokens ui-check-sections ui-check-icons
     go run ./tools/uicheck
+
+# 内核纯净度静态检查（PROBLEMS 211 / PLAN-M5 段 0）：内核源码禁插件 id 字面量
+# （身份须由 manifest backend.kind / providesModels 声明驱动）+ 禁绝对路径字面量。
+# 白名单：行级 `// purity:allow <理由>`，文件级见 tools/kernelpurity/main.go allowFiles。
+kernelpurity:
+    go run ./tools/kernelpurity
 
 # 全套构建门禁（§4.4）：vet + 编译 + race 测试
 # 注意：本机缺 gcc 时 -race 不可跑，CI 自托管 runner 需预装 mingw（见 docs/PROBLEMS.md）

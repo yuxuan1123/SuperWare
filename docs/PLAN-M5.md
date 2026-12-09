@@ -59,6 +59,21 @@
 5. oct-frame 双源一致性检查进 `ui-check` 或 `gen` 校验，`just gen` 后零漂移；
 6. `just build` / `just ui-check` / `just validate-all` 全绿。
 
+### 段 0 执行记录（2026-12-09）
+
+| 项 | 结论 | 证据 |
+|---|---|---|
+| 214 自环 warn | **按「warn 降级」落地（未删声明）** | `conversions/registry.go`：`from/to` 任一侧 >1 格式时自环对静默跳过（笛卡尔展开的结构性产物），单格式自环仍 warn；`TestBuildEdgesSetStyleSelfLoopSilent` 锁两侧语义（16 对 → 12 边、warn 仅 1 条） |
+| 215 超时预算 | **ensure / infer 分账** | `lifecycle/backend_call.go`：`coldStartOf()` 取模型声明 `coldStartMs`，ensure = coldStartMs + `ensureMargin`(5s)（缺声明退化旧口径），infer = `request_timeout_ms`，两条 ctx 独立；`TestCallProcessBackendBudgetSplit`（两 deadline 差 ≈10s）、`TestColdStartOf` |
+| 211 kernelpurity | **工具落地 + CI 接线** | `tools/kernelpurity/main.go`（KP001 插件 id 字面量 / KP002 绝对路径字面量，AST 扫字符串字面量，跳过注释与 `_test.go`，行级 `// purity:allow`）；`just kernelpurity` → **PASS 74 文件 0 违规**；负例自测注入 `"hy-mt-server"` + `"D:/models/x.gguf"` 命中 2 条后清理复跑 PASS；`.github/workflows/e2e.yml` verify job 增 step |
+| oct-frame 双源 | **单源化（gen 生成）** | `justfile` gen 末步 `copy sdk\js-frame\oct-frame.js resources\oct-frame.js /Y`，纳入既有「gen 后零漂移」门禁；`gen` 前后 `git diff \| sha256sum` 一致 |
+
+**数字回源**：三插件退化自环实为 **20 对**（data 5 + image 5 + media 10），原 PROBLEMS 记「22 条」不实（hy-mt-server 的 `txt→txt` 带 `requiresCapability: translate`，属能力边不告警）。已回写 PROBLEMS 214。
+
+**门禁**（本机 2026-12-09）：`just build` 中 3 项环境性红——`TestColdStartP50`（P50 309.6ms vs 预算 100ms）、`TestContractMatrix/deps-py`（py 依赖安装期握手窗口）、`TestDocConvertFlow`（uv 冷缓存期 `plugin.start` 10s 窗口），三项**单跑均 PASS**（deps-py 89.7s / DocConvertFlow 188.3s，另 HEAD 对照 211.3s PASS 证非回归）；`just ui-check` 7/7、`just validate-all` 3 文件 0 error 0 warning、`just sdk-check` 78.0s ok、`just kernelpurity` PASS、`just gen` 零漂移。
+
+**停点 1 待确认**：① 214 选「warn 降级」而非「删声明」——删声明需把集合式边拆成 62 条显式边对象（data 12 + image 8 + media 42），manifest 可读性崩坏；② kernelpurity 当前两条规则（KP001/KP002），是否需扩展（如禁 `os.Getenv` 白名单外的 OCT_* 读取、禁 `runtime.GOOS` 之外的平台分支）。
+
 ---
 
 ## 2. 段 A：octx 格式 + 打包 + 安装解包 + 回滚

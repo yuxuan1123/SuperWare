@@ -9,6 +9,8 @@ package conversions
 //   - 边分类：cap=="" 且 from!=to → 纯工具边；cap!="" 且 from!=to → 复合边；
 //     cap!="" 且 from==to → 能力边（原地，不进 BFS）；
 //     cap=="" 且 from==to → 退化自环，跳过并 warn；
+//     （集合式声明例外：from/to 任一侧多于一个格式时，自环对是笛卡尔展开的
+//     结构性产物而非笔误——静默跳过不告警，见 M5 段 0 / PROBLEMS 214）
 //   - costMs：显式正值优先；缺省/≤0 用 EstimateCostMs（含基价 200）；
 //   - 空格式（归一化后）跳过并 warn。
 
@@ -63,7 +65,10 @@ func BuildEdges(decls []PluginDecl, warn func(format string, args ...any)) []Edg
 						typ = EdgeCapability
 					default:
 						// 无能力且 from==to：退化自环，不产生可达性（§10.2）。
-						if warn != nil {
+						// 集合式声明（任一侧 >1 格式）的自环对是笛卡尔展开的
+						// 结构性产物（如 data-convert 的 4 格式互转集），静默
+						// 跳过；单格式自环才视为声明笔误并告警（PROBLEMS 214）。
+						if warn != nil && len(c.From) == 1 && len(c.To) == 1 {
 							warn("插件 %s 的 conversions 边 %s→%s 无能力且格式不变（退化自环），跳过", d.ID, from, to)
 						}
 						continue

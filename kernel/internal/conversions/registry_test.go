@@ -93,3 +93,32 @@ func TestBuildEdgesRebuildOnPluginRemove(t *testing.T) {
 		t.Fatalf("可达集 = %v", got)
 	}
 }
+
+// TestBuildEdgesSetStyleSelfLoopSilent 锁 PROBLEMS 214 的降级口径：
+// 集合式声明（任一侧 >1 格式）产生的自环对是笛卡尔展开的结构性产物，
+// 静默跳过不告警；单格式自环仍告警（视为声明笔误）。
+func TestBuildEdgesSetStyleSelfLoopSilent(t *testing.T) {
+	var warns []string
+	edges := BuildEdges([]PluginDecl{{
+		ID: "data-convert",
+		Conversions: []ConvDecl{
+			// 4 格式互转集：展开 16 对，其中 4 对自环应静默丢弃。
+			{From: []string{"json", "yaml", "csv", "txt"}, To: []string{"json", "yaml", "csv", "txt"},
+				Method: "convert", CostMs: 400},
+			// 单格式自环：真笔误，仍须告警。
+			{From: []string{"pdf"}, To: []string{"pdf"}, Method: "convert", CostMs: 100},
+		},
+	}}, func(f string, a ...any) { warns = append(warns, f) })
+
+	if len(edges) != 12 {
+		t.Fatalf("边数 = %d（应 12：16 对减 4 自环）", len(edges))
+	}
+	for _, e := range edges {
+		if e.From == e.To {
+			t.Fatalf("不应存在自环边: %s→%s", e.From, e.To)
+		}
+	}
+	if len(warns) != 1 {
+		t.Fatalf("warn 数 = %d（仅单格式自环一条）: %v", len(warns), warns)
+	}
+}
