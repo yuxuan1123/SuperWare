@@ -61,14 +61,14 @@
 
 > **计数口径（裁决点 1）**：§18 M5 行写「剩余 19 个插件」= 27 − 8（M4 行只列 8 个核心插件）。M4 实际同时交付第 9 个 hy-mt-server，故真实待迁移 = **18**。27 是 §16 总数（14 app + 6 tool + 5 provider + 2 overlay），不受口径影响。
 
-### 2.2 内核能力面（`kernel/internal/`，112 个 .go）
+### 2.2 内核能力面（`kernel/internal/`，17 个包 / 103 个 .go）
 
 | 包 | M4 后形态 | M5 缺口 |
 |---|---|---|
 | `lifecycle` | 进程生命周期、依赖、manifest 校验、`backend_call.go` infer 隧道、`hostpanels_install.go`（import/remove/settings/hotkeys）、`procbackend.go` 声明化 | **octx 解包/校验**（现为文件拷贝版，见 `hostpanels_install.go:31` 注释）、**版本回滚**（registry 只有当前 `version`，无版本历史） |
 | `models` / `resources` | `providesModels` 聚合、进程型 ensurer（ready/acquire/release/infer）、mock ensurer | 真实推理路径未跑通（stub only）；215 超时预算 |
 | `conversions` | 图边构建、BFS 最短路、能力边/复合边 | 自环 warn 降级（214） |
-| `registry` / `perms` / `datach` / `transport` / `validate` / `watch` / `ipc` / `jobobj` / `runtime` / `logx` / `config` / `app` | M1–M4 已落地 | 无结构缺口 |
+| `registry` / `perms` / `datach` / `transport` / `validate` / `watch` / `ipc` / `jobobj` / `runtime` / `logx` / `config` / `app` / `errs` | M1–M4 已落地 | 无结构缺口 |
 
 ### 2.3 宿主与 UI（`ui/`，Electron + React）
 
