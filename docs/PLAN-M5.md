@@ -72,6 +72,8 @@
 
 **门禁**（本机 2026-12-09）：`just build` 中 3 项环境性红——`TestColdStartP50`（P50 309.6ms vs 预算 100ms）、`TestContractMatrix/deps-py`（py 依赖安装期握手窗口）、`TestDocConvertFlow`（uv 冷缓存期 `plugin.start` 10s 窗口），三项**单跑均 PASS**（deps-py 89.7s / DocConvertFlow 188.3s，另 HEAD 对照 211.3s PASS 证非回归）；`just ui-check` 7/7、`just validate-all` 3 文件 0 error 0 warning、`just sdk-check` 78.0s ok、`just kernelpurity` PASS、`just gen` 零漂移。
 
+**补测（同日复跑，soffice 环境定位）**：`TestDocConvertFlow` 在本机复现为间歇性失败（`gate.execute_command` / `E_PLUGIN_STATE`，一次挂起 >6min）；设 `OCT_SOFFICE_PATH=<LibreOffice>\program\soffice.com` 后单跑 PASS（213.3s），全量 harness 复跑 419.4s 且**仅 `TestColdStartP50` 红**（deps-py / DocConvertFlow 均绿）。根因疑为 `find_soffice()` 在本机解析到 GUI launcher 时 gate 代生的 stdio/退出时序不稳定，详见 PROBLEMS 对应条目（修复待裁，归 M5 段 D 前处理）。
+
 **停点 1 待确认**：① 214 选「warn 降级」而非「删声明」——删声明需把集合式边拆成 62 条显式边对象（data 12 + image 8 + media 42），manifest 可读性崩坏；② kernelpurity 当前两条规则（KP001/KP002），是否需扩展（如禁 `os.Getenv` 白名单外的 OCT_* 读取、禁 `runtime.GOOS` 之外的平台分支）。
 
 **CI 回填**（`da82493`，2026-12-09）：四 job 全 success——build 186s（[48223612887](https://github.com/yuxuan1123/SuperWare/actions/runs/48223612887)）/ verify 98s、contract 234s、ui 50s（[48223612975](https://github.com/yuxuan1123/SuperWare/actions/runs/48223612975)）。前一轮 `f2b1ac2`（纯文档）的 contract job 在 step 8 挂 46 分钟后被超时终止，本轮同用例 234s 通过 → 判定 CI 侧瞬时卡顿，非代码问题。
