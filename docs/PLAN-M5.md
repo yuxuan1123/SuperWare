@@ -74,6 +74,8 @@
 
 **停点 1 待确认**：① 214 选「warn 降级」而非「删声明」——删声明需把集合式边拆成 62 条显式边对象（data 12 + image 8 + media 42），manifest 可读性崩坏；② kernelpurity 当前两条规则（KP001/KP002），是否需扩展（如禁 `os.Getenv` 白名单外的 OCT_* 读取、禁 `runtime.GOOS` 之外的平台分支）。
 
+**CI 回填**（`da82493`，2026-12-09）：四 job 全 success——build 186s（[48223612887](https://github.com/yuxuan1123/SuperWare/actions/runs/48223612887)）/ verify 98s、contract 234s、ui 50s（[48223612975](https://github.com/yuxuan1123/SuperWare/actions/runs/48223612975)）。前一轮 `f2b1ac2`（纯文档）的 contract job 在 step 8 挂 46 分钟后被超时终止，本轮同用例 234s 通过 → 判定 CI 侧瞬时卡顿，非代码问题。
+
 ---
 
 ## 2. 段 A：octx 格式 + 打包 + 安装解包 + 回滚
