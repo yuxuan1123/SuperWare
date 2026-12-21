@@ -4,6 +4,8 @@
 packages:
   - "."
 # pnpm 12 默认 ignore-scripts，electron postinstall 需 onlyBuiltDependencies 放行
-onlyBuiltDependencies:
-  - electron
-
+# electron-winstaller：electron-builder 的 Squirrel 依赖 postinstall（本段只打 nsis/portable，
+# 但 pnpm 要求放行否则整个 install 中断）
+allowBuilds:
+  electron: true
+  electron-winstaller: true

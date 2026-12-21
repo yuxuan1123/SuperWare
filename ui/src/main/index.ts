@@ -34,10 +34,10 @@ function resolveOctdPath(): string {
   return join(__dirname, '..', '..', '..', 'build', 'kernel', 'octd.exe')
 }
 
-/** 项目根（--root）：打包态 userData；开发态仓库根（plugins/ state/ resources/）。 */
+/** 项目根（--root）：打包态 resourcesPath（含 kernel/ plugins/ resources/）；开发态仓库根。 */
 function resolveRoot(): string {
   if (process.env['OCT_ROOT']) return process.env['OCT_ROOT']
-  if (app.isPackaged) return app.getPath('userData')
+  if (app.isPackaged) return process.resourcesPath // 打包态：含 kernel/ plugins/ resources/（SPEC §11.2）
   return join(__dirname, '..', '..', '..')
 }
 

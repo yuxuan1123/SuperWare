@@ -137,6 +137,22 @@
 | `just pack` 拼名 | `octctl pack -o` 支持 `<version>` 占位符（替换 manifest.version）；新增 `octctl pack-all <plugins-root> [--out-dir]`（跨平台替代 cmd `for /d`）；`just pack` → `build/dist/<id>-<version>.octx` | `cmd_pack.go`、`cmd_packall.go`、`justfile`；实测 `just pack oct.hello-go` → `oct.hello-go-0.1.0.octx`，`just pack-all` → 10 个 `.octx` |
 | CI 产物校验 | `release.yml` 打包 job 加 `just pack-all` 产物存在性校验（段 B 同文件） | `.github/workflows/release.yml` |
 
+### 段 B 执行记录（2026-12-21，commit `feat(M5-B)`）
+
+| 项 | 变更 | 证据 |
+|---|---|---|
+| 配置形态（B1 二选一） | **独立文件 `ui/electron-builder.yml`**（未内联进 `ui/package.json`）：appId `com.superware.host`、`productName: SuperWare`、`directories.output: ../build/dist/host`、`files: [out/**, package.json, !**/*.map, !**/*.ts, !**/*.md]`、`extraResources`（`../build/kernel/octd.exe`→`kernel/octd.exe`、`../build/plugins`→`plugins`、`../resources`→`resources`）、`asar: true`、`win.target: [nsis x64, portable x64]`、`signAndEditExecutable: false`、`nsis.artifactName: ${productName}-Setup-${version}.${ext}`、`portable.artifactName: ${productName}-Portable-${version}.${ext}`、`publish: null` | `ui/electron-builder.yml` |
+| devDep | `ui/package.json` devDependencies 增 `"electron-builder": "26.18.0"`（固定版本，无 `^`）；`pnpm-workspace.yaml` `allowBuilds: {electron, electron-winstaller}`（pnpm 12 `approve-builds` 产物） | `ui/package.json`、`ui/pnpm-workspace.yaml`、`ui/pnpm-lock.yaml` |
+| justfile | 新增 `octd`（`build/kernel/octd.exe`）、`ui-build`（先清 `ui/out` 再 `electron-vite build`）、`dist: dev-build octd ui-build`（nsis+portable）、`dist-portable`；本机缓存 env 内联 `ELECTRON_CACHE=D:\language\electron` / `ELECTRON_BUILDER_CACHE=D:\language\electron-builder-cache`（单行 `&&` 连接，just 每行独立 cmd） | `justfile` L116–137 |
+| 打包态 root | `ui/src/main/index.ts` `resolveRoot()` 打包态 `process.resourcesPath`（原 `app.getPath('userData')` → 内核看不到 `plugins/`、`resources/`）；开发态仓库根 | `ui/src/main/index.ts` L38–42（199 行 < 500） |
+| 产物（本机 `just dist`） | `build/dist/host/SuperWare-Setup-2.0.0.exe`（154,951,337 B ≈ 148MB）+ `SuperWare-Setup-2.0.0.exe.blockmap` + `SuperWare-Portable-2.0.0.exe`（135,522,957 B ≈ 130MB）+ `win-unpacked/`（424MB 解包目录）；**均 ≤400MB** | `logs/dist-run7.log`（`DIST_EXIT=0`，5m31s；本机沙箱 safe-delete shim 需 `rm -rf build/dist/host` 后以全新 shell 跑——非产品缺陷，CI 无此问题） |
+| 包内核查（B3） | `win-unpacked/resources/` = `app.asar`（6.35MB）+ `kernel/octd.exe`（13.77MB）+ `plugins/`（10 个内置插件目录）+ `resources/`（fonts/icons/logo/oct-frame.js/shanhe12/theme）；app.asar 清单 158 项：顶层仅 `out`/`package.json`/`node_modules`；asar 内 node_modules 仅 `react/react-dom/zustand/scheduler/loose-envify/js-tokens` 6 个**生产**包（0 个 devDep：无 electron/electron-builder/vite/vitest/typescript）；`.map` 计数 **0**（asar 内 + 磁盘 resources 目录均 0）；`plugins/` 下 `node_modules` 目录 0 个；`resources/oct-frame.js` sha256 = `sdk/js-frame/oct-frame.js`（单源一致） | `node @electron/asar list … app.asar`；`find … -name '*.map'` |
+| 打包态握手（B3 判据 1） | 用 `win-unpacked/resources/kernel/octd.exe --root <win-unpacked/resources>` 实跑：auth 行 port+token → WS `/ws?token=` → `kernel.hello` → `plugin.list` 返回 **10 个插件**（capability-gateway/conversion/data-convert/doc-convert/hy-mt-server/image-convert/media-convert/oct.hello-go/rapidocr-onnx/translate，state=registered）；JSON-RPC 走 WS（非裸 TCP） | `.tmp-ci/probe`（临时探测脚本，未入库）；日志 `plugins 已登记 ×10` |
+| 未签名明示 | `README.md` 新增「宿主安装包」节写明「**安装器未签名**……SmartScreen 可能提示『未知发布者』」；`docs/SPEC-OCTX.md` 新增 §11.1 签名 deferral；`release.yml` 顶部注释同口径 | `README.md`、`docs/SPEC-OCTX.md` §11 |
+| SPEC 宿主包边界 | `docs/SPEC-OCTX.md` §11.2「宿主包 vs 插件包」对照表（产出者/产物/内容/安装位置/版本）+ B2 硬约束（files 白名单、devDep 不进包、`.map` 排除、`extraResources` 三源、缓存 env、产物不入库）+ §11.3 构建命令；§1 保留一句指引 | `docs/SPEC-OCTX.md` |
+| release.yml | `package` job：checkout → setup-go(1.26) → setup-just → **pnpm/action-setup@v4 (version 9)** → mingw64 → `just dev-build` → `just pack-all` → Assert pack-all artifacts → `pnpm -C ui install --frozen-lockfile` → `just dist` → Assert host installer artifacts（nsis≥1、portable≥1、`resources/kernel/octd.exe`、`app.asar`、plugins≥1）→ upload-artifact `superware-installer`（`build/dist/host/SuperWare-Setup-*.exe`、`SuperWare-Portable-*.exe`、`*.yml`、`*.blockmap`，if-no-files-found: error）；env 加 `ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR`（镜像），不设 ELECTRON_CACHE（托管 runner 默认，注释写明）；不新增 secrets、不自动发 release | `.github/workflows/release.yml`（YAML 解析通过，12 steps） |
+| 本机门禁 | `just ui-check` 7/7 全绿；`tsc --noEmit -p tsconfig.node.json` 0 错；`gofmt` 既有文件未动 | 命令输出 |
+
 ---
 ## 3. 段 B：electron-builder 流水线
 

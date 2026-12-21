@@ -23,9 +23,14 @@ jobs:
     env:
       # go.mod 基线 1.26；local 不触发网络下载工具链。
       # 托管 runner 无 D 盘：缓存一律用 runner 默认路径（勿改回 D:\language）。
+      # 注意：本 workflow 不设 ELECTRON_CACHE / ELECTRON_BUILDER_CACHE——本机经 justfile
+      # 把它们指向 D:\language（禁落 C 盘），托管 runner 走其默认缓存目录即可。
       GOTOOLCHAIN: local
       GOFLAGS: -mod=readonly
       OCT_ENSURER_STUB: "1"
+      # 镜像与 justfile 本机口径一致（CI 只多这两项；本机 electron-builder 走 justfile 内联 env）。
+      ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+      ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
     steps:
       - uses: actions/checkout@v4
 
@@ -36,6 +41,11 @@ jobs:
 
       - name: Install just
         uses: extractions/setup-just@v2
+
+      # pnpm 与 e2e/ui job 同口径（lockfileVersion 9.0 需要 pnpm 9.x；托管 runner 已预装 Node）。
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
 
       - name: Ensure mingw64 (cgo for octd / Go plugin builds)
         shell: pwsh
@@ -55,9 +65,7 @@ jobs:
 
       # 段 A 收口：pack-all 产物存在性校验（每个 build/plugins/<id> 必须产出对应 .octx）
       - name: Verify plugin packages (pack-all)
-        shell: pwsh
         run: just pack-all
-        # 存在性断言在下一条 step：build/dist 下 .octx 数 = build/plugins 下插件目录数
       - name: Assert pack-all artifacts exist
         shell: pwsh
         run: |
@@ -73,13 +81,33 @@ jobs:
       - name: Build host installer (electron-builder nsis + portable)
         run: just dist
 
+      # 产物核对（B3：nsis + portable 各一 + 结构字段齐全才上传）
+      - name: Assert host installer artifacts exist
+        shell: pwsh
+        run: |
+          $hostDir = "build\dist\host"
+          $nsis = Get-ChildItem $hostDir -Filter "SuperWare-Setup-*.exe" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notlike "*__uninstaller*" }
+          $portable = Get-ChildItem $hostDir -Filter "SuperWare-Portable-*.exe" -ErrorAction SilentlyContinue
+          $octd = Test-Path (Join-Path $hostDir "win-unpacked\resources\kernel\octd.exe")
+          $asar = Test-Path (Join-Path $hostDir "win-unpacked\resources\app.asar")
+          $plugins = Get-ChildItem (Join-Path $hostDir "win-unpacked\resources\plugins") -Directory -ErrorAction SilentlyContinue |
+            Measure-Object | Select-Object -ExpandProperty Count
+          Write-Host "nsis=$($nsis.Count) portable=$($portable.Count) octd=$octd asar=$asar plugins=$plugins"
+          if ($nsis.Count -lt 1) { throw "nsis installer missing" }
+          if ($portable.Count -lt 1) { throw "portable exe missing" }
+          if (-not $octd) { throw "resources/kernel/octd.exe missing" }
+          if (-not $asar) { throw "resources/app.asar missing" }
+          if ($plugins -lt 1) { throw "bundled plugins missing" }
+
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:
           name: superware-installer
           path: |
-            build/dist/*.exe
-            build/dist/*.yml
-            build/dist/*.blockmap
+            build/dist/host/SuperWare-Setup-*.exe
+            build/dist/host/SuperWare-Portable-*.exe
+            build/dist/host/*.yml
+            build/dist/host/*.blockmap
           if-no-files-found: error
           retention-days: 14

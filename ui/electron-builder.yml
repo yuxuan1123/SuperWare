@@ -1,0 +1,91 @@
+# electron-builder 打包配置（PLAN-M5 段 B，B1）
+# 宿主安装包 = Electron 壳 + 预构建 octd + 内置插件 + 共享资源；插件分发包（.octx）
+# 由 octctl pack 产出（docs/SPEC-OCTX.md），两者边界见 SPEC-OCTX §1。
+# 配置独立成文件（不改用 package.json 内联 build 段）：可读性与 diff 清晰。
+#
+# 未签名（签名 deferral）：无代码签名证书；Windows SmartScreen 可能提示，
+# 首次运行请点「仍要运行」。签名接入见 docs/SPEC-OCTX.md §11。
+#
+# 缓存/网络（本机禁写 C 盘）：
+#   ELECTRON_CACHE=D:\language\electron
+#   ELECTRON_BUILDER_CACHE=D:\language\electron-builder-cache
+#   ELECTRON_MIRROR / electron-builder 二进制镜像（见 justfile dist recipe 与 CI env）
+appId: com.superware.host
+productName: SuperWare
+copyright: Copyright © 2026 SuperWare
+
+directories:
+  # electron-vite 输出（ui/out）→ 打包后 resources/app.asar（asar 默认开启）
+  output: ../build/dist/host
+  buildResources: ../resources/logo
+
+# 打分到 app.asar 的内容：仅 electron-vite 构建产物（out/）+ 运行期 meta。
+# 不打包 node_modules：renderer/main 已由 electron-vite bundle 成自包含 JS，
+# 运行期零外部依赖；devDependencies（electron-builder/vite/vitest/typescript…）
+# 自然不会进入（electron-builder 只收 package.json dependencies 的 prod 依赖，
+# 且 ui/out 已内联 react/react-dom/zustand）。node_modules 排除由 files 白名单保证。
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+  - "!**/*.ts"
+  - "!**/*.md"
+
+# 解包/安装后 resources/（= process.resourcesPath）布局：
+#   kernel/octd.exe        宿主主进程 resolveOctdPath 打包态路径（ui/src/main/index.ts）
+#   plugins/<id>/          内置插件（dev-build 产物：exe/py/脚本 + manifest）
+#   resources/<theme…>     共享主题/图标/字体（内核 /res/* 静态服务基路径 <root>/resources）
+# 打包态 root = process.resourcesPath（见 ui/src/main/index.ts resolveRoot 注释）；
+# 九/十个内置插件由此可见，state/ 亦落该目录（NSIS 默认 per-user 安装目录可写）。
+extraResources:
+  - from: ../build/kernel/octd.exe
+    to: kernel/octd.exe
+  - from: ../build/plugins
+    to: plugins
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+      - "!**/node_modules/**"
+      - "!**/.git/**"
+  - from: ../resources
+    to: resources
+    filter:
+      - "**/*"
+
+# 不带 .map（已在 files 中排除；显式声明便于 review）：不保留 source map。
+# （若未来需要线上崩溃栈，走「显式保留策略」在 docs 写明并在 files 去掉该排除。）
+asar: true
+asarUnpack: []
+
+win:
+  # NSIS 安装器 + portable 免安装包双目标（裁决 5）。
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  # 未签名（签名 deferral）：不触发签名与证书校验。
+  signAndEditExecutable: false
+  verifyUpdateCodeSignature: false
+  # 宿主可执行名（设计 §15.1：renamed electron.exe = 宿主 GUI）。
+  executableName: OctPluginsHost
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  # 产物名：SuperWare-Setup-<version>.exe
+  artifactName: ${productName}-Setup-${version}.${ext}
+  shortcutName: SuperWare
+  uninstallDisplayName: SuperWare ${version}
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+
+portable:
+  # 产物名：SuperWare-Portable-<version>.exe（单 exe，自解压运行）
+  artifactName: ${productName}-Portable-${version}.${ext}
+
+# 不自动发布（artifact 仅本地/CI 上传，发版人工裁决）。
+publish: null

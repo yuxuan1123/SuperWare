@@ -1,6 +1,6 @@
 # SPEC-OCTX.md — `.octx` 插件分发包格式规格（M5 段 A）
 
-> 状态：**段 A 产出，待停点 2（格式定稿确认）裁决**。实现真源：`kernel/internal/lifecycle/octx.go`
+> 状态：**段 A 产出 + 停点 2 裁决通过；段 B 回填 §11（宿主包 vs 插件包 / 签名 deferral）**。实现真源：`kernel/internal/lifecycle/octx.go`
 > （打包/解包/校验）与 `kernel/internal/lifecycle/plugin_versions.go`（版本归档/回滚）。
 > 依据：`新项目设计.md` §7.1（发布包必须携带预编译 `.exe`）、§18 M5 行；裁决 2/3/4/6（2026-12-09 拍板，
 > 2026-12-21 缺陷方向复核）。
@@ -150,3 +150,50 @@ octctl pack build/plugins/translate -o build/dist/translate-1.0.0.octx --json
 | 版本归档/回滚 | `TestRollbackToPreviousVersion`（v1→v2 归档 → 回滚 v1 → 历史变 [v2] → 再装 v3 历史 ≤2；数据区保留） |
 | 回滚负例 | `TestRollbackNoHistory`（无历史 → `-32602`；未登记 → `E_PLUGIN_MISSING`） |
 | 白名单 | `ui/src/main/bridge.ts` `RPC_WHITELIST` 含 `plugin.rollback`；harness 正负例见 `test/harness/hostpanels_octx_cases_test.go` |
+
+## 11. 签名 deferral 与宿主包边界（段 B 对账）
+
+### 11.1 签名 deferral（无证书）
+
+- `.octx` 的 `packageSha256` 是完整性校验（防传输/落盘损坏与篡改），**不是**发布者身份认证；
+  `manifest.json` 签名段与证书链留 deferral，接入时在 `manifest.json` 旁增签名字段，不破坏本布局（§8）。
+- **宿主安装器未签名**：`electron-builder` 配置 `signAndEditExecutable: false`、不配证书
+  （`CSC_LINK` 等一律不设，CI 不新增 secrets）。Windows 首次运行 `SuperWare-Setup-<ver>.exe` /
+  `SuperWare-Portable-<ver>.exe` 时 **SmartScreen 可能提示「未知发布者」**——属预期行为，
+  文档与 README 明示；发版与签名启用由人工裁决（PLAN-M5 停点 3）。
+
+### 11.2 宿主包 vs 插件包（裁决 6）
+
+| 项 | 宿主包（host package） | 插件包（plugin package `.octx`） |
+|---|---|---|
+| 产出者 | `electron-builder`（`ui/electron-builder.yml`，`just dist`） | `octctl pack` / `octctl pack-all`（`just pack` / `just pack-all`） |
+| 产物 | `build/dist/host/SuperWare-Setup-<ver>.exe`（nsis，per-user，可选安装目录）+ `SuperWare-Portable-<ver>.exe`（portable） | `build/dist/<id>-<version>.octx` |
+| 内容 | `resources/app.asar`（`ui/out/**` 主进程+渲染，**不含 node_modules**）+ `resources/kernel/octd.exe` + `resources/plugins/<id>/`（内置插件，来自 `build/plugins`）+ `resources/resources/`（图标/字体/`oct-frame.js` 等静态资源） | `manifest.json` + `files/**`（entry exe/脚本、nativeLibs、插件 UI） |
+| 安装位置 | NSIS 默认 per-user：`%LOCALAPPDATA%\Programs\SuperWare\`；运行期数据落 `resources/state/`、`resources/models/`（可写，per-user 目录） | `plugin.import` 装到 `state/plugins-installed/<id>/`，版本归档 `state/plugin-versions/<id>/<ver>/` |
+| 版本 | 宿主 `ui/package.json` `version`（当前 `2.0.0`）+ `productName: SuperWare` | 插件 `manifest.version` |
+
+**打包纪律（B2 硬约束，CI/本机共同遵守）**：
+
+- `files` 只含 `out/**` + `package.json`；`electron-builder` 按生产依赖自动收集 `dependencies`
+  （当前为 `react` / `react-dom` / `zustand` 及其纯 JS 传递依赖，asar 内共 6 个包），
+  **devDependencies 一律不进包**（`electron` / `electron-builder` / `vite` / `vitest` / `typescript` 等 → 包内 devDep 计数 = 0；
+  `plugins/` 下 node_modules 目录计数 = 0）；
+- `.map` 一律不进包（`files: "!**/*.map"`；当前构建本就不产 sourcemap，仍显式排除为兜底）；
+- `.ts` / `.md` 源文件不进包；
+- `extraResources` 三源：`../build/kernel/octd.exe`、`../build/plugins`（排除 `__pycache__`/`*.pyc`/`node_modules`/`.git`）、
+  `../resources`；打包态宿主 `resolveRoot()` = `process.resourcesPath`（内核 `--root` 指向它，
+  内核从中找 `plugins/`、`resources/`、`state/`、`config/`）。
+- 缓存环境变量：本机 `just dist` 内联 `ELECTRON_CACHE=D:\language\electron`、
+  `ELECTRON_BUILDER_CACHE=D:\language\electron-builder-cache`（**禁落 C 盘**）；
+  CI 用托管 runner 默认缓存目录（`release.yml` 注释写明），不设 `D:\language`。
+- 产物不入库：`build/dist/**` 已被 `.gitignore`（`/build/`）覆盖。
+
+### 11.3 构建命令
+
+```bash
+just dev-build      # 构建 build/plugins/<id>（内置插件源）
+just octd           # build/kernel/octd.exe
+just ui-build       # electron-vite build → ui/out
+just dist           # nsis + portable → build/dist/host/
+just dist-portable  # 仅 portable
+```

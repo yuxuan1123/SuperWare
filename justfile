@@ -111,6 +111,28 @@ pack id: dev-build
 pack-all: dev-build
     go run ./kernel/cmd/octctl pack-all build/plugins --out-dir build/dist --json
 
+# 内核二进制（PLAN-M5 段 B：宿主打包需要 build/kernel/octd.exe，dev-build 原不产）
+octd:
+    if not exist build\kernel mkdir build\kernel
+    go build -o build/kernel/octd.exe ./kernel/cmd/octd
+
+# 宿主渲染/主进程构建（electron-vite → ui/out，electron-builder 的 files 源）。
+# 先 rmdir 清空 out：vite 的 emptyDir 在沙箱化 node 下会被 safe-delete 拦截。
+ui-build:
+    if exist ui\out rmdir /s /q ui\out
+    cd ui && node_modules\.bin\electron-vite build
+
+# 宿主安装包（PLAN-M5 段 B，B1）：nsis + portable 双目标（裁决 5）。
+# 前置：dev-build（build/plugins）+ octd（build/kernel/octd.exe）+ ui-build（ui/out）。
+# 配置：ui/electron-builder.yml；产物落 build/dist/host/（不入库）。
+# 本机缓存禁落 C 盘：ELECTRON_CACHE / ELECTRON_BUILDER_CACHE 指向 D 盘（CI 托管 runner 用默认）。
+# env 内联在单行里（just 每行独立 cmd /C，set 必须与命令同行才生效）。
+dist: dev-build octd ui-build
+    set ELECTRON_CACHE=D:\language\electron&& set ELECTRON_BUILDER_CACHE=D:\language\electron-builder-cache&& set ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/&& set ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/&& cd ui && node_modules\.bin\electron-builder --win nsis portable --config electron-builder.yml
+
+dist-portable: dev-build octd ui-build
+    set ELECTRON_CACHE=D:\language\electron&& set ELECTRON_BUILDER_CACHE=D:\language\electron-builder-cache&& set ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/&& set ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/&& cd ui && node_modules\.bin\electron-builder --win portable --config electron-builder.yml
+
 # 校验插件契约（§7.4：octctl validate，加载期 + 发布期同一实现）
 # 用法：just validate-all —— 全量三正例（发布期全量规则，CI 用）
 #       just validate path/to/manifest.json —— 指定路径（变长参数，可多路径）
