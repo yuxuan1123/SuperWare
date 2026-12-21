@@ -125,7 +125,7 @@ func TestImportRemoveRegistry(t *testing.T) {
 	_, sum := writeFixturePlugin(t, srcDir, "oct.fixture-g", "Fixture G")
 
 	// import：登记 + 拷贝 + 审计。
-	out, e := mgr.ImportPlugin(srcDir, sum)
+	out, e := mgr.ImportPlugin(srcDir, sum, "")
 	if e != nil {
 		t.Fatalf("ImportPlugin: %v", e)
 	}
@@ -176,7 +176,7 @@ func TestImportRemoveRegistry(t *testing.T) {
 	}
 
 	// 再装 + deleteData=true 删除数据区。
-	if _, e := mgr.ImportPlugin(srcDir, sum); e != nil {
+	if _, e := mgr.ImportPlugin(srcDir, sum, ""); e != nil {
 		t.Fatalf("重装: %v", e)
 	}
 	if _, e := mgr.RemovePlugin("oct.fixture-g", true); e != nil {
@@ -197,7 +197,7 @@ func TestImportShaMismatchAndValidation(t *testing.T) {
 	srcDir, _ := writeFixturePlugin(t, filepath.Join(t.TempDir(), "src-bad"), "oct.fixture-bad", "Bad")
 
 	// 哈希不符 → E_INSTALL_HASH_MISMATCH（M4 G 段裁决 #6：-32022）。
-	_, e := mgr.ImportPlugin(srcDir, "0000000000000000000000000000000000000000000000000000000000000000")
+	_, e := mgr.ImportPlugin(srcDir, "0000000000000000000000000000000000000000000000000000000000000000", "")
 	if e == nil || e.Code != protocol.CodeEInstallHashMismatch {
 		t.Fatalf("应 E_INSTALL_HASH_MISMATCH: %v", e)
 	}
@@ -207,7 +207,7 @@ func TestImportShaMismatchAndValidation(t *testing.T) {
 	mf := `{"schemaVersion": 2, "id": "oct.bad"}` // 缺必填字段
 	_ = os.WriteFile(filepath.Join(bad, "manifest.json"), []byte(mf), 0o644)
 	sum := sha256.Sum256([]byte(mf))
-	_, e = mgr.ImportPlugin(bad, hex.EncodeToString(sum[:]))
+	_, e = mgr.ImportPlugin(bad, hex.EncodeToString(sum[:]), "")
 	if e == nil || e.Code != protocol.CodeEInvalidParams {
 		t.Fatalf("应 E_INVALID_PARAMS: %v", e)
 	}
@@ -216,7 +216,7 @@ func TestImportShaMismatchAndValidation(t *testing.T) {
 func TestPluginSettingsPersist(t *testing.T) {
 	mgr, root := newHostPanelsFixture(t)
 	srcDir, sum := writeFixturePlugin(t, filepath.Join(t.TempDir(), "src-set"), "oct.fixture-set", "Set")
-	if _, e := mgr.ImportPlugin(srcDir, sum); e != nil {
+	if _, e := mgr.ImportPlugin(srcDir, sum, ""); e != nil {
 		t.Fatalf("import: %v", e)
 	}
 	if e := mgr.SetPluginSettings("oct.fixture-set", map[string]any{"threshold": 0.8, "mode": "fast"}); e != nil {
@@ -241,7 +241,7 @@ func TestPluginSettingsPersist(t *testing.T) {
 func TestHotkeysConflictAndPersist(t *testing.T) {
 	mgr, root := newHostPanelsFixture(t)
 	srcDir, sum := writeFixturePlugin(t, filepath.Join(t.TempDir(), "src-hk"), "oct.fixture-hk", "HK")
-	if _, e := mgr.ImportPlugin(srcDir, sum); e != nil {
+	if _, e := mgr.ImportPlugin(srcDir, sum, ""); e != nil {
 		t.Fatalf("import: %v", e)
 	}
 	// 覆盖 own hotkey 同 combo → 不冲突（同条目）。
@@ -277,7 +277,7 @@ func TestHotkeysConflictAndPersist(t *testing.T) {
 func TestRegistryListAndCommandList(t *testing.T) {
 	mgr, _ := newHostPanelsFixture(t)
 	srcDir, sum := writeFixturePlugin(t, filepath.Join(t.TempDir(), "src-cl"), "oct.fixture-cl", "CL")
-	if _, e := mgr.ImportPlugin(srcDir, sum); e != nil {
+	if _, e := mgr.ImportPlugin(srcDir, sum, ""); e != nil {
 		t.Fatalf("import: %v", e)
 	}
 	rows := mgr.RegistryList()
@@ -347,7 +347,7 @@ func TestRemovedSuppressesSourceRescan(t *testing.T) {
 		t.Fatal("源码态未登记")
 	}
 	// 覆盖安装（installed 态）。
-	if _, e := mgr.ImportPlugin(srcDir, sum); e != nil {
+	if _, e := mgr.ImportPlugin(srcDir, sum, ""); e != nil {
 		t.Fatalf("ImportPlugin: %v", e)
 	}
 	if rec := mgr.reg.Snapshot().Plugins["oct.fixture-r"]; rec.State != "installed" {
@@ -366,7 +366,7 @@ func TestRemovedSuppressesSourceRescan(t *testing.T) {
 		t.Fatal("removed 插件不应复活（源码态压制）")
 	}
 	// 重装复位：import 后再重启，复活且 state=installed。
-	if _, e := mgr2.ImportPlugin(srcDir, sum); e != nil {
+	if _, e := mgr2.ImportPlugin(srcDir, sum, ""); e != nil {
 		t.Fatalf("重装: %v", e)
 	}
 	t.Logf("DEBUG installedDir=%s", filepath.Join(root, "state", "plugins-installed"))
@@ -391,7 +391,7 @@ func TestImportRejectsInvalidID(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(bad, "manifest.json"), []byte(mf), 0o644)
 	_ = os.WriteFile(filepath.Join(bad, "fixture.exe"), []byte("stub"), 0o755)
 	sum := sha256.Sum256([]byte(mf))
-	_, e := mgr.ImportPlugin(bad, hex.EncodeToString(sum[:]))
+	_, e := mgr.ImportPlugin(bad, hex.EncodeToString(sum[:]), "")
 	if e == nil || e.Code != protocol.CodeEInvalidParams {
 		t.Fatalf("非法 id 应 E_INVALID_PARAMS: %v", e)
 	}

@@ -43,6 +43,7 @@ export const RPC_WHITELIST: ReadonlySet<string> = new Set([
   'plugin.setSettings',
   'plugin.import',
   'plugin.remove',
+  'plugin.rollback',
   'registry.list',
   'command.list',
   'hotkeys.get',

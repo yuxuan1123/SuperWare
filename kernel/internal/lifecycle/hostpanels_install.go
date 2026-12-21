@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"superware/kernel/internal/config"
@@ -28,12 +30,31 @@ var pluginIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 
 // ---- plugin.import / plugin.remove ----
 
-// ImportPlugin 安装插件（PLAN-M4 §7：M4 落文件拷贝版，.octx 解包 M5 替换）：
-// sha256 校验（manifest.json）→ 加载期校验 → 拷贝 state/plugins-installed/<id>/
-// → 登记（gate 声明 + graph/models/functions 重建）→ registry 落盘 + 审计。
+// ImportPlugin 安装插件（M5 段 A：支持 .octx 分发包与插件目录两种来源）：
+// 解包（.octx）/ 直读目录 → 双 hash 校验（裁决 3：整包 + manifest）→ 加载期校验
+// → 归档当前版本（裁决 4）→ 拷贝 state/plugins-installed/<id>/ → 登记
+// （gate 声明 + graph/models/functions 重建）→ registry 落盘 + 审计。
 // 同 id 已登记 → 覆盖安装（先按卸载语义移除旧登记，数据默认保留）。
-func (m *Manager) ImportPlugin(path, contentSha256 string) (map[string]any, *errs.Error) {
+func (m *Manager) ImportPlugin(path, contentSha256, packageSha256 string) (map[string]any, *errs.Error) {
 	srcDir := filepath.Clean(path)
+	cleanup := func() {}
+	var pkgHash string
+	if IsOctxPath(srcDir) {
+		tmp := filepath.Join(m.root, "state", "tmp", "octx-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+		info, err := UnpackOctx(srcDir, tmp)
+		if err != nil {
+			_ = os.RemoveAll(tmp)
+			return nil, errs.InvalidParams("octx 解包失败: " + err.Error())
+		}
+		if packageSha256 != "" && !strings.EqualFold(packageSha256, info.PackageSHA256) {
+			_ = os.RemoveAll(tmp)
+			return nil, errs.InstallHashMismatch("packageSha256 与 .octx 整包实际哈希不一致")
+		}
+		pkgHash = info.PackageSHA256
+		srcDir = tmp
+		cleanup = func() { _ = os.RemoveAll(tmp) }
+	}
+	defer cleanup()
 	mfPath := filepath.Join(srcDir, "manifest.json")
 	raw, err := os.ReadFile(mfPath)
 	if err != nil {
@@ -56,11 +77,14 @@ func (m *Manager) ImportPlugin(path, contentSha256 string) (map[string]any, *err
 	if !pluginIDRe.MatchString(mf.ID) {
 		return nil, errs.InvalidParams("manifest.id 非法（§7.2：^[a-z0-9][a-z0-9._-]*$）: " + mf.ID)
 	}
-	// 覆盖安装：先移除旧登记（数据默认保留，§4.3）。
+	// 覆盖安装：先归档当前版本（裁决 4，数据区不动），再移除旧登记。
 	m.mu.Lock()
 	existing := m.plugins[mf.ID] != nil
 	m.mu.Unlock()
 	if existing {
+		if e := m.archiveCurrentVersion(mf.ID); e != nil {
+			m.log.Warnf("归档 %s 旧版本失败（继续安装）: %v", mf.ID, e)
+		}
 		if e := m.removeRegisteredLocked(mf.ID, false); e != nil {
 			return nil, e
 		}
@@ -81,25 +105,30 @@ func (m *Manager) ImportPlugin(path, contentSha256 string) (map[string]any, *err
 	m.rebuildFuncsLocked()
 	m.mu.Unlock()
 	if err := m.reg.Mutate(func(data *registry.Data) error {
-		rec := registry.PluginRec{
-			Version:     mf.Version,
-			Path:        destDir,
-			DepsState:   "ready",
-			State:       "installed", // 重装复位 installed（M4 G 段裁决 #2）
-			InstalledAt: time.Now(),
-		}
+		rec := data.Plugins[mf.ID]
+		rec.Version = mf.Version
+		rec.Path = destDir
+		rec.DepsState = "ready"
+		rec.State = "installed" // 重装复位 installed（M4 G 段裁决 #2）
+		rec.InstalledAt = time.Now()
 		if mf.HasCodeDeps() {
 			rec.DepsState = "missing"
 		}
 		rec.ManifestHash = hex.EncodeToString(sum[:])
+		if pkgHash != "" {
+			rec.PackageHash = pkgHash
+		}
+		// 回滚/覆盖后：历史版本里去掉与当前版本同号的条目（裁决 4）。
+		rec.Versions = filterVersions(rec.Versions, mf.Version)
 		registry.AppendAudit(&rec, "imported", "plugin.import 安装登记（§5.6）")
 		data.Plugins[mf.ID] = rec
 		return nil
 	}); err != nil {
 		return nil, errs.IO("registry 登记失败: " + err.Error())
 	}
-	m.log.Infof("插件 %s 已安装登记（path=%s）", mf.ID, destDir)
-	return map[string]any{"pluginId": mf.ID, "state": p.State().String()}, nil
+	m.pruneVersions(mf.ID)
+	m.log.Infof("插件 %s 已安装登记（path=%s, version=%s）", mf.ID, destDir, mf.Version)
+	return map[string]any{"pluginId": mf.ID, "state": p.State().String(), "version": mf.Version}, nil
 }
 
 // RemovePlugin 卸载插件（§5.6 plugin.remove）：停止 → 注销（gate 收回声明 +
@@ -207,6 +236,12 @@ func (m *Manager) RegistryList() []map[string]any {
 		}
 		if !rec.InstalledAt.IsZero() {
 			row["installedAt"] = rec.InstalledAt
+		}
+		if rec.PackageHash != "" {
+			row["packageHash"] = rec.PackageHash
+		}
+		if len(rec.Versions) > 0 {
+			row["versions"] = rec.Versions
 		}
 		out = append(out, row)
 	}

@@ -111,8 +111,20 @@
 5. `plugin.rollback` 进 RPC 白名单且 harness 覆盖正负例；
 6. `just gen` 零漂移（rpc.schema / errors.json 改动已生成）。
 
----
+### 段 A 执行记录（2026-12-21）
 
+| 项 | 结论 | 证据 |
+|---|---|---|
+| octx 格式（裁决 2） | **zip：顶层 `manifest.json` + `files/**`**，文件名 `<id>-<version>.octx` | `docs/SPEC-OCTX.md` §1；`octx.go` `octxManifestEntry/octxFilesPrefix` |
+| 发布产物携带（裁决 2，2026-12-21 修复） | 排除表只留 VCS/缓存目录 + `.pyc/.pyo`；`.exe/.dll` 一律进包；`PackOctx` 校验 `manifest.entry` 在包内（缺失报错并提示先 `just dev-build`） | `octx.go` `octxExcludeDirs/octxExcludeSuffixes`；`TestPackOctxDeterministic`（files=3）/`TestPackOctxCarriesExeAndNativeLibs`/`TestPackOctxRequiresEntry` |
+| 双 hash 校验（裁决 3） | 整包 `packageSha256` + `manifest.json` `contentSha256`（= `manifestSha256`）；不符 → `-32022 E_INSTALL_HASH_MISMATCH`；签名 deferral | `TestOctxImportPackage`；`hostpanels_octx_cases_test.go` `TestOctxPackImportRollback` 步骤 2/3 |
+| 版本回滚（裁决 4） | 覆盖安装归档到 `state/plugin-versions/<id>/<ver>/`，保留最近 2 版；数据区不动；registry 增 `versions[]`/`packageHash`；`plugin.rollback` 双向、白名单已加 | `plugin_versions.go`；`TestRollbackToPreviousVersion`/`TestRollbackNoHistory`；`server.go` route case 补 `plugin.rollback`；`RegistryList` 行补 `packageHash`/`versions` |
+| octctl pack + harness | `octctl pack <dir> [-o] [--json]`；`just pack <id>` / `just pack-all`；harness 端到端 pack→import→list→call→覆盖归档→rollback→数据区保留→坏包矩阵 | `cmd_pack.go`；`test/harness/hostpanels_octx_cases_test.go`（`TestOctxPackImportRollback` 9.7s / `TestOctxBadPackageMatrix` 0.7s PASS） |
+| 门禁（本机 2026-12-21） | `go build ./...` 过；`Just gen` 零漂移（diff sha 前后一致）；`just validate-all` 3 文件 0 error 0 warning；`just kernelpurity` PASS（77 文件 0 违规）；`just ui-check` 7/7；`just test-perms` 绿；`just build` 见下方环境性红 | `just pack oct.hello-go` → `build/dist/oct.hello-go.octx`（3.0MB，files=1） |
+
+**段 A 待裁停点 2**：① octx 格式定稿确认（与 `docs/SPEC-OCTX.md` 一致）；② 缺陷方向复核——`.exe/.dll` 不再排除、entry 缺失报错、打包源 `build/plugins/<id>`；③ `just pack` 产物名约定 `build/dist/<id>.octx`（`octctl pack` 缺省 `<id>-<ver>.octx`，`-o` 可覆盖）。
+
+---
 ## 3. 段 B：electron-builder 流水线
 
 ### 现状 → 目标

@@ -58,9 +58,20 @@ func (s *Server) routeHostPanels(env *protocol.Envelope) (*protocol.Response, *e
 		var pi struct {
 			Path          string `json:"path"`
 			ContentSha256 string `json:"contentSha256"`
+			PackageSha256 string `json:"packageSha256"`
 		}
 		_ = json.Unmarshal(env.Params, &pi)
-		out, e := s.mgr.ImportPlugin(pi.Path, pi.ContentSha256)
+		out, e := s.mgr.ImportPlugin(pi.Path, pi.ContentSha256, pi.PackageSha256)
+		if e != nil {
+			return nil, e
+		}
+		return respondOK(env.ID, out), nil
+	case "plugin.rollback":
+		var pb struct {
+			PluginID string `json:"pluginId"`
+		}
+		_ = json.Unmarshal(env.Params, &pb)
+		out, e := s.mgr.RollbackPlugin(pb.PluginID)
 		if e != nil {
 			return nil, e
 		}

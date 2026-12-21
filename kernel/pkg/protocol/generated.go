@@ -232,6 +232,7 @@ const (
 	MethodPluginRemove             = "plugin.remove"
 	MethodPluginResources          = "plugin.resources"
 	MethodPluginRestart            = "plugin.restart"
+	MethodPluginRollback           = "plugin.rollback"
 	MethodPluginSetSettings        = "plugin.setSettings"
 	MethodPluginStart              = "plugin.start"
 	MethodPluginStop               = "plugin.stop"
@@ -358,11 +359,12 @@ var MethodMeta = map[string]MethodInfo{
 	"plugin.contracts":           {Name: "plugin.contracts", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
 	"plugin.details":             {Name: "plugin.details", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
 	"plugin.getSettings":         {Name: "plugin.getSettings", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
-	"plugin.import":              {Name: "plugin.import", Direction: DirectionHostToKernel, Errors: []string{"E_IO", "E_DEPS_HASH_MISMATCH"}, Summary: "", Ref: "§5.6"},
+	"plugin.import":              {Name: "plugin.import", Direction: DirectionHostToKernel, Errors: []string{"E_IO", "E_DEPS_HASH_MISMATCH", "E_INSTALL_HASH_MISMATCH", "E_INVALID_PARAMS"}, Summary: "", Ref: "§5.6"},
 	"plugin.list":                {Name: "plugin.list", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
 	"plugin.remove":              {Name: "plugin.remove", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
 	"plugin.resources":           {Name: "plugin.resources", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
 	"plugin.restart":             {Name: "plugin.restart", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING", "E_PLUGIN_STATE"}, Summary: "", Ref: "§5.6"},
+	"plugin.rollback":            {Name: "plugin.rollback", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING", "E_INVALID_PARAMS", "E_IO"}, Summary: "", Ref: "M5 段 A（裁决 4：保留最近 2 版，数据区不回滚）"},
 	"plugin.setSettings":         {Name: "plugin.setSettings", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},
 	"plugin.start":               {Name: "plugin.start", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING", "E_PLUGIN_STATE", "E_DEPS_MISSING"}, Summary: "", Ref: "§5.6"},
 	"plugin.stop":                {Name: "plugin.stop", Direction: DirectionHostToKernel, Errors: []string{"E_PLUGIN_MISSING"}, Summary: "", Ref: "§5.6"},

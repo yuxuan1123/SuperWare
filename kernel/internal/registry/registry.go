@@ -20,6 +20,16 @@ type AuditRec struct {
 	Detail string    `json:"detail"`
 }
 
+// VersionRec 是历史版本记录（M5 段 A 裁决 4：保留最近 2 版供回滚；
+// 数据区不回滚，只回滚插件文件）。
+type VersionRec struct {
+	Version      string    `json:"version"`
+	Path         string    `json:"path"`
+	ManifestHash string    `json:"manifestHash"`
+	PackageHash  string    `json:"packageHash,omitempty"`
+	ArchivedAt   time.Time `json:"archivedAt"`
+}
+
 // PluginRec 是插件登记记录（§6.8 结构）。
 type PluginRec struct {
 	Version      string     `json:"version"`
@@ -32,6 +42,10 @@ type PluginRec struct {
 	State        string     `json:"state"`
 	InstalledAt  time.Time  `json:"installedAt"`
 	Audit        []AuditRec `json:"audit"`
+	// PackageHash 是安装来源 .octx 的整包 sha256（裁决 3；目录安装为空）。
+	PackageHash string `json:"packageHash,omitempty"`
+	// Versions 是历史版本（新→旧，最多 2 条；裁决 4）。
+	Versions []VersionRec `json:"versions,omitempty"`
 }
 
 // ResourceRec 是外部资源记录（§6.8 resources 段：tool/model）。

@@ -324,8 +324,13 @@
         "type": "object",
         "required": ["path", "contentSha256"],
         "properties": {
-          "path": { "type": "string" },
-          "contentSha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
+          "path": { "type": "string", "description": "插件目录，或 .octx 分发包路径（M5 段 A）" },
+          "contentSha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "packageSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "description": ".octx 整包 sha256（裁决 3；目录安装省略）"
+          }
         },
         "additionalProperties": false
       },
@@ -334,11 +339,33 @@
         "required": ["pluginId", "state"],
         "properties": {
           "pluginId": { "type": "string" },
-          "state": { "$ref": "#/defs/pluginState" }
+          "state": { "$ref": "#/defs/pluginState" },
+          "version": { "type": "string", "description": "已装版本（M5 段 A）" }
         }
       },
-      "errors": ["E_IO", "E_DEPS_HASH_MISMATCH"],
+      "errors": ["E_IO", "E_DEPS_HASH_MISMATCH", "E_INSTALL_HASH_MISMATCH", "E_INVALID_PARAMS"],
       "ref": "§5.6"
+    },
+    "plugin.rollback": {
+      "direction": "host-to-kernel",
+      "params": {
+        "type": "object",
+        "required": ["pluginId"],
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["pluginId", "state", "version", "rolledBack"],
+        "properties": {
+          "pluginId": { "type": "string" },
+          "state": { "$ref": "#/defs/pluginState" },
+          "version": { "type": "string" },
+          "rolledBack": { "type": "boolean" }
+        }
+      },
+      "errors": ["E_PLUGIN_MISSING", "E_INVALID_PARAMS", "E_IO"],
+      "ref": "M5 段 A（裁决 4：保留最近 2 版，数据区不回滚）"
     },
     "plugin.remove": {
       "direction": "host-to-kernel",

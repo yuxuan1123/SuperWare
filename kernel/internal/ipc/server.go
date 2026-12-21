@@ -468,7 +468,7 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 	// ---- M4 G 段：E′ 面板七方法（PLAN-M4 §7；§5.6 表 + §12.4/§12.5）----
 	// 实现见 server_hostpanels.go（§12.1 每文件 <500 行：G 段拆分回落，零豁免）。
 	case "plugin.details", "plugin.contracts", "plugin.getSettings", "plugin.setSettings",
-		"plugin.import", "plugin.remove", "registry.list", "command.list",
+		"plugin.import", "plugin.rollback", "plugin.remove", "registry.list", "command.list",
 		"hotkeys.get", "hotkeys.set", "ui.getSettings", "ui.setSettings":
 		return s.routeHostPanels(env)
 

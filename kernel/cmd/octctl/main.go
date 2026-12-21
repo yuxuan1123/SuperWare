@@ -46,6 +46,7 @@ func run(args []string) int {
 		fmt.Fprintln(fs.Output(), "用法: octctl validate <manifest.json|插件目录>... [--json] [--release]")
 		fmt.Fprintln(fs.Output(), "      octctl validate --batch <plugins-root> [--json] [--release]")
 		fmt.Fprintln(fs.Output(), "      octctl graph <plugins-root> [--mermaid] [--path from,to]")
+		fmt.Fprintln(fs.Output(), "      octctl pack <插件目录> [-o 输出.octx] [--json]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -64,8 +65,10 @@ func run(args []string) int {
 		return runValidate(fs.Args()[1:])
 	case "graph":
 		return runGraph(fs.Args()[1:])
+	case "pack":
+		return runPack(fs.Args()[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "octctl: 未知子命令 %q（validate/graph，§14）\n", fs.Arg(0))
+		fmt.Fprintf(os.Stderr, "octctl: 未知子命令 %q（validate/graph/pack，§14）\n", fs.Arg(0))
 		return 2
 	}
 }

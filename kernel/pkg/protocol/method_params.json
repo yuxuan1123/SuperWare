@@ -418,7 +418,13 @@
         "pattern": "^[0-9a-fA-F]{64}$",
         "type": "string"
       },
+      "packageSha256": {
+        "description": ".octx 整包 sha256（裁决 3；目录安装省略）",
+        "pattern": "^[0-9a-fA-F]{64}$",
+        "type": "string"
+      },
       "path": {
+        "description": "插件目录，或 .octx 分发包路径（M5 段 A）",
         "type": "string"
       }
     },
@@ -468,6 +474,19 @@
     "type": "object"
   },
   "plugin.restart": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId"
+    ],
+    "type": "object"
+  },
+  "plugin.rollback": {
     "additionalProperties": false,
     "properties": {
       "pluginId": {

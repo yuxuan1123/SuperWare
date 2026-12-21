@@ -1,7 +1,7 @@
 # REFERENCE — 生成物（勿手改）
 
 > 由 `just gen`（tools/protogen）从 `schema/rpc.schema.json` + `schema/errors.json` 生成。
-> 协议版本：2　方法：66　事件：11　错误码：25（含无数字码诊断码 2）
+> 协议版本：2　方法：67　事件：11　错误码：25（含无数字码诊断码 2）
 
 ## 方法（§5.6 宿主→内核；§5.6.2 插件↔内核）
 
@@ -48,11 +48,12 @@
 | `plugin.contracts` | host-to-kernel | pluginId | commands, functions, hotkeys, settingsSchema | E_PLUGIN_MISSING | §5.6 |
 | `plugin.details` | host-to-kernel | pluginId | object(任意) | E_PLUGIN_MISSING | §5.6 |
 | `plugin.getSettings` | host-to-kernel | pluginId | object(任意) | E_PLUGIN_MISSING | §5.6 |
-| `plugin.import` | host-to-kernel | contentSha256, path | pluginId, state | E_IO, E_DEPS_HASH_MISMATCH | §5.6 |
+| `plugin.import` | host-to-kernel | contentSha256, packageSha256?, path | pluginId, state, version? | E_IO, E_DEPS_HASH_MISMATCH, E_INSTALL_HASH_MISMATCH, E_INVALID_PARAMS | §5.6 |
 | `plugin.list` | host-to-kernel | detail? | [pluginSummary] | — | §5.6 |
 | `plugin.remove` | host-to-kernel | deleteData?, pluginId | removed | E_PLUGIN_MISSING | §5.6 |
 | `plugin.resources` | host-to-kernel | pluginId | object(任意) | E_PLUGIN_MISSING | §5.6 |
 | `plugin.restart` | host-to-kernel | pluginId | state | E_PLUGIN_MISSING, E_PLUGIN_STATE | §5.6 |
+| `plugin.rollback` | host-to-kernel | pluginId | pluginId, rolledBack, state, version | E_PLUGIN_MISSING, E_INVALID_PARAMS, E_IO | M5 段 A（裁决 4：保留最近 2 版，数据区不回滚） |
 | `plugin.setSettings` | host-to-kernel | pluginId, settings | object(任意) | E_PLUGIN_MISSING | §5.6 |
 | `plugin.start` | host-to-kernel | pluginId, profile? | state | E_PLUGIN_MISSING, E_PLUGIN_STATE, E_DEPS_MISSING | §5.6 |
 | `plugin.stop` | host-to-kernel | graceMs?, pluginId | state | E_PLUGIN_MISSING | §5.6 |
