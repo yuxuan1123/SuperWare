@@ -3,7 +3,7 @@
 //
 // M0 步骤 3 交付 validate 子命令（§7.4 加载期 + 发布期规则，同一实现
 // 内核/octctl 共享 kernel/internal/validate）；M3 B 段交付 graph 子命令
-//（§10.1 收益行：输出 mermaid 可达性地图）。
+// （§10.1 收益行：输出 mermaid 可达性地图）。
 // 用法：
 //
 //	octctl validate <manifest.json|插件目录>... [--json] [--release]
@@ -47,6 +47,7 @@ func run(args []string) int {
 		fmt.Fprintln(fs.Output(), "      octctl validate --batch <plugins-root> [--json] [--release]")
 		fmt.Fprintln(fs.Output(), "      octctl graph <plugins-root> [--mermaid] [--path from,to]")
 		fmt.Fprintln(fs.Output(), "      octctl pack <插件目录> [-o 输出.octx] [--json]")
+		fmt.Fprintln(fs.Output(), "      octctl pack-all <plugins-root> [--out-dir build/dist] [--json]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -67,8 +68,10 @@ func run(args []string) int {
 		return runGraph(fs.Args()[1:])
 	case "pack":
 		return runPack(fs.Args()[1:])
+	case "pack-all":
+		return runPackAll(fs.Args()[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "octctl: 未知子命令 %q（validate/graph/pack，§14）\n", fs.Arg(0))
+		fmt.Fprintf(os.Stderr, "octctl: 未知子命令 %q（validate/graph/pack/pack-all，§14）\n", fs.Arg(0))
 		return 2
 	}
 }
@@ -185,7 +188,7 @@ func runGraph(args []string) int {
 }
 
 // reorderFlagsLast 把「flag 及其绑定值」保持相邻地排到位置参数之前
-//（Go flag 解析在首个位置参数处停止，重排后两种参数顺序都可用）。
+// （Go flag 解析在首个位置参数处停止，重排后两种参数顺序都可用）。
 func reorderFlagsLast(args []string) []string {
 	var flags, pos []string
 	for i := 0; i < len(args); i++ {

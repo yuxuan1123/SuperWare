@@ -77,24 +77,38 @@ func (m *Manager) ImportPlugin(path, contentSha256, packageSha256 string) (map[s
 	if !pluginIDRe.MatchString(mf.ID) {
 		return nil, errs.InvalidParams("manifest.id 非法（§7.2：^[a-z0-9][a-z0-9._-]*$）: " + mf.ID)
 	}
-	// 覆盖安装：先归档当前版本（裁决 4，数据区不动），再移除旧登记。
+	// 覆盖安装：先归档当前版本（裁决 4，数据区不动），归档 IO 失败则中止安装
+	// （不得静默丢历史）；再移除旧登记。
 	m.mu.Lock()
 	existing := m.plugins[mf.ID] != nil
 	m.mu.Unlock()
 	if existing {
 		if e := m.archiveCurrentVersion(mf.ID); e != nil {
-			m.log.Warnf("归档 %s 旧版本失败（继续安装）: %v", mf.ID, e)
+			return nil, e
 		}
 		if e := m.removeRegisteredLocked(mf.ID, false); e != nil {
 			return nil, e
 		}
 	}
 	destDir := filepath.Join(m.installedPluginsDir(), mf.ID)
+	// 先落 state/tmp 暂存再 rename（停点 2 裁决 3）：拷贝半途失败清理残留，
+	// 不破坏已装目录（rename 为原子替换前的清理）。
+	stage := filepath.Join(m.root, "state", "tmp", "install-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	if err := copyTree(srcDir, stage); err != nil {
+		_ = os.RemoveAll(stage)
+		return nil, errs.IO("插件暂存拷贝失败: " + err.Error())
+	}
+	if err := os.MkdirAll(filepath.Dir(destDir), 0o755); err != nil {
+		_ = os.RemoveAll(stage)
+		return nil, errs.IO("创建安装目录失败: " + err.Error())
+	}
 	if err := os.RemoveAll(destDir); err != nil {
+		_ = os.RemoveAll(stage)
 		return nil, errs.IO("清理旧安装目录失败: " + err.Error())
 	}
-	if err := copyTree(srcDir, destDir); err != nil {
-		return nil, errs.IO("插件拷贝失败: " + err.Error())
+	if err := os.Rename(stage, destDir); err != nil {
+		_ = os.RemoveAll(stage)
+		return nil, errs.IO("安装目录落地失败: " + err.Error())
 	}
 	p := NewPlugin(*mf, destDir, m)
 	m.mu.Lock()
@@ -115,9 +129,9 @@ func (m *Manager) ImportPlugin(path, contentSha256, packageSha256 string) (map[s
 			rec.DepsState = "missing"
 		}
 		rec.ManifestHash = hex.EncodeToString(sum[:])
-		if pkgHash != "" {
-			rec.PackageHash = pkgHash
-		}
+		// 每次安装都重写 packageHash：.octx 来源取新整包 hash，目录/归档来源置空
+		// （停点 2 裁决：回滚后 packageHash 仍为旧版本整包 hash 属陈旧数据）。
+		rec.PackageHash = pkgHash
 		// 回滚/覆盖后：历史版本里去掉与当前版本同号的条目（裁决 4）。
 		rec.Versions = filterVersions(rec.Versions, mf.Version)
 		registry.AppendAudit(&rec, "imported", "plugin.import 安装登记（§5.6）")

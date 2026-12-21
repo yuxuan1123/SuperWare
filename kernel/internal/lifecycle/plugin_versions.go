@@ -26,7 +26,11 @@ func (m *Manager) versionsDir(id string) string {
 }
 
 // archiveCurrentVersion 把当前已装目录归档为历史版本并写 registry.Versions。
-// 目录不存在（源码态插件）时只写登记条目、不复制。
+// 口径（停点 2 裁决收口 2026-12-21）：
+//   - 同版本重复覆盖安装 → 跳过（不重复归档、不入链、不更新 registry）；
+//   - 源码态/无安装目录（rec.Path 不存在）→ 跳过（可接受，非 IO 错）；
+//   - 归档 IO 失败（mkdir/copyTree/Mutate）→ 返回 errs.IO，由调用方中止安装，
+//     不得吞掉导致历史静默丢失。
 func (m *Manager) archiveCurrentVersion(id string) *errs.Error {
 	snap := m.reg.Snapshot()
 	rec, ok := snap.Plugins[id]
@@ -37,16 +41,23 @@ func (m *Manager) archiveCurrentVersion(id string) *errs.Error {
 	if cur == "" {
 		return nil
 	}
-	dir := filepath.Join(m.versionsDir(id), cur)
-	// 已归档过同版本（重复覆盖安装同版本）→ 不重复复制。
-	if _, err := os.Stat(dir); err != nil {
-		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-			return errs.IO("创建历史版本目录失败: " + err.Error())
+	// 同版本重复覆盖：不入链（裁决 1）。
+	for _, v := range rec.Versions {
+		if v.Version == cur {
+			return nil
 		}
-		if _, err := os.Stat(rec.Path); err == nil {
-			if err := copyTree(rec.Path, dir); err != nil {
-				return errs.IO("归档当前版本失败: " + err.Error())
-			}
+	}
+	if _, err := os.Stat(rec.Path); err != nil {
+		// 源码态/无安装目录：无可归档内容（可跳过，不算 IO 失败）。
+		return nil
+	}
+	dir := filepath.Join(m.versionsDir(id), cur)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return errs.IO("创建历史版本目录失败: " + err.Error())
+	}
+	if _, err := os.Stat(dir); err != nil {
+		if err := copyTree(rec.Path, dir); err != nil {
+			return errs.IO("归档当前版本失败: " + err.Error())
 		}
 	}
 	if err := m.reg.Mutate(func(data *registry.Data) error {

@@ -122,7 +122,20 @@
 | octctl pack + harness | `octctl pack <dir> [-o] [--json]`；`just pack <id>` / `just pack-all`；harness 端到端 pack→import→list→call→覆盖归档→rollback→数据区保留→坏包矩阵 | `cmd_pack.go`；`test/harness/hostpanels_octx_cases_test.go`（`TestOctxPackImportRollback` 9.7s / `TestOctxBadPackageMatrix` 0.7s PASS） |
 | 门禁（本机 2026-12-21） | `go build ./...` 过；`Just gen` 零漂移（diff sha 前后一致）；`just validate-all` 3 文件 0 error 0 warning；`just kernelpurity` PASS（77 文件 0 违规）；`just ui-check` 7/7；`just test-perms` 绿；`just build` 见下方环境性红 | `just pack oct.hello-go` → `build/dist/oct.hello-go.octx`（3.0MB，files=1） |
 
-**段 A 待裁停点 2**：① octx 格式定稿确认（与 `docs/SPEC-OCTX.md` 一致）；② 缺陷方向复核——`.exe/.dll` 不再排除、entry 缺失报错、打包源 `build/plugins/<id>`；③ `just pack` 产物名约定 `build/dist/<id>.octx`（`octctl pack` 缺省 `<id>-<ver>.octx`，`-o` 可覆盖）。
+**停点 2 裁决（2026-12-21，已通过）**：格式定稿确认——裁决 1（octx 格式认，与 `docs/SPEC-OCTX.md` 一致）、裁决 2（缺陷方向认：`.exe/.dll` 进包 + entry 缺失报错 + 打包源 `build/plugins/<id>`）、裁决 3（产物命名**不认** `build/dist/<id>.octx`，统一为 `build/dist/<id>-<version>.octx`，`just pack <id>` 从 `build/plugins/<id>/manifest.json` 取 version 拼名，justfile 与 SPEC §9 同步改）。段 A 未闭合 7 项一并收口（见下「段 A 停点 2 收口」）。
+
+### 段 A 停点 2 收口（2026-12-21，commit `fix(M5-A)`）
+
+| 项 | 变更 | 证据 |
+|---|---|---|
+| PackageHash 陈旧（真缺陷） | 覆盖安装每次无条件重写 `rec.PackageHash`（`.octx` 来源取新 hash，目录/归档来源置空）；`RollbackPlugin` 回滚源（目录）后 `packageHash` 为空 | `hostpanels_install.go`；`TestRollbackToPreviousVersion` 断言回滚到 v1 后 `PackageHash == ""` |
+| 同版本重复覆盖归档 | `archiveCurrentVersion` 遍历 `rec.Versions` 已有同号即跳过复制（不重复入链） | `plugin_versions.go`；`TestSameVersionReinstallNoDuplicateArchive` |
+| 归档失败被吞 | 区分「源码态 `rec.Path` 不存在（可跳过）」与 IO 失败 → `errs.IO` 中止安装（`-32010`），registry 保持旧版 | `plugin_versions.go` 返回 `errs.IO`；`hostpanels_install.go` 归档失败即返回；`TestArchiveFailureAbortsImport` |
+| 目录安装覆盖无两槽 | 先拷贝到 `state/tmp/install-<ts>` 暂存再 rename 到 `state/plugins-installed/<id>`，失败清理暂存 | `hostpanels_install.go` |
+| SPEC 文字对齐 | §1/§8/§9 文件名统一 `<id>-<version>.octx`；§8 去掉不存在的 §5.8 引用改「错误码面见 `kernel/pkg/protocol` 生成表」；§9 写明 `files` 计数不含顶层 `manifest.json`；§1 宿主包 vs 插件包边界 | `docs/SPEC-OCTX.md` |
+| 测试缺口 | zip bomb 两条上限（条目 >20000 / 解压 >2GiB）、符号链接拒绝、错误码封顶 `{-32602,-32022,-32003,-32010}`、版本保留上限（3 版后 versions ≤2 且超限目录删）、回滚后 `state/plugins/<id>/` 完整、真实 `.octx` 含 `.dll` 安装在场 | `TestUnpackOctxRejectsTooManyEntries`、`TestUnpackOctxRejectsUnpackedSizeBomb`、`TestUnpackOctxRejectsSymlink`、`TestOctxImportErrorCodeCeiling`、`TestOctxInstalledCarriesNativeLibs`、`TestRollbackToPreviousVersion`（扩容版） |
+| `just pack` 拼名 | `octctl pack -o` 支持 `<version>` 占位符（替换 manifest.version）；新增 `octctl pack-all <plugins-root> [--out-dir]`（跨平台替代 cmd `for /d`）；`just pack` → `build/dist/<id>-<version>.octx` | `cmd_pack.go`、`cmd_packall.go`、`justfile`；实测 `just pack oct.hello-go` → `oct.hello-go-0.1.0.octx`，`just pack-all` → 10 个 `.octx` |
+| CI 产物校验 | `release.yml` 打包 job 加 `just pack-all` 产物存在性校验（段 B 同文件） | `.github/workflows/release.yml` |
 
 ---
 ## 3. 段 B：electron-builder 流水线

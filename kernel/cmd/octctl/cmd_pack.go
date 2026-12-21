@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"superware/kernel/internal/lifecycle"
 )
@@ -44,14 +45,19 @@ func runPack(args []string) int {
 	if target == "" {
 		target = *outLong
 	}
-	if target == "" {
-		// 先解析 manifest 取 id/version 作为默认文件名。
+	// `-o` 允许含 `<version>` 占位符（justfile 用它拼 build/dist/<id>-<version>.octx，
+	// 免去在 cmd.exe / sh 里读 manifest 取版本号）；取 manifest 成功后替换。
+	if target == "" || strings.Contains(target, "<version>") {
 		mf, err := lifecycle.LoadManifest(src)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "octctl pack: manifest 解析失败: %v\n", err)
 			return 1
 		}
-		target = fmt.Sprintf("%s-%s%s", mf.ID, mf.Version, lifecycle.OctxExt)
+		if target == "" {
+			target = fmt.Sprintf("%s-%s%s", mf.ID, mf.Version, lifecycle.OctxExt)
+		} else {
+			target = strings.ReplaceAll(target, "<version>", mf.Version)
+		}
 	}
 	if !filepath.IsAbs(target) {
 		abs, err := filepath.Abs(target)
@@ -60,6 +66,10 @@ func runPack(args []string) int {
 			return 1
 		}
 		target = abs
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "octctl pack: 创建输出目录失败: %v\n", err)
+		return 1
 	}
 	info, err := lifecycle.PackOctx(src, target)
 	if err != nil {

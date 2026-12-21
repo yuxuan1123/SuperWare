@@ -1,0 +1,85 @@
+# release：宿主打包流水线（设计文档 §4.4 release 阶段；PLAN-M5 段 B）
+# 独立 workflow，不拖慢 build/e2e 四 job：
+#   - 打包 job：just dev-build → just pack-all 产物存在性校验 → just dist（electron-builder
+#     nsis + portable）→ artifact 上传（**不自动发 release**，发版与签名 deferral 由人工裁决）。
+#   - 未签名：安装器未签名，Windows SmartScreen 可能提示（签名 deferral，见 docs/SPEC-OCTX.md §11）。
+# 运行于 GitHub 托管 windows-latest（缓存走 runner 默认 + GITHUB cache；见 PROBLEMS 托管化条目）。
+name: release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-latest
+    env:
+      # go.mod 基线 1.26；local 不触发网络下载工具链。
+      # 托管 runner 无 D 盘：缓存一律用 runner 默认路径（勿改回 D:\language）。
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+      OCT_ENSURER_STUB: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Install just
+        uses: extractions/setup-just@v2
+
+      - name: Ensure mingw64 (cgo for octd / Go plugin builds)
+        shell: pwsh
+        run: |
+          $candidates = @("C:\msys64\mingw64\bin", "C:\mingw64\bin", "C:\tools\mingw64\bin")
+          $hit = $candidates | Where-Object { Test-Path (Join-Path $_ "gcc.exe") } | Select-Object -First 1
+          if (-not $hit) {
+            choco install mingw --no-progress -y
+            $hit = "C:\ProgramData\mingw64\bin"
+          }
+          if (-not (Test-Path (Join-Path $hit "gcc.exe"))) { throw "mingw64 gcc not found" }
+          Add-Content -Path $env:GITHUB_PATH -Value $hit
+          gcc --version | Select-Object -First 1
+
+      - name: Dev-build octd + plugins
+        run: just dev-build
+
+      # 段 A 收口：pack-all 产物存在性校验（每个 build/plugins/<id> 必须产出对应 .octx）
+      - name: Verify plugin packages (pack-all)
+        shell: pwsh
+        run: just pack-all
+        # 存在性断言在下一条 step：build/dist 下 .octx 数 = build/plugins 下插件目录数
+      - name: Assert pack-all artifacts exist
+        shell: pwsh
+        run: |
+          $plugins = Get-ChildItem build\plugins -Directory | Measure-Object | Select-Object -ExpandProperty Count
+          $octx = Get-ChildItem build\dist -Filter *.octx -ErrorAction SilentlyContinue | Measure-Object | Select-Object -ExpandProperty Count
+          Write-Host "plugins=$plugins octx=$octx"
+          if ($plugins -eq 0) { throw "build/plugins empty after dev-build" }
+          if ($octx -lt $plugins) { throw "pack-all artifacts missing: plugins=$plugins octx=$octx" }
+
+      - name: Install UI dependencies
+        run: pnpm -C ui install --frozen-lockfile
+
+      - name: Build host installer (electron-builder nsis + portable)
+        run: just dist
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: superware-installer
+          path: |
+            build/dist/*.exe
+            build/dist/*.yml
+            build/dist/*.blockmap
+          if-no-files-found: error
+          retention-days: 14

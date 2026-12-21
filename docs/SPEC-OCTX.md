@@ -119,19 +119,22 @@ zip 内布局固定为两类条目：
 |---|---|
 | 格式版本 | 首版 = 本文件；zip 布局变更须升 `docs/SPEC-OCTX.md` 并在 §6 兼容性表登记 |
 | 文件名 | `<id>-<version>.octx`（`octctl pack` 缺省；`-o` 可覆盖） |
-| 错误码 | 复用既有 `-32022 E_INSTALL_HASH_MISMATCH` / `-32602 E_INVALID_PARAMS` / `E_PLUGIN_MISSING` / `E_IO`，**不新增错误码**（§5.8 面不变） |
+| 错误码 | 复用既有 `-32022 E_INSTALL_HASH_MISMATCH` / `-32602 E_INVALID_PARAMS` / `E_PLUGIN_MISSING(-32003)` / `E_IO(-32010)`，**不新增错误码**（错误码面见 `kernel/pkg/protocol` 生成表） |
 | 签名 | deferral：无证书；后续接入时在 `manifest.json` 旁增签名段，不破坏本布局 |
 
 ## 9. CLI 与门禁
 
 ```bash
 just dev-build                                   # 先产出 build/plugins/<id>
-just pack translate                              # → build/dist/translate.octx（-o 名与 id 同）
+just pack translate                              # → build/dist/translate-<version>.octx（version 取自 manifest）
 octctl pack build/plugins/translate -o build/dist/translate-1.0.0.octx --json
 ```
 
 - `octctl pack <dir> [-o 输出] [--json]`：输出 `pluginId/version/files/manifestSha256/packageSha256`；
-- `just pack <id>`：固定 `build/plugins/<id>` → `build/dist/<id>-<version>.octx`；
+  `-o` 路径中允许 `<version>` 占位符（打包时替换为 manifest.version，如 `build/dist/<id>-<version>.octx`）；
+- `just pack <id>`：固定 `build/plugins/<id>` → `build/dist/<id>-<version>.octx`（version 从 `build/plugins/<id>/manifest.json` 读取）；
+- `just pack-all`：调 `octctl pack-all build/plugins --out-dir build/dist`，对 `build/plugins/*` 逐个打包到 `build/dist/<id>-<version>.octx`；
+- `files` 计数口径 = `files/**` 下的文件数（**不含**顶层 `manifest.json`；例：`oct.hello-go` 只有 exe → `files=1`）；
 - 产物 `.octx` 不入选版本控制（`.gitignore`：`/build/`、`*.octx`、`*.exe`；exe 只在 `build/` 下）。
 
 ## 10. 测试矩阵（判据对照 PLAN-M5 §2）

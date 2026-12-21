@@ -10,8 +10,11 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"superware/kernel/internal/errs"
 )
 
 // writePluginDir 造一个最小插件目录（manifest + 入口 + ui + 重建缓存/字节码）。
@@ -220,4 +223,199 @@ func TestIsOctxPath(t *testing.T) {
 			t.Errorf("%s 不应识别为 octx", p)
 		}
 	}
+}
+
+// TestUnpackOctxRejectsSymlink 符号链接条目拒绝（停点 2 裁决 6：缺符号链接用例）。
+func TestUnpackOctxRejectsSymlink(t *testing.T) {
+	mf := `{"id":"demo","version":"1.0.0"}`
+	p := filepath.Join(t.TempDir(), "link.octx")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	w, _ := zw.Create("manifest.json")
+	_, _ = w.Write([]byte(mf))
+	hdr := &zip.FileHeader{Name: "files/evil", Method: zip.Deflate}
+	hdr.SetMode(os.ModeSymlink | 0o777)
+	w2, err := zw.CreateHeader(hdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w2.Write([]byte("../../etc/passwd"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if _, err := UnpackOctx(p, filepath.Join(t.TempDir(), "out")); err == nil || !strings.Contains(err.Error(), "符号链接") {
+		t.Fatalf("符号链接条目应被拒并含「符号链接」，got %v", err)
+	}
+}
+
+// TestUnpackOctxRejectsTooManyEntries 条目数上限（zip bomb 防御一，>20000 拒绝）。
+func TestUnpackOctxRejectsTooManyEntries(t *testing.T) {
+	mf := `{"id":"demo","version":"1.0.0"}`
+	p := filepath.Join(t.TempDir(), "many.octx")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	w, _ := zw.Create("manifest.json")
+	_, _ = w.Write([]byte(mf))
+	for i := 0; i < octxMaxEntries; i++ {
+		w, err := zw.Create("files/f" + strconv.Itoa(i) + ".txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte("x"))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if _, err := UnpackOctx(p, filepath.Join(t.TempDir(), "out")); err == nil || !strings.Contains(err.Error(), "超上限") {
+		t.Fatalf("超 20000 条目应被拒，got %v", err)
+	}
+}
+
+// TestUnpackOctxRejectsUnpackedSizeBomb 解压总大小上限（zip bomb 防御二，>2GiB 拒绝）。
+// 用高压缩比的重复字节造条目（压缩后仍很小，解压超 2GiB）。
+func TestUnpackOctxRejectsUnpackedSizeBomb(t *testing.T) {
+	mf := `{"id":"demo","version":"1.0.0"}`
+	p := filepath.Join(t.TempDir(), "bomb.octx")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	w, _ := zw.Create("manifest.json")
+	_, _ = w.Write([]byte(mf))
+	w2, err := zw.Create("files/bomb.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 3 GiB 零字节（Deflate 压缩后很小）。
+	chunk := make([]byte, 1<<20)
+	for i := 0; i < 3*1024; i++ {
+		if _, err := w2.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnpackOctx(p, filepath.Join(t.TempDir(), "out")); err == nil || !strings.Contains(err.Error(), "超上限") {
+		t.Fatalf("解压超 2GiB 应被拒，got %v", err)
+	}
+}
+
+// TestOctxImportErrorCodeCeiling 坏包只回 -32602/-32022/-32003，不新增错误码（封顶断言）。
+func TestOctxImportErrorCodeCeiling(t *testing.T) {
+	mgr, _ := newHostPanelsFixture(t)
+	id := "oct.ceiling"
+	src := filepath.Join(t.TempDir(), id)
+	sum := writeVersionedPlugin(t, src, id, "1.0.0")
+	pkg := filepath.Join(t.TempDir(), "bad.octx")
+	if _, err := PackOctx(src, pkg); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		fn   func() *errs.Error
+	}{
+		{"整包 hash 不符", func() *errs.Error {
+			_, e := mgr.ImportPlugin(pkg, sum, "00"+strings.Repeat("0", 62))
+			return e
+		}},
+		{"manifest hash 不符", func() *errs.Error {
+			_, e := mgr.ImportPlugin(pkg, strings.Repeat("0", 64), "")
+			return e
+		}},
+		{"不存在包", func() *errs.Error {
+			_, e := mgr.ImportPlugin(filepath.Join(t.TempDir(), "nope.octx"), sum, "")
+			return e
+		}},
+		{"目录缺 manifest", func() *errs.Error {
+			_, e := mgr.ImportPlugin(t.TempDir(), sum, "")
+			return e
+		}},
+		{"回滚无历史", func() *errs.Error {
+			if _, e := mgr.ImportPlugin(src, sum, ""); e != nil {
+				t.Fatalf("装 v1: %v", e)
+			}
+			_, e := mgr.RollbackPlugin(id)
+			return e
+		}},
+		{"回滚未登记", func() *errs.Error {
+			_, e := mgr.RollbackPlugin("oct.nobody")
+			return e
+		}},
+		{"坏 zip", func() *errs.Error {
+			bad := filepath.Join(t.TempDir(), "notzip.octx")
+			_ = os.WriteFile(bad, []byte("not a zip"), 0o644)
+			_, e := mgr.ImportPlugin(bad, sum, "")
+			return e
+		}},
+	}
+	// 封顶集合：-32602 E_INVALID_PARAMS / -32022 E_INSTALL_HASH_MISMATCH /
+	// -32003 E_PLUGIN_MISSING / -32010 E_IO（目录 manifest 不可读等 IO 错）。
+	allowedSet := map[int]bool{-32602: true, -32022: true, -32003: true, -32010: true}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := c.fn()
+			if e == nil {
+				t.Fatalf("应失败")
+			}
+			if !allowedSet[e.Code] {
+				t.Fatalf("错误码 %d 不在封顶集合（-32602/-32022/-32003）", e.Code)
+			}
+		})
+	}
+}
+
+// TestOctxInstalledCarriesNativeLibs 真实 .octx 含 nativeLibs（.dll）安装后在场的用例。
+func TestOctxInstalledCarriesNativeLibs(t *testing.T) {
+	mgr, root := newHostPanelsFixture(t)
+	id := "oct.native-demo"
+	src := filepath.Join(t.TempDir(), id)
+	if err := os.MkdirAll(filepath.Join(src, "native"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mf := fixtureManifestVer(id, "Native Demo", "1.0.0")
+	sum := sha256Hex(t, mf)
+	if err := os.WriteFile(filepath.Join(src, "manifest.json"), []byte(mf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "fixture.exe"), []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "native", "onnxruntime.dll"), []byte("DLL"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := filepath.Join(t.TempDir(), id+".octx")
+	info, err := PackOctx(src, pkg)
+	if err != nil {
+		t.Fatalf("PackOctx: %v", err)
+	}
+	if info.Files != 2 { // fixture.exe + native/onnxruntime.dll（manifest 单列）
+		t.Fatalf("files = %d，want 2（exe + dll）", info.Files)
+	}
+	if _, e := mgr.ImportPlugin(pkg, info.ManifestSHA256, info.PackageSHA256); e != nil {
+		t.Fatalf("ImportPlugin: %v", e)
+	}
+	dll := filepath.Join(root, "state", "plugins-installed", id, "native", "onnxruntime.dll")
+	if b, err := os.ReadFile(dll); err != nil || string(b) != "DLL" {
+		t.Fatalf("安装目录缺 nativeLibs: %v %q", err, b)
+	}
+	_ = sum
+}
+
+func sha256Hex(t *testing.T, s string) string {
+	t.Helper()
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
 }

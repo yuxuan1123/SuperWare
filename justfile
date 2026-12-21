@@ -103,15 +103,13 @@ dev-build:
 
 # 打包插件分发包 .octx（M5 段 A，裁决 2/6；格式见 docs/SPEC-OCTX.md）：
 # 打包源 = dev-build 产出的 build/plugins/<id>（含预编译 .exe 与 nativeLibs）；
-# 产物落 build/dist/<id>-<version>.octx（不入库）。
+# 产物落 build/dist/<id>-<version>.octx（version 从 build/plugins/<id>/manifest.json 读取；不入库）。
 # 用法：just pack translate —— 打单个插件；just pack-all —— 打全部 dev-build 插件。
 pack id: dev-build
-    if not exist build\dist mkdir build\dist
-    go run ./kernel/cmd/octctl pack build/plugins/{{id}} -o build/dist/{{id}}.octx --json
+    go run ./kernel/cmd/octctl pack build/plugins/{{id}} -o "build/dist/{{id}}-<version>.octx" --json
 
 pack-all: dev-build
-    if not exist build\dist mkdir build\dist
-    for /d %%d in (build\plugins\*) do go run ./kernel/cmd/octctl pack %%d -o build/dist/%%~nxd.octx --json
+    go run ./kernel/cmd/octctl pack-all build/plugins --out-dir build/dist --json
 
 # 校验插件契约（§7.4：octctl validate，加载期 + 发布期同一实现）
 # 用法：just validate-all —— 全量三正例（发布期全量规则，CI 用）

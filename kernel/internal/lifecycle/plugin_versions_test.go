@@ -135,6 +135,9 @@ func TestRollbackToPreviousVersion(t *testing.T) {
 		t.Fatalf("回滚后版本 = %s，want 1.0.0", rec.Version)
 	}
 	// 回滚后历史里是 2.0.0（可再滚回去）。
+	if rec.PackageHash != "" {
+		t.Fatalf("回滚（目录来源）后 packageHash 应为空，got %q", rec.PackageHash)
+	}
 	if len(rec.Versions) != 1 || rec.Versions[0].Version != "2.0.0" {
 		t.Fatalf("回滚后历史 = %+v，want [2.0.0]", rec.Versions)
 	}
@@ -148,8 +151,51 @@ func TestRollbackToPreviousVersion(t *testing.T) {
 		t.Fatalf("装 v3: %v", e)
 	}
 	rec = mgr.reg.Snapshot().Plugins[id]
-	if len(rec.Versions) > maxKeptVersions {
-		t.Fatalf("历史版本 %d 条，超上限 %d", len(rec.Versions), maxKeptVersions)
+	if len(rec.Versions) != maxKeptVersions {
+		t.Fatalf("历史版本 %d 条，want %d", len(rec.Versions), maxKeptVersions)
+	}
+	// 超限目录被删：再装 v4 后 v2 从 registry 被挤出（保留 3.0.0/1.0.0），
+	// 磁盘上 v2 目录也删掉（pruneVersions 按 registry 保留集清理）。
+	v4 := filepath.Join(t.TempDir(), "v4")
+	s4 := writeVersionedPlugin(t, v4, id, "4.0.0")
+	if _, e := mgr.ImportPlugin(v4, s4, ""); e != nil {
+		t.Fatalf("装 v4: %v", e)
+	}
+	rec = mgr.reg.Snapshot().Plugins[id]
+	if len(rec.Versions) != maxKeptVersions {
+		t.Fatalf("历史版本 %d 条，want %d", len(rec.Versions), maxKeptVersions)
+	}
+	for _, v := range rec.Versions {
+		if v.Version == "2.0.0" {
+			t.Fatalf("超限历史仍保留 2.0.0: %+v", rec.Versions)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "state", "plugin-versions", id, "2.0.0")); err == nil {
+		t.Fatal("超限历史目录 2.0.0 未删除")
+	}
+}
+
+// TestSameVersionReinstallNoDuplicateArchive 同版本重复覆盖安装不重复归档/不入链。
+func TestSameVersionReinstallNoDuplicateArchive(t *testing.T) {
+	mgr, _ := newHostPanelsFixture(t)
+	id := "oct.same-ver"
+	v1 := filepath.Join(t.TempDir(), "v1")
+	s1 := writeVersionedPlugin(t, v1, id, "1.0.0")
+	if _, e := mgr.ImportPlugin(v1, s1, ""); e != nil {
+		t.Fatalf("装 v1: %v", e)
+	}
+	// 同版本再装两次：versions 不应出现 1.0.0 历史条目。
+	for i := 0; i < 2; i++ {
+		if _, e := mgr.ImportPlugin(v1, s1, ""); e != nil {
+			t.Fatalf("重装同版本 #%d: %v", i, e)
+		}
+	}
+	rec := mgr.reg.Snapshot().Plugins[id]
+	if rec.Version != "1.0.0" {
+		t.Fatalf("版本 = %s", rec.Version)
+	}
+	if len(rec.Versions) != 0 {
+		t.Fatalf("同版本重装不应产生历史: %+v", rec.Versions)
 	}
 }
 
@@ -168,5 +214,37 @@ func TestRollbackNoHistory(t *testing.T) {
 	}
 	if _, e := mgr.RollbackPlugin("oct.nobody"); e == nil || e.Code != protocol.CodeEPluginMissing {
 		t.Fatalf("未登记插件应回 E_PLUGIN_MISSING，got %+v", e)
+	}
+}
+
+// TestArchiveFailureAbortsImport 归档 IO 失败中止安装（不得吞掉丢历史）。
+// 造法：把历史版本目录的父级 state/plugin-versions/<id> 做成同名文件 →
+// mkdir 失败 → archiveCurrentVersion 回 E_IO → 安装中止，旧版本仍在、registry 不变。
+func TestArchiveFailureAbortsImport(t *testing.T) {
+	mgr, root := newHostPanelsFixture(t)
+	id := "oct.archive-fail"
+	v1 := filepath.Join(t.TempDir(), "v1")
+	s1 := writeVersionedPlugin(t, v1, id, "1.0.0")
+	if _, e := mgr.ImportPlugin(v1, s1, ""); e != nil {
+		t.Fatalf("装 v1: %v", e)
+	}
+	// 阻断 history 目录创建：state/plugin-versions/<id> 占成文件。
+	blocker := filepath.Join(root, "state", "plugin-versions", id)
+	if err := os.MkdirAll(filepath.Dir(blocker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blocker, []byte("block"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v2 := filepath.Join(t.TempDir(), "v2")
+	s2 := writeVersionedPlugin(t, v2, id, "2.0.0")
+	_, e := mgr.ImportPlugin(v2, s2, "")
+	if e == nil || e.Code != -32010 {
+		t.Fatalf("归档失败应回 E_IO(-32010) 并中止安装，got %+v", e)
+	}
+	// 旧版本未被动过：registry 仍 1.0.0，depsState 仍 ready。
+	rec := mgr.reg.Snapshot().Plugins[id]
+	if rec.Version != "1.0.0" {
+		t.Fatalf("安装中止后版本应仍 1.0.0，got %s", rec.Version)
 	}
 }
