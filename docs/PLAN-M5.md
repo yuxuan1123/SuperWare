@@ -153,6 +153,21 @@
 | release.yml | `package` job：checkout → setup-go(1.26) → setup-just → **pnpm/action-setup@v4 (version 9)** → mingw64 → `just dev-build` → `just pack-all` → Assert pack-all artifacts → `pnpm -C ui install --frozen-lockfile` → `just dist` → Assert host installer artifacts（nsis≥1、portable≥1、`resources/kernel/octd.exe`、`app.asar`、plugins≥1）→ upload-artifact `superware-installer`（`build/dist/host/SuperWare-Setup-*.exe`、`SuperWare-Portable-*.exe`、`*.yml`、`*.blockmap`，if-no-files-found: error）；env 加 `ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR`（镜像），不设 ELECTRON_CACHE（托管 runner 默认，注释写明）；不新增 secrets、不自动发 release | `.github/workflows/release.yml`（YAML 解析通过，12 steps） |
 | 本机门禁 | `just ui-check` 7/7 全绿；`tsc --noEmit -p tsconfig.node.json` 0 错；`gofmt` 既有文件未动 | 命令输出 |
 
+**段 B CI 回填（2026-12-22，HEAD `a9f6519`）**：
+
+| run | job | 结论 | 时长 | 链接 |
+|---|---|---|---|---|
+| build | build（vet + compile + `go test -race ./...`） | **success** | 199s（run 203s） | https://github.com/yuxuan1123/SuperWare/actions/runs/50942907935 |
+| e2e | verify / ui / contract | **success / success / success** | 88s / 62s / 199s | https://github.com/yuxuan1123/SuperWare/actions/runs/50942907821 |
+| release | package（`just dev-build` → `pack-all` → `pnpm install` → `just dist` → 断言 → upload） | **success** | 289s（run 293s） | https://github.com/yuxuan1123/SuperWare/actions/runs/50942907857 |
+
+- artifact `superware-installer` 282,663,437 B（≈282MB；含 `SuperWare-Setup-2.0.0.exe` + `SuperWare-Portable-2.0.0.exe` + blockmap/yml），上传成功（01:20:32Z）。
+- 段 B 提交（`8c2e396`）后 build/e2e 仍红：继承段 A 引入的三个缺陷（详见 `docs/PROBLEMS.md` 2026-12-22 三行），`a9f6519` 全部修复——
+  ① 运行中插件覆盖安装/回滚 `-32010 Access is denied`（Stop 异步 → 删目录前未等进程退出；`waitPluginStopped` + `removeAllRetry`）；
+  ② zip bomb 防御先整条读入内存（`readZipEntry` io.ReadAll 2GiB+1 → -race 下 ThreadSanitizer 分配 4.3GB 失败；改中央目录声明大小预检 + 流式落盘 `extractZipEntry`）；
+  ③ octx harness 用例依赖 `build/plugins` 预产物（build job 无 dev-build → 改读 harness TestMain 自建 `goExe`）。
+- 定位手段（`ea07cb6`）：job 日志下载需仓库权限，改为 build/contract 步骤把 go test 失败行以 `::error::` 输出（check-run annotations 匿名可读）；重定向用 `cmd.exe` 原生文件重定向（shell 管道会被残留孙进程写端挂死）。
+
 ---
 ## 3. 段 B：electron-builder 流水线
 
