@@ -102,7 +102,7 @@ func (m *Manager) ImportPlugin(path, contentSha256, packageSha256 string) (map[s
 		_ = os.RemoveAll(stage)
 		return nil, errs.IO("创建安装目录失败: " + err.Error())
 	}
-	if err := os.RemoveAll(destDir); err != nil {
+	if err := removeAllRetry(destDir, 2*time.Second); err != nil {
 		_ = os.RemoveAll(stage)
 		return nil, errs.IO("清理旧安装目录失败: " + err.Error())
 	}
@@ -186,9 +186,14 @@ func (m *Manager) removeRegisteredLocked(id string, deleteData bool) *errs.Error
 	}
 	m.mu.Unlock()
 	// 停止运行态（状态机保证幂等：非运行态直接过渡）。
-	if e := m.Stop(id); e != nil {
-		m.log.Warnf("卸载前停止 %s 失败（继续卸载）: %v", id, e)
+	stopSent := m.Stop(id) == nil
+	if !stopSent {
+		m.log.Warnf("卸载前停止 %s 未投递 EvStop（当前态 %s，继续卸载）", id, p.State())
 	}
+	// M5 段 A 修复：Stop 仅投递 EvStop，进程退出异步（draining → EvExit/EvDrainTimeout
+	// → stopped）。删安装目录前必须等进程真正退出并释放 exe 句柄——否则 Windows 上
+	// 覆盖安装/回滚/卸载运行中的插件会 unlinkat … Access is denied（-32010）。
+	m.waitPluginStopped(p, stopSent, 5*time.Second)
 	m.mu.Lock()
 	delete(m.plugins, id)
 	m.gate.SetDeclared(id, nil) // §13.2 声明移除自动收回授权
@@ -198,7 +203,7 @@ func (m *Manager) removeRegisteredLocked(id string, deleteData bool) *errs.Error
 	m.mu.Unlock()
 	// 删除安装目录（源码插件 plugins/<id>/ 不删仓库目录，仅删登记）。
 	instDir := filepath.Join(m.installedPluginsDir(), id)
-	if err := os.RemoveAll(instDir); err != nil {
+	if err := removeAllRetry(instDir, 2*time.Second); err != nil {
 		return errs.IO("安装目录删除失败: " + err.Error())
 	}
 	if deleteData {
@@ -425,4 +430,52 @@ func (m *Manager) UISetSettings(sidebarOrder []string, defaultPlugin string) *er
 		return errs.IO("user-settings.json 写入失败: " + err.Error())
 	}
 	return nil
+}
+
+// waitPluginStopped 等待插件进程退出到终态（stopped/registered/idle）。
+// stopSent=true 表示调用方已投递 EvStop（running 态）；starting 态在 §6.2 表内无
+// EvStop 转移行，故握手完成进入 running 后由本函数补投一次（只投一次，避免重复
+// EvStop 在 draining 态触发非法转移计数）。超时兜底 kill 进程树再等 ≤1s 收尾。
+func (m *Manager) waitPluginStopped(p *Plugin, stopSent bool, timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for {
+		switch p.State() {
+		case StateStopped, StateRegistered, StateIdle:
+			return
+		case StateRunning:
+			if !stopSent {
+				p.fsm.Send(EvStop, EventArg{})
+				stopSent = true
+			}
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	p.kill()
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if st := p.State(); st == StateStopped || st == StateRegistered || st == StateIdle {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	m.log.Warnf("等待插件 %s 退出超时（态 %s），继续删除安装目录", p.ID, p.State())
+}
+
+// removeAllRetry 删除目录，对 Windows 句柄延迟释放（进程刚退出时 Access is denied）
+// 做短暂重试；超时后返回最后一次错误。
+func removeAllRetry(dir string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		err := os.RemoveAll(dir)
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }

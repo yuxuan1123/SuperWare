@@ -174,8 +174,9 @@ func UnpackOctx(pkgPath, destDir string) (*OctxInfo, error) {
 		return nil, fmt.Errorf("创建目标目录: %w", err)
 	}
 	var total int64
+	var declared int64
 	var files int
-	var mfRaw []byte
+	hasManifest := false
 	for _, zf := range zr.File {
 		name, err := octxEntryName(zf)
 		if err != nil {
@@ -197,28 +198,31 @@ func UnpackOctx(pkgPath, destDir string) (*OctxInfo, error) {
 		if !ok {
 			return nil, fmt.Errorf("非法条目（只接受 manifest.json 与 files/**）: %q", name)
 		}
-		body, err := readZipEntry(zf)
-		if err != nil {
-			return nil, fmt.Errorf("读取条目 %q: %w", name, err)
-		}
-		total += int64(len(body))
-		if total > octxMaxUnpacked {
+		// zip bomb 防御（头部预检）：先按中央目录声明大小累计，超限立即拒绝——
+		// 不先解压再判（旧实现 readZipEntry 会把单条目最多 2GiB 读进内存，
+		// 3GiB 压缩炸弹在 -race 下触发 ThreadSanitizer 分配失败 / 真实 DoS）。
+		if zf.UncompressedSize64 > uint64(octxMaxUnpacked) ||
+			declared+int64(zf.UncompressedSize64) > octxMaxUnpacked {
 			return nil, fmt.Errorf("解压总大小超上限 %d 字节", octxMaxUnpacked)
 		}
-		if rel == octxManifestEntry {
-			mfRaw = body
-		} else {
-			files++
-		}
+		declared += int64(zf.UncompressedSize64)
 		dst := filepath.Join(destDir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(dst, body, 0o644); err != nil {
-			return nil, err
+		// 流式落盘 + 运行时累计上限（头部声明可伪造，双保险）：不把条目整体读入内存。
+		n, err := extractZipEntry(zf, dst, octxMaxUnpacked-total)
+		if err != nil {
+			return nil, fmt.Errorf("读取条目 %q: %w", name, err)
+		}
+		total += n
+		if rel == octxManifestEntry {
+			hasManifest = true
+		} else {
+			files++
 		}
 	}
-	if mfRaw == nil {
+	if !hasManifest {
 		return nil, errors.New("包内缺 manifest.json（octx 顶层必需）")
 	}
 	mf, err := LoadManifest(destDir)
@@ -229,11 +233,14 @@ func UnpackOctx(pkgPath, destDir string) (*OctxInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	msum := sha256.Sum256(mfRaw)
+	msum, err := fileSHA256(filepath.Join(destDir, octxManifestEntry))
+	if err != nil {
+		return nil, err
+	}
 	return &OctxInfo{
 		PluginID:       mf.ID,
 		Version:        mf.Version,
-		ManifestSHA256: hex.EncodeToString(msum[:]),
+		ManifestSHA256: msum,
 		PackageSHA256:  sum,
 		Files:          files,
 	}, nil
@@ -322,13 +329,32 @@ func octxEntryRel(name string) (string, bool) {
 	return "", false
 }
 
-func readZipEntry(zf *zip.File) ([]byte, error) {
+// extractZipEntry 流式解包单条目到 dst，运行时累计超过 limit 字节即报错并删半成品。
+// 不把条目整体读进内存（旧 readZipEntry 用 io.ReadAll 最多吃 2GiB → 压缩炸弹
+// 解包阶段撑爆内存）；与 UnpackOctx 的头部声明大小预检构成双保险。
+func extractZipEntry(zf *zip.File, dst string, limit int64) (int64, error) {
 	rc, err := zf.Open()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	defer rc.Close()
-	return io.ReadAll(io.LimitReader(rc, octxMaxUnpacked+1))
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return 0, err
+	}
+	n, cpErr := io.Copy(out, io.LimitReader(rc, limit+1))
+	clErr := out.Close()
+	if cpErr != nil {
+		return n, cpErr
+	}
+	if clErr != nil {
+		return n, clErr
+	}
+	if n > limit {
+		_ = os.Remove(dst)
+		return n, fmt.Errorf("解压总大小超上限 %d 字节", octxMaxUnpacked)
+	}
+	return n, nil
 }
 
 func fileSHA256(p string) (string, error) {

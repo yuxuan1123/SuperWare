@@ -280,7 +280,10 @@ func TestUnpackOctxRejectsTooManyEntries(t *testing.T) {
 }
 
 // TestUnpackOctxRejectsUnpackedSizeBomb 解压总大小上限（zip bomb 防御二，>2GiB 拒绝）。
-// 用高压缩比的重复字节造条目（压缩后仍很小，解压超 2GiB）。
+// 用 CreateRaw 伪造「声明 3 GiB」的条目头（实际数据 16 字节），不真实压缩 3 GiB：
+// 旧写法压缩 3 GiB 零字节在 -race 下耗时数分钟，且旧 UnpackOctx 先整条读入内存再判
+// （2 GiB 分配 → ThreadSanitizer failed to allocate …）；现实现按中央目录声明大小
+// 预检即拒 + 流式落盘，本用例毫秒级完成。
 func TestUnpackOctxRejectsUnpackedSizeBomb(t *testing.T) {
 	mf := `{"id":"demo","version":"1.0.0"}`
 	p := filepath.Join(t.TempDir(), "bomb.octx")
@@ -291,16 +294,19 @@ func TestUnpackOctxRejectsUnpackedSizeBomb(t *testing.T) {
 	zw := zip.NewWriter(f)
 	w, _ := zw.Create("manifest.json")
 	_, _ = w.Write([]byte(mf))
-	w2, err := zw.Create("files/bomb.bin")
+	hdr := &zip.FileHeader{
+		Name:               "files/bomb.bin",
+		Method:             zip.Store,
+		CompressedSize64:   16,
+		UncompressedSize64: 3 << 30, // 声明 3 GiB（解包侧按声明大小预检拒绝，不读数据）
+		CRC32:              0,
+	}
+	w2, err := zw.CreateRaw(hdr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 3 GiB 零字节（Deflate 压缩后很小）。
-	chunk := make([]byte, 1<<20)
-	for i := 0; i < 3*1024; i++ {
-		if _, err := w2.Write(chunk); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := w2.Write(make([]byte, 16)); err != nil {
+		t.Fatal(err)
 	}
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)

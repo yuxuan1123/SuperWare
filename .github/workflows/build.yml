@@ -50,12 +50,14 @@ jobs:
           gcc --version | Select-Object -First 1
 
       # 失败摘要以 annotation 暴露：check-run annotations 匿名可读（job 日志下载需权限），
-      # 无日志权限时也能定位失败用例/断言行。输出先落文件再回显（避免管道在孤儿句柄下挂起）。
+      # 无日志权限时也能定位失败用例/断言行。
+      # 输出重定向用 cmd.exe 原生文件重定向（不经 PowerShell 管道：测试失败残留的
+      # 孙进程若持有管道写端会让管道永远读不到 EOF，step 挂死）。
       - name: Build (vet + compile + race test)
         shell: pwsh
         run: |
           $log = Join-Path $env:RUNNER_TEMP "build.log"
-          just build *> $log
+          & cmd.exe /c "just build > `"$log`" 2>&1"
           $ec = $LASTEXITCODE
           Get-Content $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
           if ($ec -ne 0) {

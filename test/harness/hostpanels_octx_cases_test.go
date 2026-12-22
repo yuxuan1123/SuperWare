@@ -1,6 +1,7 @@
 // hostpanels_octx_cases_test.go：M5 段 A octx 分发链端到端用例（PLAN-M5 §2 判据）——
-//   - TestOctxPackImportRollback：经 octctl pack 对真实 dev-build 产物
-//     build/plugins/oct.hello-go 打包（字节稳定：两次包 sha256 相等）→
+//   - TestOctxPackImportRollback：经 octctl pack 对 hello-go 产物（harness TestMain
+//     自建的 goExe，与 dev-build 的 build/plugins/oct.hello-go 同源）打包
+//     （字节稳定：两次包 sha256 相等）→
 //     plugin.import(.octx)（双 hash 校验）→ plugin.list 可见 → plugin.call echo
 //     真跑 → 装 v2（覆盖归档 v1）→ plugin.rollback 回 v1 → registry.list
 //     版本/历史正确、数据区保留 → 双向再回滚 → 无历史/未知插件负例。
@@ -77,9 +78,12 @@ func buildOctxStaging(t *testing.T, dir, version string) string {
 	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), out, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	exe, err := os.ReadFile(filepath.Join(repoRoot, "build", "plugins", "oct.hello-go", "oct.hello-go.exe"))
+	// 入口 exe 取 harness TestMain 自建的 goExe（./examples/hello-go，与 dev-build 的
+	// build/plugins/oct.hello-go/oct.hello-go.exe 同源）——不依赖 build/plugins 预产物，
+	// 使 `go test ./test/harness` 在干净检出上自洽（CI build job 不跑 dev-build）。
+	exe, err := os.ReadFile(goExe)
 	if err != nil {
-		t.Fatalf("缺 dev-build 产物 build/plugins/oct.hello-go/oct.hello-go.exe（先 just dev-build）: %v", err)
+		t.Fatalf("缺 harness 构建的 hello-go exe %s: %v", goExe, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "oct.hello-go.exe"), exe, 0o755); err != nil {
 		t.Fatal(err)
