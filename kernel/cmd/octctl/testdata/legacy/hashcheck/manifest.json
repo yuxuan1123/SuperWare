@@ -1,0 +1,22 @@
+{
+  "id": "hashcheck",
+  "name": "哈希校验",
+  "version": "1.0.0",
+  "type": "Go",
+  "kind": "app",
+  "entry": "hashcheck.exe",
+  "load_mode": "lazy",
+  "permissions": ["file_read", "file_write"],
+  "dependencies": [],
+  "ui": { "type": "web", "entry": "ui/index.html" },
+  "limits": { "request_timeout_ms": 30000, "stdout_line_bytes": 8388608 },
+  "functions": [
+    { "name": "hashcheck.ping", "method": "ping", "desc": "桥连通性探测" },
+    { "name": "hashcheck.start", "method": "hashcheck.start", "desc": "创建哈希/校验任务，立即返回 taskId" },
+    { "name": "hashcheck.status", "method": "hashcheck.status", "desc": "任务进度快照（可含结果）" },
+    { "name": "hashcheck.results", "method": "hashcheck.results", "desc": "任务完整结果列表" },
+    { "name": "hashcheck.cancel", "method": "hashcheck.cancel", "desc": "取消运行中的任务" },
+    { "name": "hashcheck.export", "method": "hashcheck.export", "desc": "格式化/导出校验清单（text|csv|json）" },
+    { "name": "hashcheck.selftest", "method": "hashcheck.selftest", "desc": "已知向量自检（空串与 abc）" }
+  ]
+}

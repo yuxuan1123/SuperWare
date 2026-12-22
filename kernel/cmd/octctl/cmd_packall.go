@@ -21,16 +21,22 @@ import (
 )
 
 func runPackAll(args []string) int {
-	args = reorderFlagsLast(args)
+	args = reorderKnown(args, map[string]bool{"--out-dir": true, "-out-dir": true})
 	fs := flag.NewFlagSet("octctl pack-all", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	outDir := fs.String("out-dir", "build/dist", "输出目录（缺省 build/dist）")
 	asJSON := fs.Bool("json", false, "机器可读输出")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	fs.Usage = func() {
+		w := fs.Output()
+		fmt.Fprintln(w, "用法: octctl pack-all <plugins-root> [--out-dir build/dist] [--json]")
+		fmt.Fprintln(w)
+		fs.PrintDefaults()
+	}
+	if code, ok := parseFlagSet(fs, args); !ok {
+		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "用法: octctl pack-all <plugins-root> [--out-dir build/dist] [--json]")
+		fs.Usage()
 		return 2
 	}
 	root := fs.Arg(0)

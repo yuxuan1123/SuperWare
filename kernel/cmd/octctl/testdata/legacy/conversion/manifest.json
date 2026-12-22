@@ -1,0 +1,45 @@
+{
+  "id": "conversion",
+  "name": "格式转换",
+  "version": "1.0.0",
+  "type": "Go",
+  "entry": "conversion.exe",
+  "ui": { "type": "web", "entry": "ui/index.html" },
+  "load_mode": "prewarm",
+  "permissions": ["file_read", "file_write", "local_model", "network"],
+  "dependencies": [],
+  "commands": [
+    { "name": "/convert", "desc": "格式转换（编排可达路径）", "method": "convert" }
+  ],
+  "functions": [
+    { "name": "conversion.graph", "method": "graph", "desc": "转换图（全部 tool 声明的边 + 原地能力边）" },
+    { "name": "conversion.reachable", "method": "reachable", "desc": "从某格式可达的目标格式（含路径）" },
+    { "name": "conversion.path", "method": "path", "desc": "求两格式间最短转换路径" },
+    { "name": "conversion.convert", "method": "convert", "desc": "执行转换（一跳直调 / 多跳编排 / 原地能力）" },
+    { "name": "conversion.models", "method": "models", "desc": "宿主 registry.json.models 视图（§25 模型选择器数据源）" },
+    { "name": "conversion.pinModel", "method": "pinModel", "desc": "写入/清除能力级 pin（§8.1 设置级持久默认）" }
+  ],
+
+  "requiresCapabilities": ["ocr", "stt", "tts", "translate"],
+
+  "externalDependencies": [
+    { "id": "pandoc", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "soffice", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "ffmpeg", "kind": "tool", "optional": true, "locate": "env" },
+    { "id": "resvg", "kind": "tool", "optional": true, "locate": "env" }
+  ],
+  "spawn": ["pandoc", "soffice", "ffmpeg", "resvg"],
+
+  "net": false,
+  "profiles": {
+    "default": {
+      "desc": "本地转换：全部路径离线可完成，不联网"
+    },
+    "m3u8": {
+      "optional": true,
+      "net": true,
+      "desc": "m3u8 远程拉取（§23.3）：独立可选 profile，须用户显式选择；切到该 profile 才允许联网"
+    }
+  },
+  "defaults": { "profile": "default" }
+}

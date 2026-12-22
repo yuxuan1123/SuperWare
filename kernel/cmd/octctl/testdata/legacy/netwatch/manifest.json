@@ -1,0 +1,24 @@
+{
+  "id": "netwatch",
+  "name": "网络维护",
+  "version": "1.0.0",
+  "type": "node",
+  "kind": "app",
+  "entry": "main.js",
+  "load_mode": "always",
+  "recycle": { "background_tasks": true },
+  "permissions": ["network"],
+  "dependencies": [],
+  "ui": { "type": "web", "entry": "ui/index.html" },
+  "limits": { "request_timeout_ms": 15000, "stdout_line_bytes": 8388608 },
+  "commands": [
+    { "name": "/net", "desc": "查看网关连通状态与最近断连记录", "method": "status" }
+  ],
+  "functions": [
+    { "name": "netwatch.status", "method": "status", "desc": "网关连通状态 / 统计 / 最近断连" },
+    { "name": "netwatch.events", "method": "events", "desc": "断连事件列表，参数 {days, limit}" },
+    { "name": "netwatch.set_gateway", "method": "set_gateway", "desc": "设置网关地址 {gateway}，留空则自动探测" },
+    { "name": "netwatch.ping_now", "method": "ping_now", "desc": "立即探测一次网关" },
+    { "name": "netwatch.clear", "method": "clear", "desc": "清空断连记录" }
+  ]
+}

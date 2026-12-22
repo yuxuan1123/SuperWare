@@ -76,6 +76,7 @@ func TestMain(m *testing.M) {
 	// M4 F 段：translate 插件 + 采集 fixture（SDK CaptureScreen 用例）。
 	translateExe = filepath.Join(tmp, "translate.exe")
 	captureExe = filepath.Join(tmp, "captureplug.exe")
+	octctlExe = filepath.Join(tmp, "octctl.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -103,6 +104,7 @@ func TestMain(m *testing.M) {
 	build(gwIOErrExe, "./examples/gwplug")
 	build(translateExe, "./plugins/translate")
 	build(captureExe, "./examples/captureplug")
+	build(octctlExe, "./kernel/cmd/octctl")
 	os.Exit(m.Run())
 }
 

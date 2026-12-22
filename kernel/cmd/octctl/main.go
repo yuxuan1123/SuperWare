@@ -1,31 +1,28 @@
 // octctl：开发者 CLI（设计文档 §14；§18 M5 全量命令：
-// init/validate/dev/pack/graph/migrate）。
+// init/validate/dev/pack/graph/migrate，另含 pack-all 批量打包）。
 //
-// M0 步骤 3 交付 validate 子命令（§7.4 加载期 + 发布期规则，同一实现
-// 内核/octctl 共享 kernel/internal/validate）；M3 B 段交付 graph 子命令
-// （§10.1 收益行：输出 mermaid 可达性地图）。
-// 用法：
+// 子命令实现按 §12.1（每文件 <500 行）拆分到 cmd_*.go：
 //
-//	octctl validate <manifest.json|插件目录>... [--json] [--release]
-//	octctl validate --batch <plugins-root> [--json] [--release]
-//	octctl graph <plugins-root> [--mermaid] [--path from,to]
+//	cmd_init.go    init     脚手架（manifest + 入口 + ui/index.html + harness 模板）
+//	cmd_validate.go validate 加载期/发布期静态校验（§7.4，内核共享 validate 包）
+//	cmd_dev.go     dev      开发态装载到临时 OCT_ROOT + 起 octd 握手（--watch 改动重载）
+//	cmd_pack.go    pack     插件目录 → .octx 分发包（M5 段 A）
+//	cmd_packall.go pack-all 批量打包 plugins-root 下全部插件
+//	cmd_graph.go   graph    转化域图视图（mermaid / 最短路径，§10.1）
+//	cmd_migrate.go migrate  1.0 manifest/目录 → 2.0 结构（只做结构迁移）
 //
-// exit code：0 = 全部通过；1 = 存在 error 级发现（graph：路径不可达）；
+// exit code：0 = 成功 / 全部通过；1 = 存在 error 级发现或执行失败；
 // 2 = 用法错误。
 package main
 
 import (
-	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"superware/kernel/internal/conversions"
-	"superware/kernel/internal/lifecycle"
-	"superware/kernel/internal/validate"
 )
 
 const (
@@ -43,14 +40,24 @@ func run(args []string) int {
 	fs.SetOutput(os.Stderr)
 	showVersion := fs.Bool("version", false, "输出版本")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "用法: octctl validate <manifest.json|插件目录>... [--json] [--release]")
-		fmt.Fprintln(fs.Output(), "      octctl validate --batch <plugins-root> [--json] [--release]")
-		fmt.Fprintln(fs.Output(), "      octctl graph <plugins-root> [--mermaid] [--path from,to]")
-		fmt.Fprintln(fs.Output(), "      octctl pack <插件目录> [-o 输出.octx] [--json]")
-		fmt.Fprintln(fs.Output(), "      octctl pack-all <plugins-root> [--out-dir build/dist] [--json]")
+		w := fs.Output()
+		fmt.Fprintln(w, "用法:")
+		fmt.Fprintln(w, "      octctl init <id> [--dir <目录>] [--kind app|tool] [--type node|python] [--name <展示名>] [--force] [--json]")
+		fmt.Fprintln(w, "      octctl validate <manifest.json|插件目录>... [--json] [--release]")
+		fmt.Fprintln(w, "      octctl validate --batch <plugins-root> [--json] [--release]")
+		fmt.Fprintln(w, "      octctl dev <插件目录> [--octd <路径>] [--root <目录>] [--call <method>] [--params <json>] [--watch] [--timeout 30s] [--keep] [--json]")
+		fmt.Fprintln(w, "      octctl pack <插件目录> [-o 输出.octx] [--json]")
+		fmt.Fprintln(w, "      octctl pack-all <plugins-root> [--out-dir build/dist] [--json]")
+		fmt.Fprintln(w, "      octctl graph <plugins-root> [--mermaid] [--path from,to]")
+		fmt.Fprintln(w, "      octctl migrate <1.0-plugin-dir> [-o <输出目录>] [--kind app|tool|overlay] [--force] [--json]")
+		fmt.Fprintln(w, "      octctl <子命令> --help  查看子命令用法")
+		fmt.Fprintln(w)
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if *showVersion {
@@ -62,129 +69,39 @@ func run(args []string) int {
 		return 2
 	}
 	switch fs.Arg(0) {
+	case "init":
+		return runInit(fs.Args()[1:])
 	case "validate":
 		return runValidate(fs.Args()[1:])
-	case "graph":
-		return runGraph(fs.Args()[1:])
+	case "dev":
+		return runDev(fs.Args()[1:])
 	case "pack":
 		return runPack(fs.Args()[1:])
 	case "pack-all":
 		return runPackAll(fs.Args()[1:])
+	case "graph":
+		return runGraph(fs.Args()[1:])
+	case "migrate":
+		return runMigrate(fs.Args()[1:])
+	case "help":
+		fs.Usage()
+		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "octctl: 未知子命令 %q（validate/graph/pack/pack-all，§14）\n", fs.Arg(0))
+		fmt.Fprintf(os.Stderr, "octctl: 未知子命令 %q（init/validate/dev/pack/graph/migrate，§14）\n", fs.Arg(0))
 		return 2
 	}
 }
 
-func runValidate(args []string) int {
-	rest := args
-	// Go flag 包遇首个位置参数即停（非 GNU 风格）；把选项提前再解析，
-	// 允许 `octctl validate a.json --json` 与 `octctl validate --json a.json` 两种写法。
-	rest = reorderFlags(rest)
-	vfs := flag.NewFlagSet("octctl validate", flag.ContinueOnError)
-	vfs.SetOutput(os.Stderr)
-	asJSON := vfs.Bool("json", false, "机器可读输出（§14）")
-	release := vfs.Bool("release", false, "发布期附加规则（§7.4）")
-	batch := vfs.String("batch", "", "批量校验 plugins-root（跨插件 id/combo 查重）")
-	if err := vfs.Parse(rest); err != nil {
-		return 2
-	}
-	mode := validate.ModeLoad
-	if *release {
-		mode = validate.ModeRelease
-	}
-	if *batch != "" && vfs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "octctl: --batch 与位置参数互斥")
-		return 2
-	}
-	var resMap map[string]*validate.Result
-	if *batch != "" {
-		dirs := pluginDirs(*batch)
-		if len(dirs) == 0 {
-			fmt.Fprintf(os.Stderr, "octctl: %s 下未发现 plugins/*/manifest.json\n", *batch)
-			return 2
-		}
-		resMap = validate.ValidateBatch(dirs, mode)
-	} else {
-		resMap = map[string]*validate.Result{}
-		for _, p := range vfs.Args() {
-			res, key, err := validatePath(p, mode)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "octctl:", err)
-				return 2
-			}
-			resMap[key] = res
-		}
-	}
-	if *asJSON {
-		printJSON(resMap)
-	} else {
-		printText(resMap)
-	}
-	for _, r := range resMap {
-		if r.HasError() {
-			return 1
-		}
-	}
-	return 0
-}
-
-// runGraph：转化域图视图（§10.1 收益行「octctl graph 输出 mermaid」）。
-// 静态聚合 plugins-root 下全部 manifest.conversions（与内核登记聚合同源
-// conversions.BuildEdges），不经运行时 RPC。
-func runGraph(args []string) int {
-	fs := flag.NewFlagSet("octctl graph", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	mermaid := fs.Bool("mermaid", false, "输出 mermaid 文本（§10.1）")
-	path := fs.String("path", "", "查询最短路径（from,to）")
-	// Go flag 在首个位置参数后停止解析：把 <plugins-root> 统一挪到尾部，
-	// 使「graph <root> --mermaid」与「graph --mermaid <root>」两种写法都可用。
-	args = reorderFlagsLast(args)
+// parseFlagSet 统一子命令 flag 解析：--help/-h 返回 (0, false)（正常退出），
+// 用法错误返回 (2, false)，成功返回 (0, true)。
+func parseFlagSet(fs *flag.FlagSet, args []string) (int, bool) {
 	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(fs.Output(), "用法: octctl graph <plugins-root> [--mermaid] [--path from,to]")
-		return 2
-	}
-	root := fs.Arg(0)
-	decls, err := loadGraphDecls(root)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "octctl:", err)
-		return 2
-	}
-	g := conversions.NewGraph()
-	g.Replace(conversions.BuildEdges(decls, func(f string, a ...any) {
-		fmt.Fprintf(os.Stderr, "octctl: "+f+"\n", a...)
-	}))
-	if *path != "" {
-		parts := strings.SplitN(*path, ",", 2)
-		if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
-			fmt.Fprintln(os.Stderr, "octctl: --path 需要 from,to 两段")
-			return 2
+		if errors.Is(err, flag.ErrHelp) {
+			return 0, false
 		}
-		p := g.Path(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
-		if !p.Found {
-			fmt.Fprintf(os.Stderr, "octctl: %s→%s 不可达\n", parts[0], parts[1])
-			return 1
-		}
-		if p.InPlace {
-			fmt.Printf("%s→%s: 原地（无需转换）\n", parts[0], parts[1])
-			return 0
-		}
-		fmt.Printf("%s→%s totalEstMs=%d\n", parts[0], parts[1], p.TotalMs)
-		for i, h := range p.Hops {
-			fmt.Printf("  %d. %s→%s  %s/%s  estMs=%d\n",
-				i+1, h.From, h.To, h.PluginID, h.Method, h.EstMs)
-		}
-		return 0
+		return 2, false
 	}
-	if *mermaid {
-		printMermaid(g)
-		return 0
-	}
-	printGraphText(g)
-	return 0
+	return 0, true
 }
 
 // reorderFlagsLast 把「flag 及其绑定值」保持相邻地排到位置参数之前
@@ -209,120 +126,6 @@ func reorderFlagsLast(args []string) []string {
 	return append(flags, pos...)
 }
 
-// loadGraphDecls 读 plugins-root 下全部 manifest.conversions（宽松解析）。
-func loadGraphDecls(root string) ([]conversions.PluginDecl, error) {
-	dirs := pluginDirs(root)
-	if len(dirs) == 0 {
-		return nil, fmt.Errorf("%s 下未发现 plugins/*/manifest.json", root)
-	}
-	var decls []conversions.PluginDecl
-	for _, d := range dirs {
-		mf, err := lifecycle.LoadManifest(d)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "octctl: %s manifest 解析失败（跳过）: %v\n", d, err)
-			continue
-		}
-		convs := make([]conversions.ConvDecl, 0, len(mf.Conversions))
-		for _, c := range mf.Conversions {
-			convs = append(convs, conversions.ConvDecl{
-				From:               c.From,
-				To:                 c.To,
-				Method:             c.Method,
-				RequiresCapability: c.RequiresCapability,
-				CostMs:             c.CostMs,
-				Cacheable:          c.Cacheable,
-			})
-		}
-		decls = append(decls, conversions.PluginDecl{ID: mf.ID, Conversions: convs})
-	}
-	return decls, nil
-}
-
-// printMermaid 输出 mermaid 文本（§10.1 可达性地图）。
-func printMermaid(g *conversions.Graph) {
-	fmt.Println("```mermaid")
-	fmt.Println("graph LR")
-	for _, n := range g.Nodes() {
-		fmt.Printf("    %s[\"%s (%s)\"]\n", mermaidID(n.Format), n.Format, n.Family)
-	}
-	for _, e := range g.Edges() {
-		label := fmt.Sprintf("%s/%s %dms", e.PluginID, e.Method, e.CostMs)
-		if e.Type == conversions.EdgeCapability {
-			label = fmt.Sprintf("%s（能力边 %s）", label, e.RequiresCapability)
-		} else if e.Type == conversions.EdgeComposite {
-			label = fmt.Sprintf("%s（复合 %s）", label, e.RequiresCapability)
-		}
-		if e.Cacheable {
-			label += " [cache]"
-		}
-		fmt.Printf("    %s -->|\"%s\"| %s\n", mermaidID(e.From), label, mermaidID(e.To))
-	}
-	fmt.Println("```")
-}
-
-// mermaidID 把格式名转 mermaid 节点 id（去点等特殊字符）。
-func mermaidID(f string) string {
-	return "f_" + strings.NewReplacer(".", "_", "-", "_").Replace(f)
-}
-
-// printGraphText 人读节点/边列表。
-func printGraphText(g *conversions.Graph) {
-	fmt.Println("节点:")
-	for _, n := range g.Nodes() {
-		fmt.Printf("  %-12s %s\n", n.Format, n.Family)
-	}
-	fmt.Println("边:")
-	for _, e := range g.Edges() {
-		fmt.Printf("  %-8s → %-8s %-20s %-8s %5dms",
-			e.From, e.To, e.PluginID, e.Method, e.CostMs)
-		switch e.Type {
-		case conversions.EdgeCapability:
-			fmt.Printf("  能力边(%s)", e.RequiresCapability)
-		case conversions.EdgeComposite:
-			fmt.Printf("  复合(%s)", e.RequiresCapability)
-		}
-		if e.Cacheable {
-			fmt.Print("  [cache]")
-		}
-		fmt.Println()
-	}
-}
-
-// validatePath 校验一个路径（文件 → 纯结构；目录 → 带存在性规则）。
-func validatePath(p string, mode validate.Mode) (*validate.Result, string, error) {
-	st, err := os.Stat(p)
-	if err != nil {
-		return nil, p, fmt.Errorf("无法访问 %s: %w", p, err)
-	}
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return nil, p, err
-	}
-	if st.IsDir() {
-		return validate.ValidateDir(abs, mode), abs, nil
-	}
-	raw, err := os.ReadFile(abs)
-	if err != nil {
-		return nil, p, fmt.Errorf("读取 %s: %w", p, err)
-	}
-	return validate.ValidateBytes("", raw, mode), abs, nil
-}
-
-// reorderFlags 把无值布尔选项提前（flag 包限制的本地化解法）。
-// --batch 带值，保持原位（flag 包按序消费其值）。
-func reorderFlags(args []string) []string {
-	var bools, rest []string
-	for _, a := range args {
-		switch a {
-		case "--json", "--release":
-			bools = append(bools, a)
-		default:
-			rest = append(rest, a)
-		}
-	}
-	return append(bools, rest...)
-}
-
 // pluginDirs 收集 plugins-root 下的 plugins/*/（含 manifest.json）。
 func pluginDirs(root string) []string {
 	var dirs []string
@@ -342,54 +145,4 @@ func pluginDirs(root string) []string {
 	}
 	sort.Strings(dirs)
 	return dirs
-}
-
-// printText 人读输出（§14：路径 + 每条发现 + 汇总）。
-func printText(resMap map[string]*validate.Result) {
-	keys := make([]string, 0, len(resMap))
-	for k := range resMap {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	totalErr, totalWarn := 0, 0
-	for _, k := range keys {
-		r := resMap[k]
-		fmt.Println(k)
-		if len(r.Issues) == 0 {
-			fmt.Println("  PASS")
-			continue
-		}
-		for _, i := range r.Issues {
-			if i.Level == "error" {
-				totalErr++
-				fmt.Printf("  ERROR %s: %s\n", i.Path, i.Msg)
-			} else {
-				totalWarn++
-				fmt.Printf("  WARN  %s: %s\n", i.Path, i.Msg)
-			}
-		}
-	}
-	fmt.Printf("汇总: %d 文件, %d error, %d warning\n", len(keys), totalErr, totalWarn)
-}
-
-// printJSON 机器可读输出（§14：{path:{issues:[...]}}，exit code 表达结论）。
-func printJSON(resMap map[string]*validate.Result) {
-	keys := make([]string, 0, len(resMap))
-	for k := range resMap {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	out := map[string]any{}
-	for _, k := range keys {
-		issues := resMap[k].Issues
-		if issues == nil {
-			issues = []validate.Issue{} // JSON 输出保持数组形态（机器可读，§14）
-		}
-		out[k] = map[string]any{"issues": issues}
-	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(out); err != nil {
-		fmt.Fprintf(os.Stderr, "octctl: 输出失败: %v\n", err)
-	}
 }

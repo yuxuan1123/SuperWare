@@ -43,6 +43,8 @@ var (
 	// M4 F 段：translate 插件 + 采集 fixture。
 	translateExe string
 	captureExe   string
+	// M5 C 段：octctl（init/dev 自举用例）。
+	octctlExe string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。

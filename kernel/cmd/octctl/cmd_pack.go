@@ -22,18 +22,24 @@ import (
 
 func runPack(args []string) int {
 	// Go flag 包遇首个位置参数即停；`octctl pack <dir> -o out` 需把带值 flag
-	// 一并前置（reorderFlagsLast 绑定 `-o <value>`）。
-	args = reorderFlagsLast(args)
+	// 一并前置（reorderKnown 仅绑定带值 flag，布尔 flag 不吞位置参数）。
+	args = reorderKnown(args, map[string]bool{"-o": true, "--out": true})
 	pfs := flag.NewFlagSet("octctl pack", flag.ContinueOnError)
 	pfs.SetOutput(os.Stderr)
 	out := pfs.String("o", "", "输出路径（缺省 <id>-<version>.octx）")
 	outLong := pfs.String("out", "", "输出路径（同 -o）")
 	asJSON := pfs.Bool("json", false, "机器可读输出")
-	if err := pfs.Parse(args); err != nil {
-		return 2
+	pfs.Usage = func() {
+		w := pfs.Output()
+		fmt.Fprintln(w, "用法: octctl pack <插件目录> [-o 输出路径] [--json]")
+		fmt.Fprintln(w)
+		pfs.PrintDefaults()
+	}
+	if code, ok := parseFlagSet(pfs, args); !ok {
+		return code
 	}
 	if pfs.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "用法: octctl pack <插件目录> [-o 输出路径] [--json]")
+		pfs.Usage()
 		return 2
 	}
 	src := pfs.Arg(0)

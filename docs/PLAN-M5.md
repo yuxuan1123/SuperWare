@@ -223,6 +223,19 @@
 4. 六子命令 `--help` 齐备，`main.go` <200 行、各 `cmd_*.go` <500 行；
 5. `just ui-check`（含行数检查）绿。
 
+### 段 C 执行记录（2026-12-22，commit `feat(M5-C)`）
+
+| 项 | 变更 | 证据 |
+|---|---|---|
+| 拆分（§12.1） | `main.go` 只留分发 + usage（148 行 <200）；迁出 `cmd_validate.go`（169）、`cmd_graph.go`（160）；新增 `cmd_init.go`（368）、`cmd_dev.go`（445）、`cmd_migrate.go`（366）+ `cmd_migrate_rules.go`（153）、`cmd_common.go`（211，仓库根/SDK 定位、拷贝、删除重试、参数重排）；`cmd_pack.go`（104）/`cmd_packall.go`（115）改统一 `parseFlagSet` + 自定义 usage。全部 `cmd_*.go` <500 行 | `wc -l kernel/cmd/octctl/*.go`；`just ui-check` line-limit 绿 |
+| 子命令 `--help` 齐备 | init / validate / dev / pack / pack-all / graph / migrate 均有中文 usage + `--help`/`-h` 退出 0（`flag.ErrHelp` 不再误报 2）；顶层 `--help`/`help` 同口径 | `TestSubcommandHelp`（`kernel/cmd/octctl/main_test.go`） |
+| `octctl init` | `init <id> [--dir] [--kind app\|tool] [--type node\|python] [--name] [--force] [--json]`：manifest v2 最小合法集（schemaVersion 2 / minHostVersion 2.0.0 / kind / type / entry / functions / ui / load_mode / limits / recycle）+ 入口（main.js 或 main.py，官方 SDK 零协议帧）+ SDK 副本（`oct-sdk/` 或 `oct_sdk/`，`OCT_SDK_DIR` 可覆盖）+ `ui/index.html`（kind=app）+ README + `test/harness/<id>_cases_test.go.tmpl`（最小 harness 用例模板，`.tmpl` 后缀避免被 `go test ./...` 编译）；示例方法名 **`hello`**（`ping` 为协议探活保留方法，已避让） | `octctl init demo --dir …` → `octctl validate … --release` PASS；`TestInitScaffoldNode` / `TestInitScaffoldPythonTool` / `TestInitRejectsBadArgs` |
+| 自举 harness 用例 | 新增 `TestInitScaffoldBootstrap`：`octctl init demo` → `validate --release` PASS → 装入临时 OCT_ROOT → octd 握手 → `plugin.list` 见 demo → `plugin.call hello` 返回 `{ok:true,id:"demo"}`；harness `TestMain` 增建 `octctlExe` | `test/harness/init_cases_test.go`（PASS 0.57s，`-race` 同过） |
+| `octctl dev` | `dev <dir> [--octd] [--root] [--call] [--params] [--watch] [--timeout 30s] [--keep] [--json]`：校验加载期规则 → 拷贝到 `<root>/plugins/<id>`（缺省临时 root）→ 起 octd 读 auth 行 → WS `/ws?token=` → `kernel.hello` → `plugin.list` 校验可见 → 可选 `plugin.call` 冒烟；退出 kill octd + 重试清理临时 root；`--watch` 轮询目录指纹（路径+大小+mtime）改动后停旧会话→重装→重启握手 | `TestDevHandshake`（init 脚手架 → `dev --octd <octdExe> --call hello`，PASS 0.31s）；本机手工 `--watch` 改 `main.js` → 输出「检测到插件目录改动…重载完成」 |
+| `octctl migrate` | `migrate <1.0-dir> [-o] [--kind] [--force] [--json]`：1.0→2.0 结构迁移——补 schemaVersion=2/minHostVersion；type 小写（Go→go）；kind 缺失按 ui 推断（有 ui→app，否则 tool，`--kind` 覆盖）；移除 dependencies（python 无 codeDeps 时由 requirements.txt 合成）；权限过滤 §13.2 八位（1.0 `state` 移除并注记）；profiles 补 entry；nativeLibs/providesModels/commands/hotkeys/externalDependencies/conversions/functions/ui 按 2.0 schema 过滤 1.0 专有字段（如 `nativeLibs.default`、`providesModels.sizeBytes/license`）；providesModels 绝对路径转相对 models-root 并告警人工核对；迁移后自动跑 `validate --release`，有 error 即 exit 1（产物保留） | 5 个真实 1.0 manifest 夹具（`kernel/cmd/octctl/testdata/legacy/{hashcheck,netwatch,colorpicker,rapidocr-onnx,conversion}`）：`TestMigrateFixtures` PASS；**全部 28 个真实 1.0 插件**（只读 `D:/Project/ElectronProject/OctPlugins/plugins`）实跑 migrate → validate --release **28/28 PASS**（`TOTAL_FAILS=0`） |
+| `docs/REFERENCE.md` | protogen 模板（`tools/protogen/internal/emit/reference.go`）新增「octctl 子命令（§14；M5 段 C）」表（7 子命令用法 + exit code 约定）；`just gen` 重新生成，零漂移（除 REFERENCE 外无生成物改动） | `docs/REFERENCE.md`；`just gen` 输出 |
+| 本机门禁（2026-12-22） | `go vet ./...`、`go build ./...` 过；`go test -race ./kernel/cmd/octctl` PASS（1.4s）；`go test -race ./test/harness -run 'TestInitScaffoldBootstrap\|TestDevHandshake'` PASS（27.4s）；`just validate-all` 3 文件 0 error 0 warning；`just ui-check` 7/7；`just kernelpurity` PASS（85 文件 0 违规） | 命令输出 |
+
 ---
 
 ## 5. 段 D：插件 batch 1（轻量纯逻辑 6 个）

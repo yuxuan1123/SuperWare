@@ -1,0 +1,17 @@
+{
+  "id": "colorpicker",
+  "name": "取色器",
+  "version": "0.1.0",
+  "type": "Go",
+  "entry": "colorpicker.exe",
+  "ui": { "type": "web", "entry": "ui/index.html" },
+  "load_mode": "lazy",
+  "permissions": ["state"],
+  "dependencies": [],
+  "commands": [
+    { "name": "/colorpicker", "desc": "打开全局取色器", "method": "colorpicker.open" }
+  ],
+  "functions": [
+    { "name": "colorpicker.state", "method": "state", "desc": "取色历史列表" }
+  ]
+}

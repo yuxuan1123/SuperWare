@@ -1,0 +1,66 @@
+{
+  "id": "rapidocr-onnx",
+  "name": "OCR 识别（RapidOCR ONNX）",
+  "version": "1.0.0",
+  "type": "Go",
+  "kind": "tool",
+  "entry": "rapidocr-onnx.exe",
+  "load_mode": "lazy",
+  "permissions": ["file_read", "file_write"],
+  "dependencies": [],
+  "externalDependencies": [
+    { "id": "onnxruntime", "kind": "tool", "optional": true, "locate": "env" }
+  ],
+  "nativeLibs": [
+    {
+      "path": "env:OCT_ONNXRUNTIME_PATH",
+      "default": "onnxruntime.dll",
+      "sha256": "7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25",
+      "optional": true,
+      "note": "ORT 共享库优先取 OCT_ONNXRUNTIME_PATH；未设置时宿主注入随包兜底 onnxruntime.dll（插件目录内，已随包分发并校验 sha256）。ORT 版本须与绑定时的 C API 头一致（§20.2，本工具按 v1.28 结构体偏移绑定）。system32 那份缺 OrtGetApiBase，不得回退到它。"
+    }
+  ],
+  "functions": [
+    { "name": "rapidocr-onnx.ocr", "method": "ocr", "desc": "图片 OCR（PP-OCRv6_tiny det+rec，固定 CPU EP）；conversion 模式下输出 .txt" },
+    { "name": "rapidocr-onnx.status", "method": "status", "desc": "运行时自检：onnxruntime DLL + det/rec 模型文件在位性（供宿主能力缺失预警）" }
+  ],
+  "conversions": [
+    {
+      "from": ["png", "jpg", "jpeg", "bmp", "gif"],
+      "to": ["txt"],
+      "method": "ocr",
+      "requiresCapability": "ocr",
+      "note": "OCR 识别（PP-OCRv6_tiny，CPU EP）；输出 UTF-8 文本"
+    }
+  ],
+  "providesModels": [
+    {
+      "id": "rapidocr",
+      "capability": "ocr",
+      "backend": "onnxruntime",
+      "path": "D:\\AI_Model\\paddle\\official_models\\PP-OCRv6_tiny_det_onnx\\inference.onnx",
+      "quant": "fp32",
+      "languages": ["en", "zh", "latin"],
+      "sizeBytes": 1780590,
+      "minVramGB": 0,
+      "license": "Apache-2.0",
+      "qualityTier": "tiny",
+      "coldStartMs": 1500,
+      "default": true
+    },
+    {
+      "id": "rapidocr-rec",
+      "capability": "ocr",
+      "backend": "onnxruntime",
+      "path": "D:\\AI_Model\\paddle\\official_models\\PP-OCRv6_tiny_rec_onnx\\inference.onnx",
+      "quant": "fp32",
+      "languages": ["en", "zh", "latin"],
+      "sizeBytes": 4462639,
+      "minVramGB": 0,
+      "license": "Apache-2.0",
+      "qualityTier": "tiny",
+      "coldStartMs": 1500,
+      "companion": true
+    }
+  ]
+}

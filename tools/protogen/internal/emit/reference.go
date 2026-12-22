@@ -85,6 +85,29 @@ func ReferenceDoc(w io.Writer, errs *load.Errors, rpc *load.RPC) error {
 		}
 	}
 
+	// ---- octctl 子命令（§14；M5 段 C）----
+	buf.WriteString("\n## octctl 子命令（§14；M5 段 C）\n\n")
+	buf.WriteString("| 子命令 | 用法 | 说明 |\n|---|---|---|\n")
+	for _, c := range []struct{ name, usage, desc string }{
+		{"init", "octctl init <id> [--dir <目录>] [--kind app|tool] [--type node|python] [--name <展示名>] [--force] [--json]",
+			"生成 2.0 插件脚手架（manifest + 入口 + SDK 副本 + ui/index.html + harness 用例模板），产物直接通过 validate --release"},
+		{"validate", "octctl validate <manifest.json|插件目录>... [--json] [--release] / --batch <plugins-root>",
+			"§7.4 加载期/发布期静态校验（内核共享 validate 包）"},
+		{"dev", "octctl dev <插件目录> [--octd <路径>] [--root <目录>] [--call <method>] [--params <json>] [--watch] [--timeout 30s] [--keep] [--json]",
+			"装到临时 OCT_ROOT 并起 octd 握手（可选 plugin.call 冒烟）；--watch 监听改动自动重装重连"},
+		{"pack", "octctl pack <插件目录> [-o 输出.octx] [--json]",
+			"打 .octx 分发包（docs/SPEC-OCTX.md）"},
+		{"pack-all", "octctl pack-all <plugins-root> [--out-dir build/dist] [--json]",
+			"批量打 .octx（产物 <id>-<version>.octx）"},
+		{"graph", "octctl graph <plugins-root> [--mermaid] [--path from,to]",
+			"转化域图视图（§10.1）"},
+		{"migrate", "octctl migrate <1.0-plugin-dir> [-o <输出目录>] [--kind app|tool|overlay] [--force] [--json]",
+			"1.0 manifest/目录 → 2.0 结构（只做结构迁移，不搬用户数据），产物跑 validate --release"},
+	} {
+		fmt.Fprintf(&buf, "| `%s` | `%s` | %s |\n", c.name, c.usage, c.desc)
+	}
+	buf.WriteString("\nexit code：0 = 成功 / 全部通过；1 = 存在 error 级发现或执行失败；2 = 用法错误。各子命令 `--help` 输出用法与选项。\n")
+
 	_, err := w.Write(buf.Bytes())
 	return err
 }
