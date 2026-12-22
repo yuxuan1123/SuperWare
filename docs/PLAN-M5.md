@@ -236,6 +236,16 @@
 | `docs/REFERENCE.md` | protogen 模板（`tools/protogen/internal/emit/reference.go`）新增「octctl 子命令（§14；M5 段 C）」表（7 子命令用法 + exit code 约定）；`just gen` 重新生成，零漂移（除 REFERENCE 外无生成物改动） | `docs/REFERENCE.md`；`just gen` 输出 |
 | 本机门禁（2026-12-22） | `go vet ./...`、`go build ./...` 过；`go test -race ./kernel/cmd/octctl` PASS（1.4s）；`go test -race ./test/harness -run 'TestInitScaffoldBootstrap\|TestDevHandshake'` PASS（27.4s）；`just validate-all` 3 文件 0 error 0 warning；`just ui-check` 7/7；`just kernelpurity` PASS（85 文件 0 违规） | 命令输出 |
 
+**段 C CI 回填（2026-12-22，HEAD `bca8188`）**：
+
+| run | job | 结论 | 时长 | 链接 |
+|---|---|---|---|---|
+| build | build（vet + compile + `go test -race ./...`） | **success** | 3m45s（run 3m49s） | https://github.com/yuxuan1123/SuperWare/actions/runs/50948192740 |
+| e2e | verify / ui / contract | **success / success / success** | 1m30s / 53s / 3m24s | https://github.com/yuxuan1123/SuperWare/actions/runs/50948192793 |
+| release | package（`just dev-build` → `pack-all` → `pnpm install` → `just dist` → 断言 → upload） | **success** | 5m29s（run 5m32s） | https://github.com/yuxuan1123/SuperWare/actions/runs/50948192746 |
+
+- 段 C 一次全绿（build/e2e/release 均 success，无新增红项）；本机验证与 CI 一致。
+
 ---
 
 ## 5. 段 D：插件 batch 1（轻量纯逻辑 6 个）
