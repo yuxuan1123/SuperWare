@@ -49,8 +49,23 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $hit
           gcc --version | Select-Object -First 1
 
+      # 失败摘要以 annotation 暴露：check-run annotations 匿名可读（job 日志下载需权限），
+      # 无日志权限时也能定位失败用例/断言行。输出先落文件再回显（避免管道在孤儿句柄下挂起）。
       - name: Build (vet + compile + race test)
-        run: just build
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "build.log"
+          just build *> $log
+          $ec = $LASTEXITCODE
+          Get-Content $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+          if ($ec -ne 0) {
+            $hits = Select-String -Path $log -Pattern '^--- FAIL', '_test\.go:\d+:', '^panic:', '^FAIL\s', '^\s+Test\w+ \(' |
+              Select-Object -First 8
+            foreach ($h in $hits) {
+              Write-Host ("::error::" + ($h.Line.Trim() -replace '%', '%25'))
+            }
+            exit $ec
+          }
 
       # 生成一致性检查（§4.4 verify 阶段提前落地：生成物与真源必须一致）
       - name: Regenerate protocol artifacts

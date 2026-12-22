@@ -132,8 +132,23 @@ jobs:
       # §14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例 + M1 各段用例
       # + M2 A 段静态服务/坏 token 用例（宿主信道 WS，§3.6）
       # （缺 python/uv/node 时对应语言用例 SKIP 并标红，§14.2）
+      # 失败摘要以 annotation 暴露：check-run annotations 匿名可读（job 日志下载需权限），
+      # 无日志权限时也能定位失败用例/断言行。输出先落文件再回显（避免管道在孤儿句柄下挂起）。
       - name: Contract harness (bad-frame matrix)
-        run: just test-contract
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "contract.log"
+          just test-contract *> $log
+          $ec = $LASTEXITCODE
+          Get-Content $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+          if ($ec -ne 0) {
+            $hits = Select-String -Path $log -Pattern '^--- FAIL', '_test\.go:\d+:', '^panic:', '^FAIL\s', '^\s+Test\w+ \(' |
+              Select-Object -First 8
+            foreach ($h in $hits) {
+              Write-Host ("::error::" + ($h.Line.Trim() -replace '%', '%25'))
+            }
+            exit $ec
+          }
 
       # 三端 SDK 单测（§11.2/§11.3/§11.5；go 单测已在 build 阶段 race 覆盖）
       - name: Node SDK unit tests
