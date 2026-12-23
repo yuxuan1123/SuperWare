@@ -291,9 +291,10 @@
 - **构建与遗留**：`justfile dev-build` 补 6 插件（4 个 Go 编译 + manifest/ui 复制；2 个 Node 复制 main.js/manifest/ui/`sdk/node/oct-sdk`；screenlock 带 `lock.ps1`）；`mdeditor` 大文件走控制面分页、数据面流未接（宿主无流消费端），已在 `docs/PROBLEMS.md` 登记 deferral。
 - **验证**：
   - `octctl validate plugins/<id>/manifest.json --release`：6/6 PASS（0 error 0 warning）；
-  - `test/harness/batch1_cases_test.go`：12 用例（每插件 2：正例 + 负例/边界）全 PASS；全量 `go test ./test/harness -count=1` 本机 PASS（283.659s）；tree `preview` 改分页读取后 tree 两用例重跑 PASS；CI 回填待推送；
+  - `test/harness/batch1_cases_test.go`：12 用例（每插件 2：正例 + 负例/边界）全 PASS；全量 `go test ./test/harness -count=1` 本机 PASS（283.659s）；tree `preview` 改分页读取后 tree 两用例重跑 PASS；CI（`3afca05`）：build `51272200402` success、e2e `51272200504` success（verify/contract/ui 全 success）、release `51272200388` package success（artifact 上传成功）；
   - `just test-perms` PASS（含 `TestPluginPermsHonest`）；`just kernelpurity` PASS（85 文件 0 违规）；`just ui-check` 7/7；`just gen` 零漂移；
   - 冒烟（`build/kernel/octd.exe --root build`）：6 插件全部登记（browser/screenlock 握手成功、无插件专属启动 warn；既有 models 显存探测 warn 属 rapidocr/translate 预存）；6 个 `/plugin/<id>/ui/index.html` 均 200，`mdeditor` 的 `monaco.js` 200（3,525,052 字节）。
+- **状态**：段 D 完成，停点 4 待验收方裁决（插件用例密度 ≥2 是否够 + e2e 冒烟口径；真机 Electron 面板侧栏/面板开启未做 GUI 实测，仅做 build-root octd 登记 + UI 静态资源 200 冒烟）。
 
 ---
 
