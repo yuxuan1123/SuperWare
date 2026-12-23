@@ -17,6 +17,9 @@
   - 临时工作区在 OCT_PLUGIN_DATA/tmp（插件自管区，工具链在此读写）。
 
 外部可执行定位：env（OCT_PANDOC_PATH / OCT_SOFFICE_PATH）→ PATH → 常见安装路径。
+Windows 上候选目录同时存在 soffice.com 与 soffice.exe 时优先 soffice.com
+（控制台版，gate 可捕获输出与退出码，PROBLEMS 217）。soffice 每步转换超时
+默认 120s（OCT_SOFFICE_TIMEOUT_S 可覆盖），超时由内核回收进程树并报 E_TIMEOUT。
 """
 
 import os
@@ -27,10 +30,24 @@ import sys
 
 from oct_sdk import SDKError, busy
 
-# 单次外部程序/库调用的超时（秒）。pandoc 通常秒级，soffice 冷启动较慢。
+# 单次外部程序/库调用的超时（毫秒）。pandoc 通常秒级；soffice 冷启动 + 新建
+# profile 在本机约 35–55s，默认 120s（OCT_SOFFICE_TIMEOUT_S 可覆盖，PROBLEMS 217）。
 PANDOC_TIMEOUT_MS = 120000
-SOFFICE_TIMEOUT_MS = 300000
+SOFFICE_TIMEOUT_S_DEFAULT = 120
 PDF2DOCX_TIMEOUT = 600
+
+
+def _soffice_timeout_ms():
+    """每步 soffice 转换超时（ms）：OCT_SOFFICE_TIMEOUT_S 覆盖，默认 120s。"""
+    raw = (os.environ.get("OCT_SOFFICE_TIMEOUT_S") or "").strip()
+    if raw:
+        try:
+            sec = float(raw)
+            if sec > 0:
+                return int(sec * 1000)
+        except ValueError:
+            pass
+    return SOFFICE_TIMEOUT_S_DEFAULT * 1000
 
 _ALIAS = {"jpeg": "jpg", "ppt": "pptx", "htm": "html", "yml": "yaml"}
 
@@ -112,18 +129,34 @@ def find_pandoc():
     return None
 
 
+def _prefer_console_launcher(p):
+    """Windows：同目录同时有 soffice.com 与 soffice.exe 时优先 soffice.com。
+
+    .com 是控制台版（stdout/stderr/退出码可被 gate 捕获），.exe 是 GUI
+    launcher（分离进程时序不稳定，PROBLEMS 217）。非 Windows 原样返回。"""
+    if os.name != "nt" or not p:
+        return p
+    d, base = os.path.split(p)
+    if base.lower() in ("soffice.exe", "soffice"):
+        com = os.path.join(d, "soffice.com")
+        if os.path.isfile(com):
+            return com
+    return p
+
+
 def find_soffice():
+    # 显式覆盖最高优先，原样返回（不替换 .exe/.com）。
     for key in ("OCT_SOFFICE_PATH", "OCT_LIBREOFFICE_PATH"):
         p = os.environ.get(key)
         if p and os.path.isfile(p):
             return p
-    for name in ("soffice", "soffice.exe", "soffice.com", "libreoffice"):
+    for name in ("soffice", "soffice.com", "soffice.exe", "libreoffice"):
         p = shutil.which(name)
         if p:
-            return p
+            return _prefer_console_launcher(p)
     for cand in _registry_soffice_paths() + _well_known_paths():
         if cand and os.path.isfile(cand):
-            return cand
+            return _prefer_console_launcher(cand)
     return None
 
 
@@ -162,16 +195,19 @@ def _registry_soffice_paths():
                 finally:
                     vk.Close()
                 if val:
-                    out.extend([val, os.path.join(val, "soffice.exe"),
-                                os.path.join(val, "program", "soffice.exe"),
-                                os.path.join(val, "program", "soffice.com")])
+                    out.extend([val,
+                                os.path.join(val, "soffice.com"),
+                                os.path.join(val, "soffice.exe"),
+                                os.path.join(val, "program", "soffice.com"),
+                                os.path.join(val, "program", "soffice.exe")])
         finally:
             base.Close()
     try:
         k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\LibreOffice\UNO")
         val = winreg.QueryValueEx(k, "InstallPath")[0]
         k.Close()
-        out.extend([val, os.path.join(val, "soffice.exe")])
+        out.extend([val, os.path.join(val, "soffice.com"),
+                    os.path.join(val, "soffice.exe")])
     except OSError:
         pass
     return out
@@ -179,11 +215,15 @@ def _registry_soffice_paths():
 
 def _well_known_paths():
     base = [
+        r"C:\Program Files\LibreOffice\program\soffice.com",
+        r"C:\Program Files (x86)\LibreOffice\program\soffice.com",
         r"C:\Program Files\LibreOffice\program\soffice.exe",
         r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
         "/usr/bin/soffice", "/usr/local/bin/soffice", "/opt/libreoffice/program/soffice",
     ]
     if os.environ.get("LOCALAPPDATA"):
+        base.append(os.path.join(os.environ["LOCALAPPDATA"],
+                                 r"Programs\LibreOffice\program\soffice.com"))
         base.append(os.path.join(os.environ["LOCALAPPDATA"],
                                  r"Programs\LibreOffice\program\soffice.exe"))
     return base
@@ -201,14 +241,43 @@ def probe():
 
 # ── 外部程序执行（gate.execute_command，内核代生）──
 
-def _run_tool(channel, argv, timeout_ms):
-    """经 gate 执行外部程序；SDKError（权限拒绝 -32005 等）原样透传，
-    非零退出映射 E_IO（工具缺失在 find_* 定位时已报 E_TOOL_UNAVAILABLE）。"""
-    res = channel.gate.exec(argv, timeout_ms=timeout_ms) or {}
+def _cmd_line(argv):
+    """命令首行（截断到 300 字符），用于失败/超时信息定位。"""
+    line = " ".join(str(a) for a in argv)
+    return line if len(line) <= 300 else line[:297] + "..."
+
+
+def _run_tool(channel, argv, timeout_ms, step="", label=""):
+    """经 gate 执行外部程序。
+
+    - 权限拒绝（-32005 等）原样透传；
+    - 超时（内核 -32001/E_TIMEOUT，已杀进程树；或 RPC 客户端超时）映射为
+      含「<tool> 转换超时（Ns）: step=…; path=…; cmd=…」的 E_TIMEOUT；
+    - 非零退出映射 E_IO，信息带实际解析到的程序路径与命令首行；
+    - 工具缺失在 find_* 定位时已报 E_TOOL_UNAVAILABLE。"""
+    exe = str(argv[0])
+    cmd = _cmd_line(argv)
+    tool = label or os.path.basename(exe)
+    rpc_s = timeout_ms / 1000.0 + 30  # RPC 预算 > 内核超时，避免客户端先超时
+    try:
+        res = channel.gate.exec(argv, timeout_ms=timeout_ms, timeout_s=rpc_s) or {}
+    except SDKError as e:
+        if e.code == -32001 or e.diag == "E_TIMEOUT":
+            raise SDKError(
+                -32001,
+                "%s 转换超时（%ds）: step=%s; path=%s; cmd=%s"
+                % (tool, timeout_ms // 1000, step, exe, cmd), "E_TIMEOUT")
+        raise
+    except TimeoutError:
+        raise SDKError(
+            -32001,
+            "%s 转换超时（%ds）: step=%s; path=%s; cmd=%s"
+            % (tool, timeout_ms // 1000, step, exe, cmd), "E_TIMEOUT")
     code = res.get("exitCode", 0)
     if code != 0:
         err = (res.get("stderr") or "").strip()
-        raise _io_err("%s exited %d: %s" % (os.path.basename(str(argv[0])), code, err[-800:]))
+        raise _io_err("%s exited %d: %s; path=%s; cmd=%s"
+                      % (os.path.basename(exe), code, err[-800:], exe, cmd))
     return res
 
 
@@ -237,7 +306,8 @@ def _pandoc(channel, frm, to, inp, out, cfg):
     if wr == "docx" and ref and os.path.isfile(ref):
         argv += ["--reference-doc", ref]
     argv += [inp, "-o", out]
-    _run_tool(channel, argv, PANDOC_TIMEOUT_MS)
+    _run_tool(channel, argv, PANDOC_TIMEOUT_MS,
+              step="%s→%s" % (frm, to), label="pandoc")
     if not os.path.isfile(out):
         raise _io_err("pandoc produced no output for %s → %s" % (frm, to))
 
@@ -278,7 +348,8 @@ def _soffice(channel, frm, to, inp, out_dir):
             "--outdir", out_dir,
             inp,
         ]
-        _run_tool(channel, argv, SOFFICE_TIMEOUT_MS)
+        _run_tool(channel, argv, _soffice_timeout_ms(),
+                  step="%s→%s" % (frm, to), label="soffice")
     finally:
         shutil.rmtree(profile, ignore_errors=True)
     produced = os.path.join(out_dir,

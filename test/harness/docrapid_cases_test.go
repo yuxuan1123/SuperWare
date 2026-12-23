@@ -5,7 +5,7 @@
 //   - TestRapidocrNoModels：权重缺失 → E_MODEL_NOT_READY（-32019）
 //   - TestDocConvertFlow：codeDeps 事务化安装（P2 实测）+ status + md→docx
 //     （pandoc）+ docx 后处理（setConfig → styles.xml 断言）+ docx→pdf（soffice）
-//     + 双并发 soffice 隔离 + pdf→docx（pdf2docx）+ 幂等重启（不重装）
+//   - 双并发 soffice 隔离 + pdf→docx（pdf2docx）+ 幂等重启（不重装）
 //   - TestDocConvertToolMissing：工具链缺失 → E_TOOL_UNAVAILABLE（status/convert 负例）
 //   - TestGraphDocEdges：doc 边 + ocr 边聚合断言 + graph.path md→pdf 多跳路径
 //
@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,9 +46,9 @@ import (
 // ---- rapidocr 装配 ----
 
 var rapidocrAssetPaths = struct {
-	dll  string
-	det  string
-	rec  string
+	dll string
+	det string
+	rec string
 }{
 	dll: `D:\Project\ElectronProject\OctPlugins\plugins\rapidocr-onnx\onnxruntime.dll`,
 	det: `D:\AI_Model\paddle\official_models\PP-OCRv6_tiny_det_onnx\inference.onnx`,
@@ -76,8 +77,8 @@ func assembleRapidocr(t *testing.T, root string, withModels bool) {
 	cp(filepath.Join(repoRoot, "plugins", "rapidocr-onnx", "dict.txt"), "dict.txt")
 	if withModels {
 		for _, m := range []struct {
-			src  string
-			sub  string
+			src string
+			sub string
 		}{
 			{rapidocrAssetPaths.det, "PP-OCRv6_tiny_det_onnx"},
 			{rapidocrAssetPaths.rec, "PP-OCRv6_tiny_rec_onnx"},
@@ -525,9 +526,10 @@ func TestDocConvertFlow(t *testing.T) {
 		t.Skipf("本机缺 pandoc/soffice（pandoc=%q soffice=%q，SKIP 全量；负例见 TestDocConvertToolMissing）", pandoc, soffice)
 	}
 
+	// PROBLEMS 217：soffice 走插件默认解析（不注入 OCT_SOFFICE_PATH），
+	// 验证 find_soffice() 在 Windows 上优先同目录 soffice.com（控制台版）。
 	env := map[string]string{
 		"OCT_PANDOC_PATH": pandoc,
-		"OCT_SOFFICE_PATH": soffice,
 	}
 	inst := startDocOctd(t, env)
 	hc := inst.client
@@ -554,6 +556,14 @@ func TestDocConvertFlow(t *testing.T) {
 	}
 	if st.Pandoc == "" || st.Office == "" || !strings.HasPrefix(st.Python, "3.") {
 		t.Fatalf("status 自检不符: %+v", st)
+	}
+	// PROBLEMS 217：Windows 上同目录同时存在 soffice.com 与 soffice.exe 时，
+	// 默认解析必须落到控制台版 soffice.com（GUI launcher 的分离进程时序不稳定）。
+	if runtime.GOOS == "windows" {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(st.Office), "soffice.com")); err == nil &&
+			!strings.EqualFold(filepath.Base(st.Office), "soffice.com") {
+			t.Fatalf("默认解析到 %q，同目录有 soffice.com 应优先（PROBLEMS 217）", st.Office)
+		}
 	}
 
 	// md → docx（pandoc）。
