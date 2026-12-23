@@ -113,8 +113,10 @@ function respond(id, result) {
   send({ jsonrpc: "2.0", id, result });
 }
 
-function respondErr(id, code, message) {
-  send({ jsonrpc: "2.0", id, error: { code, message } });
+function respondErr(id, code, message, diag) {
+  const error = { code, message };
+  if (diag) error.data = { diag };
+  send({ jsonrpc: "2.0", id, error });
 }
 
 // ---- Channel / Gate ----
@@ -393,12 +395,14 @@ function run(runOpts, main) {
           respondErr(env.id, -32601, "method not found: " + env.method);
           break;
         }
-        // 业务 handler 异步执行（§11.1-3：长任务不阻塞读循环）。
-        Promise.resolve(fn(env.params || {}, channel))
+        // 业务 handler 异步执行（§11.1-3：长任务不阻塞读循环）；
+        // then 包装同步 throw（handler 非 async 时抛 SDKError 不再崩溃进程）。
+        Promise.resolve()
+          .then(() => fn(env.params || {}, channel))
           .then((result) => respond(env.id, result))
           .catch((e) => {
             if (e instanceof SDKError) {
-              respondErr(env.id, e.code, e.message);
+              respondErr(env.id, e.code, e.message, e.diag);
             } else {
               respondErr(env.id, -32603, String(e && e.message));
             }

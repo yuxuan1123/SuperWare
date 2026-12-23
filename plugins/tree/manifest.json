@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 2,
+  "id": "tree",
+  "name": "目录树",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "tree.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["tree", "m5"],
+  "permissions": ["file_read"],
+  "functions": [
+    { "name": "tree.ping", "method": "ping", "desc": "目录树桥连通性探测（§5.3 快路径由 SDK 处理）" },
+    { "name": "tree.scan", "method": "scan", "desc": "扫描目录生成文本树 {root, rel?, maxDepth?, maxEntries?, showHidden?, fileFilter?, excludeExt?, excludeKw?}" },
+    { "name": "tree.preview", "method": "preview", "desc": "预览 root 内相对路径的文件内容 {root, path, maxBytes?}" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 15000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>哈希校验 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">哈希校验</h2>
+    <span class="tag tag-off" id="stateTag">空闲</span>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label class="field-label" for="paths">文件路径（每行一个）</label>
+      <textarea class="field-textarea" id="paths" rows="4" placeholder="E:\data\a.bin"></textarea>
+    </div>
+    <div class="row">
+      <div class="field" style="flex:1">
+        <label class="field-label" for="algo">算法</label>
+        <select class="field-input" id="algo">
+          <option value="sha256">SHA-256</option>
+          <option value="sha1">SHA-1</option>
+          <option value="md5">MD5</option>
+        </select>
+      </div>
+      <div class="field" style="flex:1">
+        <label class="field-label" for="expect">期望值（可选，按顺序对应）</label>
+        <input class="field-input" id="expect" type="text" placeholder="留空不比對">
+      </div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="start">开始</button>
+      <button type="button" class="btn btn-ghost" id="cancel">取消</button>
+      <button type="button" class="btn btn-ghost" id="export">导出 CSV</button>
+      <button type="button" class="btn btn-ghost" id="selftest">已知向量自检</button>
+    </div>
+    <p class="field-hint" id="msg">异步任务：start 立即返回 taskId，后台逐文件计算并声明 busy。</p>
+  </div>
+
+  <div class="card">
+    <label class="field-label">结果</label>
+    <pre class="code" id="out">（尚无任务）</pre>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

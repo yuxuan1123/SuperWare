@@ -100,6 +100,42 @@ dev-build:
     if not exist build\plugins\translate mkdir build\plugins\translate
     go build -o build/plugins/translate/translate.exe ./plugins/translate
     copy plugins\translate\manifest.json build\plugins\translate\manifest.json /Y
+    rem ---- M5 段 D：插件 batch 1（tree / hashcheck / hardware / browser / screenlock / mdeditor）----
+    if not exist build\plugins\tree mkdir build\plugins\tree
+    go build -o build/plugins/tree/tree.exe ./plugins/tree
+    copy plugins\tree\manifest.json build\plugins\tree\manifest.json /Y
+    if exist build\plugins\tree\ui rmdir /s /q build\plugins\tree\ui
+    xcopy plugins\tree\ui build\plugins\tree\ui /E /I /Y >NUL
+    if not exist build\plugins\hashcheck mkdir build\plugins\hashcheck
+    go build -o build/plugins/hashcheck/hashcheck.exe ./plugins/hashcheck
+    copy plugins\hashcheck\manifest.json build\plugins\hashcheck\manifest.json /Y
+    if exist build\plugins\hashcheck\ui rmdir /s /q build\plugins\hashcheck\ui
+    xcopy plugins\hashcheck\ui build\plugins\hashcheck\ui /E /I /Y >NUL
+    if not exist build\plugins\hardware mkdir build\plugins\hardware
+    go build -o build/plugins/hardware/hardware.exe ./plugins/hardware
+    copy plugins\hardware\manifest.json build\plugins\hardware\manifest.json /Y
+    if exist build\plugins\hardware\ui rmdir /s /q build\plugins\hardware\ui
+    xcopy plugins\hardware\ui build\plugins\hardware\ui /E /I /Y >NUL
+    if not exist build\plugins\browser mkdir build\plugins\browser
+    copy plugins\browser\manifest.json build\plugins\browser\manifest.json /Y
+    copy plugins\browser\main.js build\plugins\browser\main.js /Y
+    if exist build\plugins\browser\ui rmdir /s /q build\plugins\browser\ui
+    xcopy plugins\browser\ui build\plugins\browser\ui /E /I /Y >NUL
+    if exist build\plugins\browser\oct-sdk rmdir /s /q build\plugins\browser\oct-sdk
+    xcopy sdk\node\oct-sdk build\plugins\browser\oct-sdk /E /I /Y >NUL
+    if not exist build\plugins\screenlock mkdir build\plugins\screenlock
+    copy plugins\screenlock\manifest.json build\plugins\screenlock\manifest.json /Y
+    copy plugins\screenlock\main.js build\plugins\screenlock\main.js /Y
+    copy plugins\screenlock\lock.ps1 build\plugins\screenlock\lock.ps1 /Y
+    if exist build\plugins\screenlock\ui rmdir /s /q build\plugins\screenlock\ui
+    xcopy plugins\screenlock\ui build\plugins\screenlock\ui /E /I /Y >NUL
+    if exist build\plugins\screenlock\oct-sdk rmdir /s /q build\plugins\screenlock\oct-sdk
+    xcopy sdk\node\oct-sdk build\plugins\screenlock\oct-sdk /E /I /Y >NUL
+    if not exist build\plugins\mdeditor mkdir build\plugins\mdeditor
+    go build -o build/plugins/mdeditor/mdeditor.exe ./plugins/mdeditor
+    copy plugins\mdeditor\manifest.json build\plugins\mdeditor\manifest.json /Y
+    if exist build\plugins\mdeditor\ui rmdir /s /q build\plugins\mdeditor\ui
+    xcopy plugins\mdeditor\ui build\plugins\mdeditor\ui /E /I /Y >NUL
 
 # 打包插件分发包 .octx（M5 段 A，裁决 2/6；格式见 docs/SPEC-OCTX.md）：
 # 打包源 = dev-build 产出的 build/plugins/<id>（含预编译 .exe 与 nativeLibs）；
@@ -147,7 +183,7 @@ test-contract:
 
 # 权限接线表静态检查（§13.2 强制接线表：8 权限位 + IsHighRisk 调用点，M1 C 段）
 test-perms:
-    go test ./kernel/internal/perms -run "TestWiring|TestIsHighRisk" -count=1
+    go test ./kernel/internal/perms -run "TestWiring|TestIsHighRisk|TestPluginPermsHonest" -count=1
 
 # SDK 化检查（§11：hello×3 零协议帧字面量 + 官方 SDK 引用 + 三端 API 对齐，M1 H 段）
 sdk-check:

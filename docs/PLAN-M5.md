@@ -277,6 +277,24 @@
 4. `just ui-check` 文件行数与色值检查绿；
 5. 真机冒烟：6 插件装入后侧栏可见、面板可开、无启动 warn。
 
+### 执行记录（段 D，2026-12-23）
+
+- **交付（六插件五件套）**：
+  - `tree`（Go，`file_read`）：`scan` / `preview`；root 绝对路径校验（拒 UNC/盘符根/`..`）、相对路径拒绝穿越/盘符/绝对路径并经 `filepath.Rel` 复核；扫描深度默认 8（硬 32）/条目默认 2000（硬 10000），超限回 `-32602` 明确错误，不跟随符号链接；预览经 `gate.file_exists` + `gate.file_read`（默认 64KB / 硬 1MB，UTF-8 安全截断）。
+  - `hashcheck`（Go，`file_read`+`file_write`）：异步任务 `taskId` + 进度快照（`start/status/results/cancel/export/selftest`）；后台 `ch.Busy(10min)` 声明忙碌、逐文件流式哈希；导出 text/csv/json（`outPath` 经 `gate.file_write`）；已知向量自检 6 条（sha256 空串/abc/1,000,000 个 a、md5 空串/abc、sha1 abc）。
+  - `hardware`（Go，`execute_command`）：平台分支收敛到 `collectHost`（`collect_windows.go` / `collect_other.go` 构建标签分文件）；Windows 侧 OS/CPU/内存/磁盘/GPU 走 `x/sys/windows` 原生 API + 注册表，系统事件经 `gate.execute_command` 调 PowerShell 读 System 日志（失败降级为空列表 + `warnings`，不影响其余字段）；快照 3s 缓存；`overview/cpu/memory/disk/gpu/events/snapshot`。
+  - `browser`（Node，权限 0）：纯意图转发（`browser.shell` / `browser.open` / `browser.close-tab` 事件），插件进程不 require Electron；`browse` 仅允许 `http(s)://`；`startup.list/save` 原子写 `OCT_PLUGIN_DATA/startup.json`。
+  - `screenlock`（Node，`spawn_process`）：语句落盘原子写；锁屏窗经 `gate.spawn` 由内核代生 `lock.ps1`（纳入 Job 树，octd 死则锁屏窗死）；`lock.ps1` 新增 `-StopFile` 200ms 轮询实现 `unlock`；保留密码解锁（内置不返 RPC）、`Alt+L` 热键、`Ctrl+Alt+Shift+Q` / 左上角连点 5 次应急出口、`-RestoreOnly` 任务栏自愈；`dryRun` 自检。
+  - `mdeditor`（Go，`file_read`+`file_write`）：`state/setroot/list/read/write`；目录扫描 `.md/.markdown`（深度 ≤8、条目 ≤5000、跳过隐藏目录/符号链接）；`read` 经 `gate.file_read` 分页（默认 512KB/页、硬 4MB/页）；`write` 原子写（同目录 `<target>.oct-tmp` 经 `gate.file_write` 写/按 offset 追加，完成后 `os.Rename` 覆盖目标，失败不碰目标）；Monaco 定制构建 `ui/lib/monaco/`（monaco-editor 0.52.2 + esbuild 0.25.0，editor core + editor.all contributions + markdown，worker 源码内嵌经 Blob URL 启动适配 sandbox iframe；`monaco.js` 3.53MB + `monaco.css` 126KB ≈ 3.7MB ≤ 6MB，构建说明 `ui/lib/monaco/BUILD.md`）；预览用 markdown-it（MIT，116KB）。
+- **SDK 修正**：`sdk/node/oct-sdk/index.js` `respondErr` 透传 `error.data.diag`（插件错误按 §5.8 单源码透传，不再一律被包装成 -32004）；handler 调用改 `Promise.resolve().then(() => fn(...))`，同步 throw 的 `SDKError` 不再崩进程（screenlock `set` 空语句崩溃根因）。
+- **权限面审计**：`kernel/internal/perms/plugin_perm_test.go` 新增 `TestPluginPermsHonest`（Go AST 识别 `Gate()` 变量/直调 + JS/Python `gate.<method>(` 文本识别，比对 manifest `permissions`），接入 `just test-perms`（`-run "TestWiring|TestIsHighRisk|TestPluginPermsHonest"`）；段 D 六插件 0 偏差；M4 既有三项「声明了不用」在 `legacyAllow` 显式登记并在 `docs/PROBLEMS.md` 记基线。
+- **构建与遗留**：`justfile dev-build` 补 6 插件（4 个 Go 编译 + manifest/ui 复制；2 个 Node 复制 main.js/manifest/ui/`sdk/node/oct-sdk`；screenlock 带 `lock.ps1`）；`mdeditor` 大文件走控制面分页、数据面流未接（宿主无流消费端），已在 `docs/PROBLEMS.md` 登记 deferral。
+- **验证**：
+  - `octctl validate plugins/<id>/manifest.json --release`：6/6 PASS（0 error 0 warning）；
+  - `test/harness/batch1_cases_test.go`：12 用例（每插件 2：正例 + 负例/边界）全 PASS；全量 `go test ./test/harness -count=1` 本机 PASS（283.659s）；tree `preview` 改分页读取后 tree 两用例重跑 PASS；CI 回填待推送；
+  - `just test-perms` PASS（含 `TestPluginPermsHonest`）；`just kernelpurity` PASS（85 文件 0 违规）；`just ui-check` 7/7；`just gen` 零漂移；
+  - 冒烟（`build/kernel/octd.exe --root build`）：6 插件全部登记（browser/screenlock 握手成功、无插件专属启动 warn；既有 models 显存探测 warn 属 rapidocr/translate 预存）；6 个 `/plugin/<id>/ui/index.html` 均 200，`mdeditor` 的 `monaco.js` 200（3,525,052 字节）。
+
 ---
 
 ## 6. 段 E：插件 batch 2（交互/系统集成 5 个）

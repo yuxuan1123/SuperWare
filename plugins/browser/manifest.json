@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "id": "browser",
+  "name": "浏览器",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "node",
+  "entry": "main.js",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["browser", "m5"],
+  "permissions": [],
+  "functions": [
+    { "name": "browser.shell", "method": "shell", "desc": "打开浏览器面板（发 browser.shell 事件）" },
+    { "name": "browser.browse", "method": "browse", "desc": "在浏览器面板打开网址 {url, activate?}（发 browser.open 事件）" },
+    { "name": "browser.closeTab", "method": "closeTab", "desc": "关闭标签 {taskId|tabId}（发 browser.close-tab 事件）" },
+    { "name": "browser.report", "method": "browser.report", "desc": "宿主回传打开结果（内部）" },
+    { "name": "browser.startup.list", "method": "startup.list", "desc": "自启动清单（面板首次显示时逐条打开）" },
+    { "name": "browser.startup.save", "method": "startup.save", "desc": "保存自启动清单 {urls}（落 OCT_PLUGIN_DATA/startup.json）" }
+  ],
+  "commands": [
+    { "name": "/browser", "desc": "打开浏览器面板", "method": "shell" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "always",
+  "limits": {
+    "request_timeout_ms": 15000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

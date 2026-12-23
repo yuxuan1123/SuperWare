@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MD编辑器 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+<link rel="stylesheet" href="lib/monaco/monaco.css">
+<style>
+  .md-wrap { display: flex; gap: 12px; min-height: 100vh; box-sizing: border-box; padding: 12px; }
+  .md-side { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .md-main { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .md-list { flex: 1; overflow: auto; }
+  .md-item { padding: 6px 8px; cursor: pointer; border-radius: 6px; }
+  .md-item:hover { background: var(--surface-2, transparent); }
+  .md-item.active { outline: 1px solid var(--accent, currentColor); }
+  .md-item .t { font-weight: 600; }
+  .md-item .m { opacity: 0.7; font-size: 0.85em; word-break: break-all; }
+  .md-editor { flex: 1; min-height: 320px; border: 1px solid var(--border, transparent); border-radius: 8px; overflow: hidden; }
+  .md-preview { flex: 1; overflow: auto; padding: 12px; border: 1px solid var(--border, transparent); border-radius: 8px; }
+  .md-preview pre { overflow: auto; }
+  .md-hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="md-wrap">
+  <div class="md-side">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">MD 编辑器</h2>
+      <span class="tag tag-off" id="stateTag">空闲</span>
+    </div>
+    <div class="field">
+      <label class="field-label" for="root">根目录（绝对路径）</label>
+      <input class="field-input" id="root" type="text" placeholder="E:\Docs">
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="openRoot">打开</button>
+      <span class="field-hint" id="msg">只列出 .md / .markdown</span>
+    </div>
+    <div class="md-list card" id="fileList"><span class="field-hint">尚未选择目录。</span></div>
+  </div>
+
+  <div class="md-main">
+    <div class="row" style="justify-content:space-between">
+      <div class="row">
+        <button type="button" class="btn btn-primary" id="save" disabled>保存</button>
+        <button type="button" class="btn btn-ghost" id="togglePreview" disabled>预览</button>
+      </div>
+      <span class="field-hint" id="fileMeta">未打开文件</span>
+    </div>
+    <div class="md-editor" id="editor"></div>
+    <div class="md-preview md-hidden" id="preview"></div>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="lib/markdown-it.min.js"></script>
+<script src="lib/monaco/monaco.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

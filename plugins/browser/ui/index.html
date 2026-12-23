@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>浏览器 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">浏览器</h2>
+    <span class="tag tag-off" id="stateTag">空闲</span>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="openPanel">打开浏览器面板</button>
+      <button type="button" class="btn btn-ghost" id="closeLast">关闭最近标签</button>
+    </div>
+    <div class="field">
+      <label class="field-label" for="url">网址</label>
+      <input class="field-input" id="url" type="url" placeholder="https://example.com">
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="browse">新开标签</button>
+      <label class="field-hint" style="display:flex;align-items:center;gap:6px">
+        <input type="checkbox" id="bg"> 后台打开（不抢焦点）
+      </label>
+    </div>
+    <p class="field-hint" id="msg">面板与标签由宿主壳实现，插件只转发意图（不依赖 Electron）。</p>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

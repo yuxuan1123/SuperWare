@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>硬件信息 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">硬件信息</h2>
+    <span class="tag tag-off" id="stateTag">未加载</span>
+  </div>
+
+  <div class="row">
+    <button type="button" class="btn btn-primary" id="refresh">刷新快照</button>
+    <span class="field-hint" id="msg">快照 3 秒内缓存；系统事件经内核授权采集。</span>
+  </div>
+
+  <div class="card">
+    <label class="field-label">系统</label>
+    <pre class="code" id="osOut">（尚未采集）</pre>
+  </div>
+
+  <div class="card">
+    <label class="field-label">CPU / 内存</label>
+    <pre class="code" id="cpuOut"></pre>
+    <pre class="code" id="memOut"></pre>
+  </div>
+
+  <div class="card">
+    <label class="field-label">磁盘 / GPU</label>
+    <pre class="code" id="diskOut"></pre>
+    <pre class="code" id="gpuOut"></pre>
+  </div>
+
+  <div class="card">
+    <label class="field-label">最近系统报错日志</label>
+    <pre class="code" id="evOut"></pre>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

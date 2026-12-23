@@ -77,6 +77,11 @@ func TestMain(m *testing.M) {
 	translateExe = filepath.Join(tmp, "translate.exe")
 	captureExe = filepath.Join(tmp, "captureplug.exe")
 	octctlExe = filepath.Join(tmp, "octctl.exe")
+	// M5 D 段：插件 batch 1（tree/hashcheck/hardware/mdeditor）。
+	treeExe = filepath.Join(tmp, "tree.exe")
+	hashcheckExe = filepath.Join(tmp, "hashcheck.exe")
+	hardwareExe = filepath.Join(tmp, "hardware.exe")
+	mdeditorExe = filepath.Join(tmp, "mdeditor.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -105,6 +110,10 @@ func TestMain(m *testing.M) {
 	build(translateExe, "./plugins/translate")
 	build(captureExe, "./examples/captureplug")
 	build(octctlExe, "./kernel/cmd/octctl")
+	build(treeExe, "./plugins/tree")
+	build(hashcheckExe, "./plugins/hashcheck")
+	build(hardwareExe, "./plugins/hardware")
+	build(mdeditorExe, "./plugins/mdeditor")
 	os.Exit(m.Run())
 }
 

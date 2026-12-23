@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "id": "mdeditor",
+  "name": "MD编辑器",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "mdeditor.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["mdeditor", "markdown", "m5"],
+  "permissions": ["file_read", "file_write"],
+  "functions": [
+    { "name": "mdeditor.state", "method": "state", "desc": "当前根目录与最近目录列表" },
+    { "name": "mdeditor.setroot", "method": "setroot", "desc": "切换并记忆根目录 {dir}" },
+    { "name": "mdeditor.list", "method": "list", "desc": "递归扫描根目录下 .md/.markdown 文件" },
+    { "name": "mdeditor.read", "method": "read", "desc": "分页读取指定相对路径的文本 {path, offset?, limit?}" },
+    { "name": "mdeditor.write", "method": "write", "desc": "原子写入指定相对路径（tmp+rename，支持 offset 分块）{path, content, offset?, final?}" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 30000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

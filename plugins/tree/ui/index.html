@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>目录树 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">目录树</h2>
+    <span class="tag tag-off" id="stateTag">空闲</span>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label class="field-label" for="root">目录（绝对路径）</label>
+      <input class="field-input" id="root" type="text" placeholder="E:\Project">
+    </div>
+    <div class="row">
+      <div class="field" style="flex:1">
+        <label class="field-label" for="depth">最大深度</label>
+        <input class="field-input" id="depth" type="number" value="4" min="1" max="32">
+      </div>
+      <div class="field" style="flex:1">
+        <label class="field-label" for="entries">条目上限</label>
+        <input class="field-input" id="entries" type="number" value="2000" min="1" max="10000">
+      </div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="scan">扫描</button>
+      <span class="field-hint" id="msg">扫描不跟随符号链接；超限会明确报错。</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <label class="field-label">目录树</label>
+    <pre class="code" id="out">（尚未扫描）</pre>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label class="field-label" for="rel">预览文件（相对路径）</label>
+      <input class="field-input" id="rel" type="text" placeholder="README.md">
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-ghost" id="preview">预览</button>
+      <span class="field-hint" id="previewMeta"></span>
+    </div>
+    <pre class="code" id="previewOut"></pre>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "id": "screenlock",
+  "name": "锁屏留言",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "node",
+  "entry": "main.js",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["screenlock", "m5"],
+  "permissions": ["spawn_process"],
+  "functions": [
+    { "name": "screenlock.lock", "method": "lock", "desc": "全屏锁屏并展示语句 {text?, dryRun?, previewSeconds?}（缺省用已保存语句）" },
+    { "name": "screenlock.get", "method": "get", "desc": "读取当前保存的锁屏语句" },
+    { "name": "screenlock.set", "method": "set", "desc": "保存锁屏语句 {text}" },
+    { "name": "screenlock.unlock", "method": "unlock", "desc": "强制关闭锁屏窗（写停止文件；调试/应急）" }
+  ],
+  "hotkeys": [
+    {
+      "id": "lock",
+      "name": "一键锁屏",
+      "combo": "Alt+L",
+      "scope": "global",
+      "method": "lock",
+      "timeoutMs": 15000,
+      "desc": "用上次保存的语句全屏锁屏（可在设置里改键）"
+    }
+  ],
+  "commands": [
+    { "name": "/lock", "desc": "全屏锁屏并展示上次保存的语句", "method": "lock" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "always",
+  "limits": {
+    "request_timeout_ms": 30000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

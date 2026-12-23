@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 2,
+  "id": "hashcheck",
+  "name": "哈希校验",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "hashcheck.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["hashcheck", "m5"],
+  "permissions": ["file_read", "file_write"],
+  "functions": [
+    { "name": "hashcheck.ping", "method": "ping", "desc": "桥连通性探测（§5.3 快路径由 SDK 处理）" },
+    { "name": "hashcheck.start", "method": "hashcheck.start", "desc": "创建哈希/校验任务，立即返回 taskId {paths, algorithm?, expected?}" },
+    { "name": "hashcheck.status", "method": "hashcheck.status", "desc": "任务进度快照 {taskId}（含 results）" },
+    { "name": "hashcheck.results", "method": "hashcheck.results", "desc": "任务完整结果列表 {taskId}" },
+    { "name": "hashcheck.cancel", "method": "hashcheck.cancel", "desc": "取消运行中的任务 {taskId}" },
+    { "name": "hashcheck.export", "method": "hashcheck.export", "desc": "格式化/导出校验清单 {taskId, format: text|csv|json, outPath?}" },
+    { "name": "hashcheck.selftest", "method": "hashcheck.selftest", "desc": "已知向量自检（空串 / abc / 1,000,000 个 a）" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 30000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

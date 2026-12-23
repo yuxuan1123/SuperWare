@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>锁屏留言 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">锁屏留言</h2>
+    <span class="tag tag-off" id="stateTag">空闲</span>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label class="field-label" for="text">锁屏语句（全屏展示）</label>
+      <textarea class="field-textarea" id="text" rows="5" placeholder="屏幕已锁定…"></textarea>
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-ghost" id="save">保存语句</button>
+      <button type="button" class="btn btn-primary" id="lock">全屏锁屏</button>
+      <button type="button" class="btn btn-danger" id="unlock">关闭锁屏窗</button>
+    </div>
+    <p class="field-hint" id="msg">热键 Alt+L 一键锁屏；解锁密码由锁屏窗内置（防误看非防破解）。</p>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

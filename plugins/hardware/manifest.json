@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 2,
+  "id": "hardware",
+  "name": "硬件信息",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "hardware.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["hardware", "m5"],
+  "permissions": ["execute_command"],
+  "functions": [
+    { "name": "hardware.overview", "method": "overview", "desc": "OS/主机名/架构/开机时长" },
+    { "name": "hardware.cpu", "method": "cpu", "desc": "CPU 型号/物理核/逻辑核/实时占用率" },
+    { "name": "hardware.memory", "method": "memory", "desc": "内存容量/占用/占用率" },
+    { "name": "hardware.disk", "method": "disk", "desc": "磁盘分区/容量/占用率" },
+    { "name": "hardware.gpu", "method": "gpu", "desc": "GPU 型号/显存枚举" },
+    { "name": "hardware.events", "method": "events", "desc": "最近 N 条系统报错日志 {limit?}" },
+    { "name": "hardware.snapshot", "method": "snapshot", "desc": "一次拉取全量（面板首屏，3s 缓存）" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 30000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

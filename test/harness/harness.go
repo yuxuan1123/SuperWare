@@ -45,6 +45,11 @@ var (
 	captureExe   string
 	// M5 C 段：octctl（init/dev 自举用例）。
 	octctlExe string
+	// M5 D 段：插件 batch 1（tree/hashcheck/hardware/mdeditor）。
+	treeExe      string
+	hashcheckExe string
+	hardwareExe  string
+	mdeditorExe  string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。
