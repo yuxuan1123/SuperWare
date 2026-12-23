@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "id": "translate_overlay",
+  "name": "翻译选区",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "overlay",
+  "type": "node",
+  "entry": "main.js",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["translate", "overlay", "m5"],
+  "permissions": [],
+  "functions": [
+    { "name": "translate_overlay.state", "method": "state", "desc": "读取选区状态 {phase, rect, text, translation, error}" },
+    { "name": "translate_overlay.begin", "method": "begin", "desc": "进入选区阶段（发 translate.select.begin 事件）" },
+    { "name": "translate_overlay.select", "method": "select", "desc": "提交选区矩形 {x, y, w, h}（发 translate.select 事件；采集/OCR/翻译由 translate 采集面承接）" },
+    { "name": "translate_overlay.result", "method": "result", "desc": "回填翻译结果 {text, translation?, error?}" },
+    { "name": "translate_overlay.reset", "method": "reset", "desc": "回到 idle 并清空选区/结果" },
+    { "name": "translate_overlay.show", "method": "show", "desc": "请求宿主打开翻译选区浮层（发 overlay.request 事件；标准桥协议）" }
+  ],
+  "commands": [
+    { "name": "/translate-select", "desc": "打开翻译选区浮层并进入选区", "method": "begin" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/sel.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 15000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

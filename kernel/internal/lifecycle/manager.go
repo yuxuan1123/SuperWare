@@ -21,6 +21,7 @@ import (
 	"superware/kernel/internal/registry"
 	"superware/kernel/internal/resources"
 	"superware/kernel/internal/runtime"
+	"superware/kernel/internal/secrets"
 	"superware/kernel/internal/validate"
 	"superware/kernel/internal/watch"
 	"superware/kernel/pkg/protocol"
@@ -68,6 +69,10 @@ type Manager struct {
 	// gate.capture_screen 经此向宿主请求截图；ipc.Server 注入实现）。
 	hostReq HostRequester
 
+	// secrets §13.3 本地密钥库（M5 段 E 落地）：gate.net_request 的
+	// useSecret 由内核从此取凭据代签，插件不接触明文。app 装配时注入。
+	secrets *secrets.Store
+
 	mu         sync.Mutex
 	plugins    map[string]*Plugin
 	installing map[string]bool // deps 后台安装中（防重复拉起，§8.3）
@@ -92,6 +97,20 @@ func (m *Manager) SetHostRequester(h HostRequester) {
 	m.mu.Lock()
 	m.hostReq = h
 	m.mu.Unlock()
+}
+
+// SetSecrets 注入本地密钥库（§13.3，M5 段 E：app 装配时打开 state/secrets.json）。
+func (m *Manager) SetSecrets(s *secrets.Store) {
+	m.mu.Lock()
+	m.secrets = s
+	m.mu.Unlock()
+}
+
+// secretsStore 读取密钥库（无锁快照；装配后只写一次）。
+func (m *Manager) secretsStore() *secrets.Store {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.secrets
 }
 
 // NewManager 创建管理器（§6.1 ⑥⑦ 之后由 app 装配）。

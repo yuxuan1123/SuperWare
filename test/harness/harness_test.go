@@ -82,6 +82,10 @@ func TestMain(m *testing.M) {
 	hashcheckExe = filepath.Join(tmp, "hashcheck.exe")
 	hardwareExe = filepath.Join(tmp, "hardware.exe")
 	mdeditorExe = filepath.Join(tmp, "mdeditor.exe")
+	// M5 E 段：插件 batch 2（home/colorpicker/seat-query）。
+	homeExe = filepath.Join(tmp, "home.exe")
+	colorpickerExe = filepath.Join(tmp, "colorpicker.exe")
+	seatQueryExe = filepath.Join(tmp, "seat-query.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -114,6 +118,9 @@ func TestMain(m *testing.M) {
 	build(hashcheckExe, "./plugins/hashcheck")
 	build(hardwareExe, "./plugins/hardware")
 	build(mdeditorExe, "./plugins/mdeditor")
+	build(homeExe, "./plugins/home")
+	build(colorpickerExe, "./plugins/colorpicker")
+	build(seatQueryExe, "./plugins/seat-query")
 	os.Exit(m.Run())
 }
 

@@ -318,6 +318,32 @@
 4. 每插件 ≥2 用例；overlay 走标准桥协议的断言（禁止私有通道）；
 5. 真机冒烟：透明置顶窗可见、选区回传成功、取色历史落 `OCT_PLUGIN_DATA`。
 
+### 执行记录（段 E，2026-12-23）
+
+- **§13.3 密钥库（内核侧基础设施）**：
+  - `kernel/internal/secrets/`：`Store`（`state/secrets.json`，0600，原子写 tmp+rename）；按 `pluginId` 分桶；`Set/Get/Delete/Names`；值经 Windows DPAPI（`CryptProtectData/CryptUnprotectData`，`dpapi_windows.go`）加密后 base64 落盘，非 Windows 降级 `"plain"`（仅本地开发/测试口径，`dpapi_other.go`）；每次操作从磁盘读最新内容，`octctl secret set` 在 octd 运行期写入即时生效。
+  - `kernel/internal/app/app.go` 装配 `state/secrets.json`（打开失败仅 warn，不阻塞启动）；`kernel/internal/lifecycle/manager.go` 增 `SetSecrets()/secretsStore()`。
+  - `gate.net_request` 新增 `useSecret`：内核从该插件分桶取凭据注入 `Authorization: Bearer <secret>`（覆盖调用方自带 Authorization）；缺失/损坏回 `-32004 E_PLUGIN_STATE`（消息含 `octctl secret set <pluginId> <key>` 提示），不崩不伪造。
+  - `gate.execute_command`/`gate.spawn`（`gates_proc.go`，由 `gates.go` 拆出以满足 <500 行）：args/command 支持 `{{secret:KEY}}` 占位符由内核代填（CLI 如 lark-cli 只能从命令行取令牌；缺凭据回 `-32004` 且不启动进程；审计只落键名不落明文）+ 可选 `cwd`（lark-cli 只允许写当前工作目录/账户临时目录）。**属文档外扩展（内核 gate 参数面），已在 `docs/PROBLEMS.md` 登记待验收方追认**。
+  - `octctl secret set|list|rm`（`kernel/cmd/octctl/cmd_secret.go`）：`set` 支持 `--value` 或 stdin 单行（不进命令行历史）；`list` 只列键名不读明文；`--root` 默认仓库根。
+  - 单测：`secrets_test.go`（持久化/权限与无明文/损坏文件/空值拒绝）；`gates_secret_test.go`（占位符代填 + cwd 正例、缺凭据不启动进程负例、net_request useSecret 正负例）。
+- **五插件五件套**：
+  - `home`（Go，`network + execute_command + spawn_process`，`load_mode=always`）：`state/task.*/clockin.state/clockin.refresh/workmode/blackout/blackout.state/net.status/net.toggle`；任务/打卡状态落 `OCT_PLUGIN_DATA/home_state.json`（原子写）；考勤监听（时间线计划 0.5s/60s、17:30 单次探测）经 `gate.net_request` + `useSecret:"CHECKIN_TOKEN"` 由内核代签；工作模式/网络切换/网络探测经 `gate.execute_command`；`blackout.ps1` 经 `gate.spawn` 纳入 Job 树（UTF-8 BOM 保留，单实例互斥体/逃生口沿用 1.0）；配置 `OCT_PLUGIN_DATA/home.json`（缺省走默认值，不含任何凭据）。
+  - `colorpicker`（Go，权限 `[]`）：全局取色改 Go 原生 Win32 `WH_MOUSE_LL` 低级鼠标钩子 + `GetPixel`（`pick_windows.go`，独立 OS 线程消息循环、右键取色/双击右键或 Esc 退出、线程级 DPI 感知；非 Windows 回明确不支持错误）；历史 `OCT_PLUGIN_DATA/color_state.json`（去重前置、上限 200、原子写）；事件 `colorpick.color` / `colorpick.end`。1.0 Rust napi 模块与 2.0 Go 插件进程模型不兼容 → napi 原生模块桥接归段 F `napi_rs_tool`（PROBLEMS 登记）。
+  - `colorpicker_overlay`（Node，`kind:"overlay"`，权限 `[]`）：`state/set/reset/show` + `/magnifier`；`show` 发 `overlay.request` 事件请求宿主开窗；`ui/overlay.html` 经 `oct-frame.connect({injected: window.octOverlay.bridge})` 走 `plugin.call` 白名单（无私有通道），轮询 `state` 渲染放大镜浮层。
+  - `translate_overlay`（Node，`kind:"overlay"`，权限 `[]`）：`state/begin/select/result/reset/show` + `/translate-select`；选区状态机 `idle → selecting → result`；`begin`/`select` 发 `translate.select.begin`/`translate.select` 意图事件（采集/OCR/翻译由 translate 采集面承接，本插件不碰 `gate.capture_screen`）；矩形校验（数值/正宽高/上限 10000/非负坐标/须先 begin）。
+  - `seat-query`（Go，`execute_command`，`load_mode=always`）：`state/data/refresh/query`；`refresh` 经 `gate.execute_command` 调 lark-cli `sheets +workbook-export --spreadsheet-token {{secret:SPREADSHEET_TOKEN}}`（cwd=临时目录）→ 复制 `seat-latest.xlsx` → python `_xlsx_to_json.py` 转 `floor-data.json`（保留 fill/fontColor/bold/合并/行高列宽，脚本沿用 1.0 并随插件分发）；令牌只在密钥库（源码/配置/插件内存均无明文）；候选 lark-cli/python 解析（显式配置唯一候选，不静默回退）；后台 30s ticker 检查 `nextRefresh` 自动刷新；`data`/非空 `query` 在无 payload 时回 `-32004` 不伪造；`cache.json` 记 `updatedAt/nextRefresh/revision`。
+- **构建与 harness**：`justfile dev-build` 补段 E 五插件（3 个 Go 编译 + 2 个 Node 复制 main.js/manifest/ui/oct-sdk + home `blackout.ps1` + seat-query `_xlsx_to_json.py`）；`test/harness/harness.go` + `harness_test.go` 增 `homeExe/colorpickerExe/seatQueryExe` 构建；新增 `test/harness/batch2_cases_test.go` 10 用例（home 2 / colorpicker 2 / colorpicker_overlay 1 + overlay 静态协议 1 / translate_overlay 1 / seat-query 3）。
+- **实现期修复**：`home` 插件 `gate` 响应解码缺陷——SDK `GateClient.Exec/Spawn/NetRequest` 返回 `json.RawMessage`，初版直接断言 `map[string]any` 导致考勤/脚本结果恒判失败（harness 密钥库正例抓出）；改为统一 `asMap` 解码（`ops.go`）后正负例均绿。
+- **验证**：
+  - `octctl validate plugins/<id>/manifest.json --release`：5/5 PASS（0 error 0 warning）；
+  - 内核单测：`go test ./kernel/... ./sdk/... -count=1` PASS（含 secrets / gates_secret 新用例）；
+  - 段 E harness 用例（10 个）全 PASS；全量 `go test ./test/harness -count=1` 本机 PASS（279.856s）；
+  - `just test-perms`（含 `TestPluginPermsHonest`）PASS（段 E 五插件 0 偏差）；`just kernelpurity` PASS（90 文件 0 违规）；`just ui-check` 7/7 绿；`just gen` 零漂移；
+  - `TestColdStartP50` 口径：空 root 采样，不受 `home`/`seat-query` 的 `load_mode=always` 影响（判据 3 满足，全量 harness 内 PASS）；
+  - 冒烟（`build/kernel/octd.exe --root build`）：`home`/`seat-query` spawn + 握手成功（running），`colorpicker`/`colorpicker_overlay`/`translate_overlay` 登记为 lazy（registered），无段 E 插件启动 warn；5 个 `/plugin/<id>/ui/*` 均 200。
+- **状态**：段 E 完成，待验收方裁决（内核 gate 扩展追认 + 用例密度 + 真机 GUI 冒烟口径；透明置顶窗/选区回传/取色钩子未做真机 GUI 实测，仅 build-root octd 登记 + UI 资源 200 冒烟 + 状态机/协议用例）。
+
 ---
 
 ## 7. 段 F：插件 batch 3（高危/重依赖 4 个）

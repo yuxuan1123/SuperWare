@@ -13,21 +13,17 @@ package lifecycle
 //     时 Acquire 返回 E_MODEL_NOT_READY（§9.5）。
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 
 	"superware/kernel/internal/datach"
 	"superware/kernel/internal/errs"
-	"superware/kernel/internal/jobobj"
 	"superware/kernel/internal/perms"
 	"superware/kernel/pkg/protocol"
 )
@@ -86,116 +82,6 @@ func (p *Plugin) respondGate(id json.RawMessage, result any, err error) {
 	}
 }
 
-// ---- gate.execute_command / gate.spawn（execute_command / spawn_process 位）----
-
-func (p *Plugin) gateExecuteCommand(id json.RawMessage, params json.RawMessage) {
-	if err := p.mgr.gate.Check(p.ID, perms.PermExecuteCommand); err != nil {
-		p.respondGate(id, nil, err)
-		return
-	}
-	p.runProcGate(id, params, 15000) // §13.2：15s 默认超时
-}
-
-func (p *Plugin) gateSpawn(id json.RawMessage, params json.RawMessage) {
-	if err := p.mgr.gate.Check(p.ID, perms.PermSpawnProcess); err != nil {
-		p.respondGate(id, nil, err)
-		return
-	}
-	p.runProcGate(id, params, 0) // 无默认超时（常驻进程语义；timeout_ms 可选）
-}
-
-// runProcGate 内核代生进程（§13.2：不经 shell；纳入 Job 树，插件拿不到句柄）。
-func (p *Plugin) runProcGate(id json.RawMessage, params json.RawMessage, defTimeoutMs int) {
-	var q struct {
-		Command   string   `json:"command"`
-		Args      []string `json:"args"`
-		TimeoutMs int      `json:"timeout_ms"`
-	}
-	_ = json.Unmarshal(params, &q)
-	if q.Command == "" {
-		p.respondGate(id, nil, errs.InvalidParams("command 必填（§13.2 不经 shell）"))
-		return
-	}
-	timeout := time.Duration(q.TimeoutMs) * time.Millisecond
-	if q.TimeoutMs <= 0 {
-		timeout = time.Duration(defTimeoutMs) * time.Millisecond
-	}
-	ctx := context.Background()
-	cancel := func() {}
-	if timeout > 0 {
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-	}
-	defer cancel()
-	// §6.6 严格序：挂起 → Job → Resume（代生进程同插件同享树回收保证）。
-	cmd := exec.Command(q.Command, q.Args...)
-	sysAttrs := &syscall.SysProcAttr{}
-	jobobj.PrepareAttrs(sysAttrs)
-	cmd.SysProcAttr = sysAttrs
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "spawn: "+err.Error()))
-		return
-	}
-	proc, release, err := jobobj.OpenProc(cmd.Process.Pid)
-	if err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "spawn: "+err.Error()))
-		return
-	}
-	job, err := jobobj.New()
-	if err != nil {
-		_ = jobobj.KillProc(proc)
-		_ = cmd.Wait()
-		release()
-		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "spawn: "+err.Error()))
-		return
-	}
-	if err := job.Assign(proc); err != nil {
-		_ = jobobj.KillProc(proc)
-		_ = cmd.Wait()
-		job.Close()
-		release()
-		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "spawn: "+err.Error()))
-		return
-	}
-	if err := jobobj.Resume(proc); err != nil {
-		_ = jobobj.KillProc(proc)
-		_ = cmd.Wait()
-		job.Close()
-		release()
-		p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "spawn: "+err.Error()))
-		return
-	}
-	release()
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case <-ctx.Done():
-		job.Terminate()
-		<-done
-		job.Close()
-		p.respondGate(id, nil, errs.New(protocol.CodeETimeout, protocol.DiagETimeout,
-			fmt.Sprintf("进程超时（%v）已回收", timeout)))
-	case err := <-done:
-		job.Close() // KILL_ON_JOB_CLOSE 兜底清残留子孙
-		code := 0
-		if err != nil {
-			if ee, ok := err.(*exec.ExitError); ok {
-				code = ee.ExitCode()
-			} else {
-				p.respondGate(id, nil, errs.New(protocol.CodeEIo, protocol.DiagEIo, "spawn: "+err.Error()))
-				return
-			}
-		}
-		p.respondGate(id, map[string]any{
-			"exitCode": code, "stdout": stdout.String(), "stderr": stderr.String(),
-		}, nil)
-	}
-}
-
 // ---- gate.net_request（network 位：唯一联网通道，§13.2）----
 
 func (p *Plugin) gateNetRequest(id json.RawMessage, params json.RawMessage) {
@@ -208,13 +94,34 @@ func (p *Plugin) gateNetRequest(id json.RawMessage, params json.RawMessage) {
 		Method    string            `json:"method"`
 		Headers   map[string]string `json:"headers"`
 		Body      string            `json:"body"`
-		Encoding  string            `json:"encoding"` // "" | "base64"（响应体二进制无损，M4 C 段）
+		Encoding  string            `json:"encoding"`  // "" | "base64"（响应体二进制无损，M4 C 段）
+		UseSecret string            `json:"useSecret"` // §13.3：内核从密钥库取该插件凭据代签（注入 Authorization: Bearer）
 		TimeoutMs int               `json:"timeout_ms"`
 	}
 	_ = json.Unmarshal(params, &q)
 	if q.URL == "" || (!strings.HasPrefix(q.URL, "http://") && !strings.HasPrefix(q.URL, "https://")) {
 		p.respondGate(id, nil, errs.InvalidParams("gate.net_request: url 必须为 http/https"))
 		return
+	}
+	// §13.3：插件不接触明文凭据——useSecret 指定密钥库键名，内核取该插件
+	// 分桶下的凭据注入 Authorization 头（"Bearer <secret>"）。缺失/损坏回
+	// 明确错误（E_PLUGIN_STATE），绝不伪造成功。
+	var secretValue string
+	if q.UseSecret != "" {
+		st := p.mgr.secretsStore()
+		if st == nil {
+			p.respondGate(id, nil, errs.New(protocol.CodeEPluginState, protocol.DiagEPluginState,
+				"gate.net_request: 密钥库未装配（useSecret="+q.UseSecret+"）"))
+			return
+		}
+		v, se := st.Get(p.ID, q.UseSecret)
+		if se != nil {
+			p.respondGate(id, nil, errs.New(protocol.CodeEPluginState, protocol.DiagEPluginState,
+				fmt.Sprintf("gate.net_request: 密钥库缺少凭据 %s/%s（octctl secret set %s %s 配置）",
+					p.ID, q.UseSecret, p.ID, q.UseSecret)))
+			return
+		}
+		secretValue = v
 	}
 	method := q.Method
 	if method == "" {
@@ -233,6 +140,10 @@ func (p *Plugin) gateNetRequest(id json.RawMessage, params json.RawMessage) {
 	}
 	for k, v := range q.Headers {
 		req.Header.Set(k, v)
+	}
+	if secretValue != "" {
+		// §13.3 内核代签：覆盖调用方自带的 Authorization（凭据只来自密钥库）。
+		req.Header.Set("Authorization", "Bearer "+secretValue)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

@@ -50,6 +50,10 @@ var (
 	hashcheckExe string
 	hardwareExe  string
 	mdeditorExe  string
+	// M5 E 段：插件 batch 2（home/colorpicker/seat-query；overlay 两件为 Node 源）。
+	homeExe        string
+	colorpickerExe string
+	seatQueryExe   string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。

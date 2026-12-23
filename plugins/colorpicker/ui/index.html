@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>取色器 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">取色器</h2>
+    <span class="tag tag-off" id="stateTag">空闲</span>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div id="swatch" style="width:56px;height:56px;border-radius:10px;border:1px solid var(--line);background:var(--paper-2)"></div>
+      <div>
+        <div id="curHex" style="font-family:Consolas,monospace;font-size:18px">#000000</div>
+        <div class="field-hint">最近取色</div>
+      </div>
+      <div style="margin-left:auto" class="row">
+        <button type="button" class="btn btn-primary" id="start">开始取色</button>
+        <button type="button" class="btn btn-ghost" id="stop">停止</button>
+      </div>
+    </div>
+    <p class="field-hint" id="msg">全局取色：右键取色并复制十六进制，双击右键或 Esc 退出（热键 Ctrl+. 开始）。</p>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h3 style="margin:0">最近取色</h3>
+      <button type="button" class="btn btn-ghost" id="clear">清空</button>
+    </div>
+    <div id="history" class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px"></div>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

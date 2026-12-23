@@ -136,6 +136,38 @@ dev-build:
     copy plugins\mdeditor\manifest.json build\plugins\mdeditor\manifest.json /Y
     if exist build\plugins\mdeditor\ui rmdir /s /q build\plugins\mdeditor\ui
     xcopy plugins\mdeditor\ui build\plugins\mdeditor\ui /E /I /Y >NUL
+    rem ---- M5 段 E：插件 batch 2（home / colorpicker / colorpicker_overlay / translate_overlay / seat-query）----
+    if not exist build\plugins\home mkdir build\plugins\home
+    go build -o build/plugins/home/home.exe ./plugins/home
+    copy plugins\home\manifest.json build\plugins\home\manifest.json /Y
+    copy plugins\home\blackout.ps1 build\plugins\home\blackout.ps1 /Y
+    if exist build\plugins\home\ui rmdir /s /q build\plugins\home\ui
+    xcopy plugins\home\ui build\plugins\home\ui /E /I /Y >NUL
+    if not exist build\plugins\colorpicker mkdir build\plugins\colorpicker
+    go build -o build/plugins/colorpicker/colorpicker.exe ./plugins/colorpicker
+    copy plugins\colorpicker\manifest.json build\plugins\colorpicker\manifest.json /Y
+    if exist build\plugins\colorpicker\ui rmdir /s /q build\plugins\colorpicker\ui
+    xcopy plugins\colorpicker\ui build\plugins\colorpicker\ui /E /I /Y >NUL
+    if not exist build\plugins\colorpicker_overlay mkdir build\plugins\colorpicker_overlay
+    copy plugins\colorpicker_overlay\manifest.json build\plugins\colorpicker_overlay\manifest.json /Y
+    copy plugins\colorpicker_overlay\main.js build\plugins\colorpicker_overlay\main.js /Y
+    if exist build\plugins\colorpicker_overlay\ui rmdir /s /q build\plugins\colorpicker_overlay\ui
+    xcopy plugins\colorpicker_overlay\ui build\plugins\colorpicker_overlay\ui /E /I /Y >NUL
+    if exist build\plugins\colorpicker_overlay\oct-sdk rmdir /s /q build\plugins\colorpicker_overlay\oct-sdk
+    xcopy sdk\node\oct-sdk build\plugins\colorpicker_overlay\oct-sdk /E /I /Y >NUL
+    if not exist build\plugins\translate_overlay mkdir build\plugins\translate_overlay
+    copy plugins\translate_overlay\manifest.json build\plugins\translate_overlay\manifest.json /Y
+    copy plugins\translate_overlay\main.js build\plugins\translate_overlay\main.js /Y
+    if exist build\plugins\translate_overlay\ui rmdir /s /q build\plugins\translate_overlay\ui
+    xcopy plugins\translate_overlay\ui build\plugins\translate_overlay\ui /E /I /Y >NUL
+    if exist build\plugins\translate_overlay\oct-sdk rmdir /s /q build\plugins\translate_overlay\oct-sdk
+    xcopy sdk\node\oct-sdk build\plugins\translate_overlay\oct-sdk /E /I /Y >NUL
+    if not exist build\plugins\seat-query mkdir build\plugins\seat-query
+    go build -o build/plugins/seat-query/seat-query.exe ./plugins/seat-query
+    copy plugins\seat-query\manifest.json build\plugins\seat-query\manifest.json /Y
+    copy plugins\seat-query\_xlsx_to_json.py build\plugins\seat-query\_xlsx_to_json.py /Y
+    if exist build\plugins\seat-query\ui rmdir /s /q build\plugins\seat-query\ui
+    xcopy plugins\seat-query\ui build\plugins\seat-query\ui /E /I /Y >NUL
 
 # 打包插件分发包 .octx（M5 段 A，裁决 2/6；格式见 docs/SPEC-OCTX.md）：
 # 打包源 = dev-build 产出的 build/plugins/<id>（含预编译 .exe 与 nativeLibs）；

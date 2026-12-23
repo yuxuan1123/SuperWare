@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "id": "colorpicker",
+  "name": "取色器",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "colorpicker.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["colorpicker", "m5"],
+  "permissions": [],
+  "functions": [
+    { "name": "colorpicker.state", "method": "state", "desc": "取色器状态 {picking, supported, colors, lastColor}" },
+    { "name": "colorpicker.pick.start", "method": "pick.start", "desc": "进入全局取色：安装全局鼠标钩子（右键取色 / 双击右键退出 / Esc 退出）" },
+    { "name": "colorpicker.pick.stop", "method": "pick.stop", "desc": "退出全局取色（卸载钩子与热键）" },
+    { "name": "colorpicker.history.add", "method": "history.add", "desc": "写入一条取色历史 {hex}（#rrggbb）" },
+    { "name": "colorpicker.history.list", "method": "history.list", "desc": "读取取色历史（新→旧）" },
+    { "name": "colorpicker.history.clear", "method": "history.clear", "desc": "清空取色历史" }
+  ],
+  "commands": [
+    { "name": "/colorpicker", "desc": "开始全局取色", "method": "pick.start" }
+  ],
+  "hotkeys": [
+    {
+      "id": "pick",
+      "name": "全局取色",
+      "combo": "Ctrl+.",
+      "scope": "global",
+      "method": "pick.start",
+      "timeoutMs": 5000,
+      "desc": "开始全局取色（右键取色，双击右键 / Esc 退出）"
+    }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 15000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

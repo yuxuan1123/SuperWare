@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>首页 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">首页</h2>
+    <span class="tag tag-off" id="stateTag">空闲</span>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h3 style="margin:0">考勤打卡</h3>
+      <button type="button" class="btn btn-ghost" id="clockinRefresh">立即查询</button>
+    </div>
+    <p class="field-hint" id="clockinTitle">加载中…</p>
+    <p class="field-hint" id="clockinPlan"></p>
+    <p class="field-hint" id="clockinTimes"></p>
+    <p class="field-hint" id="clockinErr" style="color:var(--cinnabar)"></p>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 8px">今日任务</h3>
+    <div class="row">
+      <input class="field-input" id="taskText" type="text" placeholder="新增任务…" style="flex:1">
+      <button type="button" class="btn btn-primary" id="taskAdd">添加</button>
+    </div>
+    <ul id="tasks" style="list-style:none;padding:0;margin:8px 0 0"></ul>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h3 style="margin:0">工作模式 / 网络 / 隐私黑屏</h3>
+      <span class="field-hint" id="netState">—</span>
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="workmode">一键工作模式</button>
+      <button type="button" class="btn btn-ghost" id="netOn">网络加速开</button>
+      <button type="button" class="btn btn-ghost" id="netOff">网络加速关</button>
+      <button type="button" class="btn btn-danger" id="blackout">隐私黑屏</button>
+    </div>
+    <p class="field-hint" id="opsMsg"></p>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 2,
+  "id": "colorpicker_overlay",
+  "name": "取色放大镜",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "overlay",
+  "type": "node",
+  "entry": "main.js",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["colorpicker", "overlay", "m5"],
+  "permissions": [],
+  "functions": [
+    { "name": "colorpicker_overlay.state", "method": "state", "desc": "读取放大镜状态 {hex, rgb, x, y, zoom, updatedAt}" },
+    { "name": "colorpicker_overlay.set", "method": "set", "desc": "更新放大镜当前颜色与位置 {hex, x?, y?, zoom?}" },
+    { "name": "colorpicker_overlay.reset", "method": "reset", "desc": "重置放大镜状态为默认值" },
+    { "name": "colorpicker_overlay.show", "method": "show", "desc": "请求宿主打开取色放大镜浮层（发 overlay.request 事件；走标准桥协议）" }
+  ],
+  "commands": [
+    { "name": "/magnifier", "desc": "打开取色放大镜浮层", "method": "show" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/overlay.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 15000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

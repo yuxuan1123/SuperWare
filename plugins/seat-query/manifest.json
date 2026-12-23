@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 2,
+  "id": "seat-query",
+  "name": "座位查询",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "seat-query.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["seat-query", "m5"],
+  "permissions": ["execute_command"],
+  "functions": [
+    { "name": "seat-query.state", "method": "state", "desc": "刷新状态 + 楼层/格子统计 + 下次刷新时间（凭据只报键名 SPREADSHEET_TOKEN）" },
+    { "name": "seat-query.data", "method": "data", "desc": "两张子表完整解析结果（cells/merges/样式，payload 未生成时回 -32004）" },
+    { "name": "seat-query.refresh", "method": "refresh", "desc": "立即从飞书导出 xlsx 并转 JSON 覆盖缓存（表格令牌经密钥库 {{secret:SPREADSHEET_TOKEN}} 由内核代填）" },
+    { "name": "seat-query.query", "method": "query", "desc": "按姓名或座位号搜索 {keyword}，返回匹配项列表（含 floor）" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "refresh_interval_minutes": {
+        "type": "integer",
+        "title": "自动刷新间隔(分钟)",
+        "default": 60,
+        "minimum": 5,
+        "maximum": 480
+      }
+    }
+  },
+  "load_mode": "always",
+  "limits": {
+    "request_timeout_ms": 180000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

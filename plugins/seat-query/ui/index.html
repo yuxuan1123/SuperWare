@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>座位查询 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">座位查询</h2>
+    <button type="button" class="btn btn-primary" id="refresh">立即刷新</button>
+  </div>
+
+  <div class="card">
+    <p class="field-hint" id="status">加载中…</p>
+    <p class="field-hint" id="floors"></p>
+    <p class="field-hint" id="err" style="color:var(--cinnabar)"></p>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <input class="field-input" id="keyword" type="text" placeholder="输入姓名或座位号搜索…" style="flex:1">
+      <button type="button" class="btn btn-ghost" id="search">搜索</button>
+    </div>
+    <ul id="matches" style="list-style:none;padding:0;margin:8px 0 0"></ul>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

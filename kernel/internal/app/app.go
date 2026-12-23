@@ -19,6 +19,7 @@ import (
 	"superware/kernel/internal/registry"
 	"superware/kernel/internal/resources"
 	"superware/kernel/internal/runtime"
+	"superware/kernel/internal/secrets"
 )
 
 // kernelTokenBytes 是内核 token 长度（§2.4/§5.4：32 字节 hex，仅经 stdout auth 行交给宿主）。
@@ -77,6 +78,13 @@ func New(cfg *config.Config) (*App, error) {
 	a.ipc.SetManager(a.mgr)
 	// M4 F 段：内核→宿主请求桥（§13.2 OS 采集由宿主执行；ipc.Server 实现）。
 	a.mgr.SetHostRequester(a.ipc)
+	// M5 段 E：§13.3 本地密钥库（state/secrets.json；DPAPI 加密值）。
+	// 缺失/损坏不阻塞启动——用到 useSecret 的插件调用会得到明确错误。
+	if st, se := secrets.Open(filepath.Join(cfg.Root, "state", "secrets.json")); se == nil {
+		a.mgr.SetSecrets(st)
+	} else {
+		a.log.Warnf("secrets 密钥库打开失败: %v", se)
+	}
 	// M4 B 段：进程型 ensurer 后置注入（lifecycle 构造 resolver 依赖
 	// models 视图；须在 Run 前装配）。
 	a.mgr.AttachProcessEnsurer()

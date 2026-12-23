@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>翻译选区</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  #layer { position: fixed; inset: 0; cursor: crosshair; }
+  #sel { position: fixed; border: 2px solid var(--gold); background: rgba(168, 135, 90, .12); display: none; pointer-events: none; }
+  #panel {
+    position: fixed; right: 24px; bottom: 24px; width: 320px; display: none;
+    background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: var(--shadow); padding: 12px;
+  }
+  #panel h3 { margin: 0 0 6px; font-size: 14px; }
+  #out { white-space: pre-wrap; font-size: 13px; color: var(--ink); margin: 0; max-height: 180px; overflow: auto; }
+  #hint { position: fixed; left: 12px; top: 12px; font-size: 12px; color: var(--ink-faint); }
+</style>
+</head>
+<body>
+  <div id="layer"></div>
+  <div id="sel"></div>
+  <div id="panel">
+    <h3>翻译选区</h3>
+    <p id="out">（等待选区…）</p>
+  </div>
+  <div id="hint">翻译选区（透明置顶浮层）</div>
+  <script src="/res/oct-frame.js"></script>
+  <script src="sel.js"></script>
+</body>
+</html>

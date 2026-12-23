@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 2,
+  "id": "home",
+  "name": "首页",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "home.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["home", "m5"],
+  "permissions": ["network", "execute_command", "spawn_process"],
+  "functions": [
+    { "name": "home.state", "method": "state", "desc": "首页综合状态：任务/打卡/工作模式/网络/黑屏" },
+    { "name": "home.task.add", "method": "task.add", "desc": "新增任务 {text}" },
+    { "name": "home.task.toggle", "method": "task.toggle", "desc": "勾选/取消任务 {id, done}" },
+    { "name": "home.task.remove", "method": "task.remove", "desc": "删除任务 {id}" },
+    { "name": "home.clockin.state", "method": "clockin.state", "desc": "考勤监听视图（只读，含计划/错误/今日打卡时间）" },
+    { "name": "home.clockin.refresh", "method": "clockin.refresh", "desc": "立即查询考勤服务器快照并落库（凭据经密钥库 useSecret=CHECKIN_TOKEN）" },
+    { "name": "home.workmode", "method": "workmode", "desc": "执行配置的工作模式脚本 {script?}" },
+    { "name": "home.blackout", "method": "blackout", "desc": "拉起隐私黑屏窗 blackout.ps1（经 gate.spawn，随内核 Job 树回收）" },
+    { "name": "home.blackout.state", "method": "blackout.state", "desc": "黑屏调度配置与最近一次触发记录" },
+    { "name": "home.net.status", "method": "net.status", "desc": "探测静态 IP / 网络状态（gate.execute_command，30s 缓存）" },
+    { "name": "home.net.toggle", "method": "net.toggle", "desc": "切换网络脚本 {on}（非提权执行；需管理员时由脚本明确报错）" }
+  ],
+  "commands": [
+    { "name": "/workmode", "desc": "一键工作模式脚本", "method": "workmode" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "load_mode": "always",
+  "limits": {
+    "request_timeout_ms": 30000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

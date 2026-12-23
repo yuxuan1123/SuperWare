@@ -50,6 +50,7 @@ func run(args []string) int {
 		fmt.Fprintln(w, "      octctl pack-all <plugins-root> [--out-dir build/dist] [--json]")
 		fmt.Fprintln(w, "      octctl graph <plugins-root> [--mermaid] [--path from,to]")
 		fmt.Fprintln(w, "      octctl migrate <1.0-plugin-dir> [-o <输出目录>] [--kind app|tool|overlay] [--force] [--json]")
+		fmt.Fprintln(w, "      octctl secret set|list|rm ...   §13.3 本地密钥库管理")
 		fmt.Fprintln(w, "      octctl <子命令> --help  查看子命令用法")
 		fmt.Fprintln(w)
 		fs.PrintDefaults()
@@ -83,6 +84,8 @@ func run(args []string) int {
 		return runGraph(fs.Args()[1:])
 	case "migrate":
 		return runMigrate(fs.Args()[1:])
+	case "secret":
+		return runSecret(fs.Args()[1:])
 	case "help":
 		fs.Usage()
 		return 0
