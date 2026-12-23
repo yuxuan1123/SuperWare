@@ -421,7 +421,7 @@
 
 | 命令 | 覆盖 | 频率 |
 |---|---|---|
-| `just build` | vet + compile + `go test -race ./...`（含全量 harness） | 每段 |
+| `just build` | vet + compile + `go test -race` 全包（2026-12-23 起排除 `./test/harness`，harness 由 e2e contract 非 race 全量承担） | 每段 |
 | `just validate-all` | 三正例路径（禁用无路径 `octctl validate --release`，那是 0 文件假绿） | 每段 |
 | `just sdk-check` | SDK 三端对齐 | 段 A/B/C/D–G 涉及 SDK 时 |
 | `just ui-check` | 行数/色值/CSP/token/生成一致性 | 每段 |
@@ -445,3 +445,20 @@
 | 停点 4 | 段 D 完成 | 插件迁移用例密度（≥2 是否够）与 e2e 冒烟口径 |
 | 停点 5 | 段 G 完成 | 真实推理复验结论（本机能否覆盖，哪些挂全机器） |
 | 停点 6 | 段 H 收口 | M5 验收签字 |
+
+---
+
+## 12. CI 收敛回填（2026-12-23）
+
+- **commit**：`90243ba ci: 收敛触发面与去重（不降判据）`；文档回填 `41bf22b`。
+- **改动**：① `release.yml` 去 `pull_request`、push main 加 paths 白名单、保留 `workflow_dispatch`；② `build.yml`/`e2e.yml` 触发加 paths 白名单（docs-only 不触发，gen 零漂移由 review 兜底）；③ `justfile test` 的 race 排除 `./test/harness`（显式包集合 `./examples/... ./kernel/... ./plugins/... ./sdk/... ./tools/...`），`build.yml` 加守卫步骤断言除 `superware/test/harness` 外无包逃逸 race；④ verify job 预构建 `build/bin/octctl.exe`（负例循环/告警 fixtures 不再 `go run`）+ 新增 `build/plugins/*` 全量发布校验（21 插件 0 error 0 warning）。
+- **同 commit 5 job 时长对比**（墙钟）：
+  - build：200s → **148s**（race step 178s → 105s）
+  - verify：92s → **107s**（新增 octctl 构建 9s + 全量插件校验 1s；负例循环 3s → 1s；相对 `0261d19` 的 115s 为 107s）
+  - contract：230s → **292s**（contract 步骤未改；harness 129s → 180s、dev-build 32s → 39s，runner 波动；**未再挂起**）
+  - ui：60s → **57s**
+  - release：311s → **368s**（installer 214s → 249s 波动；PR 不再触发）
+- **run 链接**：build [51290431503](https://github.com/yuxuan1123/SuperWare/actions/runs/51290431503) success / e2e [51290431485](https://github.com/yuxuan1123/SuperWare/actions/runs/51290431485) success（verify/contract/ui 全 success）/ release [51290431508](https://github.com/yuxuan1123/SuperWare/actions/runs/51290431508) success。
+- **触发面验证**：`41bf22b`（docs-only）实测 0 run 触发（基线 `78e9813` docs-only 触发 5 job ≈14.9 runner-min）。
+- **e2e #41 挂起定性**：`0261d19` contract job 挂起 >8h（日志 BlobNotFound、普通 cancel 无效、force-cancel 生效）→ 同 harness 在 `90243ba` contract 292s success + 本机 279.856s PASS → runner 侧瞬时挂起，非段 E 回归（PROBLEMS 已登记）。
+- **P1 评估**：mingw64 探测已在托管 runner 命中 `C://msys64//mingw64//bin`（step 1s，无 choco）；pnpm store 缓存 / contract 拆并行 / dev-build 产物缓存未做（收益小或陈旧产物风险）。
