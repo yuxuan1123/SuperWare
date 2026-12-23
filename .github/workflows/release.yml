@@ -4,13 +4,27 @@
 #     nsis + portable）→ artifact 上传（**不自动发 release**，发版与签名 deferral 由人工裁决）。
 #   - 未签名：安装器未签名，Windows SmartScreen 可能提示（签名 deferral，见 docs/SPEC-OCTX.md §11）。
 # 运行于 GitHub 托管 windows-latest（缓存走 runner 默认 + GITHUB cache；见 PROBLEMS 托管化条目）。
+# 2026-12-23 CI 收敛（commit「ci: 收敛触发面与去重（不降判据）」）：
+#   - 去掉 pull_request 触发（PR 不打包，安装器仅 main 产出）；
+#   - push main 加 paths 白名单（只在与打包产物相关的路径变更时触发）；
+#   - 保留 workflow_dispatch（手动可跑全量打包）。
 name: release
 
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+    paths:
+      - 'ui/**'
+      - 'kernel/**'
+      - 'resources/**'
+      - 'plugins/**'
+      - 'examples/**'
+      - 'sdk/**'
+      - 'tools/**'
+      - 'justfile'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 concurrency:

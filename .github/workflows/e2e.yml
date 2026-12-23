@@ -5,13 +5,44 @@
 # 2026-12-03 起运行于 GitHub 托管 windows-latest（原自托管 runner，见 docs/PROBLEMS.md）。
 # 托管 runner 无持久工作区：verify/contract 必须先 just dev-build（build/plugins/ 产物
 # 是 validate-all 与 harness 的隐式前置，自托管时代被持久工作区掩盖）。
+# 2026-12-23 CI 收敛（commit「ci: 收敛触发面与去重（不降判据）」）：
+#   - 触发面加 paths 白名单：docs-only / 纯文档提交不触发（docs 的 gen 零漂移由 review 兜底）。
+#   - verify job：负例循环改用预构建 octctl.exe（不再 20+ 次 go run）；新增 build/plugins/* 全量发布校验。
 name: e2e
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'kernel/**'
+      - 'plugins/**'
+      - 'examples/**'
+      - 'sdk/**'
+      - 'tools/**'
+      - 'test/**'
+      - 'schema/**'
+      - 'resources/**'
+      - 'ui/**'
+      - 'justfile'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/**'
   pull_request:
     branches: [main]
+    paths:
+      - 'kernel/**'
+      - 'plugins/**'
+      - 'examples/**'
+      - 'sdk/**'
+      - 'tools/**'
+      - 'test/**'
+      - 'schema/**'
+      - 'resources/**'
+      - 'ui/**'
+      - 'justfile'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -41,9 +72,35 @@ jobs:
       - name: Dev-build plugins
         run: just dev-build
 
+      # 预构建 octctl.exe：后续负例循环/告警 fixtures/全量插件校验统一调二进制，
+      # 不再 20+ 次 `go run`（每次 go run 都要重新解析+链接，CI 上纯浪费）。
+      - name: Build octctl binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build\bin | Out-Null
+          go build -o build\bin\octctl.exe ./kernel/cmd/octctl
+
       # 校验器全量：3 正例（dev-build 产物 + 源目录）+ 负例 fixtures 逐项
       - name: Validate examples (release rules)
         run: just validate-all
+
+      # 全量插件发布校验：dev-build 产出的每个 build/plugins/<id> 逐目录过 --release
+      # （覆盖 18 个新插件 entry 存在性；validate-all 只覆盖 3 个正例）。
+      - name: Validate all built plugins (release rules)
+        shell: pwsh
+        run: |
+          $fail = 0
+          $dirs = Get-ChildItem build\plugins -Directory
+          if ($dirs.Count -eq 0) { throw "build/plugins empty after dev-build" }
+          foreach ($d in $dirs) {
+            $out = & build\bin\octctl.exe validate $d.FullName --release 2>&1
+            $ec = $LASTEXITCODE
+            Write-Host ("plugin={0} exit={1} | {2}" -f $d.Name, $ec, ($out | Select-Object -Last 1))
+            if ($ec -ne 0) { $fail++ }
+          }
+          Write-Host "validated plugins: $($dirs.Count)"
+          if ($fail -gt 0) { exit 1 }
+          exit 0
 
       - name: Validate negative fixtures (each must exit 1)
         shell: pwsh
@@ -58,7 +115,7 @@ jobs:
           Get-ChildItem test\fixtures\manifest-negative -Directory |
             Where-Object { $_.Name -notin @('busy-undeclared', 'credential-suspect') } |
             ForEach-Object {
-              go run ./kernel/cmd/octctl validate $_.FullName --release *> $null
+              & build\bin\octctl.exe validate $_.FullName --release *> $null
               $ec = $LASTEXITCODE
               Write-Host "fixture=$($_.Name) exit=$ec"
               if ($ec -ne 1) { Write-Error "负例未触发校验失败: $($_.Name)"; $fail++ }
@@ -70,8 +127,8 @@ jobs:
       - name: Warning-level fixtures (exit 0 with WARN)
         shell: pwsh
         run: |
-          go run ./kernel/cmd/octctl validate test\fixtures\manifest-negative\busy-undeclared\manifest.json --release
-          go run ./kernel/cmd/octctl validate test\fixtures\manifest-negative\credential-suspect\manifest.json --release
+          & build\bin\octctl.exe validate test\fixtures\manifest-negative\busy-undeclared\manifest.json --release
+          & build\bin\octctl.exe validate test\fixtures\manifest-negative\credential-suspect\manifest.json --release
           # 显式 exit 0：同上，防 runner 尾部 LASTEXITCODE 追加行为干扰。
           exit 0
 

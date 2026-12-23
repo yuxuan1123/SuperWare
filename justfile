@@ -54,8 +54,11 @@ vet:
 compile:
     go build ./...
 
+# race 测试排除 test/harness：harness 是集成用例（真实 octd/插件进程 + WS RPC），
+# 由 e2e contract job 的 `just test-contract`（非 race）全量承担；build job 只做
+# 包级 race。新增顶层 Go 包须加进下列包集合（build.yml 有守卫步骤防逃逸）。
 test:
-    go test -race ./...
+    go test -race ./examples/... ./kernel/... ./plugins/... ./sdk/... ./tools/...
 
 # 格式化全部 Go 源码
 fmt:

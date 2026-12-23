@@ -1,13 +1,44 @@
 # build：全量构建门禁（设计文档 §4.4「任一红块阻断合并」三阶段之第 1 阶段）
 # 2026-12-03 起运行于 GitHub 托管 windows-latest（原自托管 runner，见 docs/PROBLEMS.md）。
 # 注意：go test -race 在 Windows 需要 cgo（gcc/mingw），由 Ensure mingw64 步骤保障。
+# 2026-12-23 CI 收敛（commit「ci: 收敛触发面与去重（不降判据）」）：
+#   - 触发面加 paths 白名单：docs-only / 纯文档提交不再跑 5 个 job（docs 的 gen 零漂移由 review 兜底）。
+#   - race 测试排除 ./test/harness（集成用例由 e2e contract job 非 race 全量承担），判据一个不删。
 name: build
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'kernel/**'
+      - 'plugins/**'
+      - 'examples/**'
+      - 'sdk/**'
+      - 'tools/**'
+      - 'test/**'
+      - 'schema/**'
+      - 'resources/**'
+      - 'ui/**'
+      - 'justfile'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/**'
   pull_request:
     branches: [main]
+    paths:
+      - 'kernel/**'
+      - 'plugins/**'
+      - 'examples/**'
+      - 'sdk/**'
+      - 'tools/**'
+      - 'test/**'
+      - 'schema/**'
+      - 'resources/**'
+      - 'ui/**'
+      - 'justfile'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -48,6 +79,18 @@ jobs:
           if (-not (Test-Path (Join-Path $hit "gcc.exe"))) { throw "mingw64 gcc not found" }
           Add-Content -Path $env:GITHUB_PATH -Value $hit
           gcc --version | Select-Object -First 1
+
+      # 判据守卫：just test 的 race 包集合为 examples/kernel/plugins/sdk/tools，
+      # 仅排除 test/harness（由 e2e contract 非 race 全量承担）。新增顶层 Go 包若不在
+      # 该集合内会静默逃逸 race —— 此步骤把逃逸拦成红。
+      - name: Assert race package coverage (only test/harness excluded)
+        shell: pwsh
+        run: |
+          $leak = go list ./... | Where-Object {
+            $_ -notmatch '^superware/(examples|kernel|plugins|sdk|tools)(/|$)' -and $_ -ne 'superware/test/harness'
+          }
+          if ($leak) { throw "race test recipe misses package(s): $($leak -join ', ')" }
+          Write-Host "race coverage: all non-harness packages covered"
 
       # 失败摘要以 annotation 暴露：check-run annotations 匿名可读（job 日志下载需权限），
       # 无日志权限时也能定位失败用例/断言行。
