@@ -168,6 +168,8 @@
   ③ octx harness 用例依赖 `build/plugins` 预产物（build job 无 dev-build → 改读 harness TestMain 自建 `goExe`）。
 - 定位手段（`ea07cb6`）：job 日志下载需仓库权限，改为 build/contract 步骤把 go test 失败行以 `::error::` 输出（check-run annotations 匿名可读）；重定向用 `cmd.exe` 原生文件重定向（shell 管道会被残留孙进程写端挂死）。
 
+**停点 3 验收裁决：通过（2026-12-23）**——安装器形态认可（nsis per-user、`oneClick:false`、可选安装目录 + portable；产物 `SuperWare-Setup-<ver>.exe` / `SuperWare-Portable-<ver>.exe`；`executableName=OctPluginsHost` 合 §15.1）；签名 deferral 认可（`signAndEditExecutable:false`、不配 `CSC_LINK`、CI 无新增 secrets；未签名已明示于 README + SPEC §11.1；签名启用与发版留段 H/发版时人工裁决）；包内核查接受（asar 6 个生产依赖包、devDep 0、`.map` 0；extraResources 三源齐；`resources/oct-frame.js` 与 sdk 单源一致；打包态握手 10 插件可见）。保留意见（不阻塞，仅记录）：asar 内 `package.json` 带 `devDependencies` 字段（仅元数据、无模块）；本机 `just dist` 需先清 `build/dist/host` 属沙箱 safe-delete 环境问题，CI 无此问题。
+
 ---
 ## 3. 段 B：electron-builder 流水线
 
@@ -245,6 +247,8 @@
 | release | package（`just dev-build` → `pack-all` → `pnpm install` → `just dist` → 断言 → upload） | **success** | 5m29s（run 5m32s） | https://github.com/yuxuan1123/SuperWare/actions/runs/50948192746 |
 
 - 段 C 一次全绿（build/e2e/release 均 success，无新增红项）；本机验证与 CI 一致。
+
+**段 C 验收裁决：通过（2026-12-23）**——验收方独立实测 HEAD `5ca1f46`：`go build ./...`、`go test ./kernel/cmd/octctl`（1.17s）、行数（main.go 148 <200、各 `cmd_*.go` 均 <500）、`octctl init demo` → `validate --release` PASS、七子命令 `--help` exit 0、`just gen` 零漂移、`kernelpurity` 85 文件 0 违规、`ui-check` 7/7、`validate-all` 3 文件 0/0、CI 三 run 均过；`migrate` 只写 `-o` 输出目录（不写 1.0 源）已读码确认；28/28 真实 1.0 插件覆盖超过判据（≥2）。待办（不阻塞段 D，必须落）：① `octctl init` 的 SDK 副本靠仓库根（或 `OCT_SDK_DIR`）定位，脱离仓库（打包后的 `octctl.exe`）会报「未找到仓库根」→ 段 H 的 README/PLUGIN-DEV 写明「`octctl init` 需在仓库内或设 `OCT_SDK_DIR`」，`docs/PROBLEMS.md` 登记 deferral（段 H 前评估是否 `go:embed` sdk 进 octctl）；② `octctl dev --watch` 重装依赖 `removeAllRetry`，若插件进程仍在退出窗口内撞锁偶发失败，按消抖（等终态）处理，不得 SKIP/吞错（观察项，出现即修）。
 
 ---
 
