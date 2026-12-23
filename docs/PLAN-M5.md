@@ -295,6 +295,7 @@
   - `just test-perms` PASS（含 `TestPluginPermsHonest`）；`just kernelpurity` PASS（85 文件 0 违规）；`just ui-check` 7/7；`just gen` 零漂移；
   - 冒烟（`build/kernel/octd.exe --root build`）：6 插件全部登记（browser/screenlock 握手成功、无插件专属启动 warn；既有 models 显存探测 warn 属 rapidocr/translate 预存）；6 个 `/plugin/<id>/ui/index.html` 均 200，`mdeditor` 的 `monaco.js` 200（3,525,052 字节）。
 - **状态**：段 D 完成，停点 4 待验收方裁决（插件用例密度 ≥2 是否够 + e2e 冒烟口径；真机 Electron 面板侧栏/面板开启未做 GUI 实测，仅做 build-root octd 登记 + UI 静态资源 200 冒烟）。
+- **停点 4 裁决（2026-12-23）：通过**。验收方独立实测 HEAD `0261d19`：`go build ./...` 过、`just dev-build` 产出 21 个插件目录；段 D 六插件 + 段 E 五插件 harness 22 用例全 PASS（213.7s）；六插件 `manifest.json --release` 全 PASS；`just test-perms`（含 `TestPluginPermsHonest`）PASS；`just kernelpurity` PASS（90 文件 0 违规）；`just ui-check` 7/7；`just gen` 零漂移。裁决口径（以后各段沿用）：① 用例密度每插件 ≥2（正例 + 负例/边界）为下限，不再加码；② e2e 冒烟以 harness 端到端（真实 octd + 真实插件进程 + WS RPC）为准，Electron GUI（侧栏可见/面板开/透明置顶窗/选区回传/取色钩子/锁屏窗）列为本机人工冒烟清单，段 H 收口前一次性补做并记入 ACCEPTANCE-M5，起不来的登记未验项 + 原因；③ validate 口径 = `plugins/<id>/manifest.json --release`（schema/发布规则）+ `build/plugins/<id>`（entry 存在），源目录直接 validate 报 entry 缺失为预期，CI verify 已加全量 `build/plugins/*` 校验。
 
 ---
 
@@ -343,6 +344,7 @@
   - `TestColdStartP50` 口径：空 root 采样，不受 `home`/`seat-query` 的 `load_mode=always` 影响（判据 3 满足，全量 harness 内 PASS）；
   - 冒烟（`build/kernel/octd.exe --root build`）：`home`/`seat-query` spawn + 握手成功（running），`colorpicker`/`colorpicker_overlay`/`translate_overlay` 登记为 lazy（registered），无段 E 插件启动 warn；5 个 `/plugin/<id>/ui/*` 均 200。
 - **状态**：段 E 完成，待验收方裁决（内核 gate 扩展追认 + 用例密度 + 真机 GUI 冒烟口径；透明置顶窗/选区回传/取色钩子未做真机 GUI 实测，仅 build-root octd 登记 + UI 资源 200 冒烟 + 状态机/协议用例）。
+- **段 E 裁决（2026-12-23）：通过（含文档外扩展追认）**。验收方独立实测同停点 4（HEAD `0261d19`）：§13.3 密钥库（`secrets.Store`，DPAPI 加密、0600、按 `pluginId` 分桶、每次读盘最新）追认；`octctl secret set/list/rm` 追认（`set` 走 stdin 避免进历史、`list` 只列键名）。文档外扩展追认（`docs/PROBLEMS.md` 保留原文并补追认）：① `gate.net_request.useSecret` → `Authorization: Bearer <secret>`，缺凭据 `-32004` 不崩不伪造；② `gate.execute_command`/`gate.spawn` 的 `command`/`args` 支持 `{{secret:KEY}}` 内核代填 + 可选 `cwd`。追认约束：占位符只允许出现在 `command`/`args`（与 `net_request.useSecret`），不得扩展到任意字段；缺凭据必须 `-32004` 且不启动进程；审计只落键名不落明文；明文不得进日志/错误信息。deferral 认可：非 Windows `plain` 降级（仅开发/测试）；宿主设置面板凭据入口未做（段 H 文档写明限制并评估）。
 
 ---
 
