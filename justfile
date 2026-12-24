@@ -171,6 +171,27 @@ dev-build:
     copy plugins\seat-query\_xlsx_to_json.py build\plugins\seat-query\_xlsx_to_json.py /Y
     if exist build\plugins\seat-query\ui rmdir /s /q build\plugins\seat-query\ui
     xcopy plugins\seat-query\ui build\plugins\seat-query\ui /E /I /Y >NUL
+    rem ---- M5 段 F：插件 batch 3（napi_rs_tool / proxy / sync / oim）----
+    if not exist build\plugins\napi_rs_tool mkdir build\plugins\napi_rs_tool
+    copy plugins\napi_rs_tool\manifest.json build\plugins\napi_rs_tool\manifest.json /Y
+    copy plugins\napi_rs_tool\main.js build\plugins\napi_rs_tool\main.js /Y
+    if exist build\plugins\napi_rs_tool\oct-sdk rmdir /s /q build\plugins\napi_rs_tool\oct-sdk
+    xcopy sdk\node\oct-sdk build\plugins\napi_rs_tool\oct-sdk /E /I /Y >NUL
+    if not exist build\plugins\proxy mkdir build\plugins\proxy
+    go build -o build/plugins/proxy/proxy.exe ./plugins/proxy
+    copy plugins\proxy\manifest.json build\plugins\proxy\manifest.json /Y
+    if exist build\plugins\proxy\ui rmdir /s /q build\plugins\proxy\ui
+    xcopy plugins\proxy\ui build\plugins\proxy\ui /E /I /Y >NUL
+    if not exist build\plugins\sync mkdir build\plugins\sync
+    go build -o build/plugins/sync/sync.exe ./plugins/sync
+    copy plugins\sync\manifest.json build\plugins\sync\manifest.json /Y
+    if exist build\plugins\sync\ui rmdir /s /q build\plugins\sync\ui
+    xcopy plugins\sync\ui build\plugins\sync\ui /E /I /Y >NUL
+    if not exist build\plugins\oim mkdir build\plugins\oim
+    go build -o build/plugins/oim/oim.exe ./plugins/oim
+    copy plugins\oim\manifest.json build\plugins\oim\manifest.json /Y
+    if exist build\plugins\oim\ui rmdir /s /q build\plugins\oim\ui
+    xcopy plugins\oim\ui build\plugins\oim\ui /E /I /Y >NUL
 
 # 打包插件分发包 .octx（M5 段 A，裁决 2/6；格式见 docs/SPEC-OCTX.md）：
 # 打包源 = dev-build 产出的 build/plugins/<id>（含预编译 .exe 与 nativeLibs）；

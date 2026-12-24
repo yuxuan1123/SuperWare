@@ -86,6 +86,13 @@ func TestMain(m *testing.M) {
 	homeExe = filepath.Join(tmp, "home.exe")
 	colorpickerExe = filepath.Join(tmp, "colorpicker.exe")
 	seatQueryExe = filepath.Join(tmp, "seat-query.exe")
+	// M5 F 段：插件 batch 3（proxy/sync/oim；napi_rs_tool 为 Node 源码复制）
+	// + 进程替身（faketool 编译成 reg.exe / mihomo.exe 两角色）。
+	proxyExe = filepath.Join(tmp, "proxy.exe")
+	syncExe = filepath.Join(tmp, "sync.exe")
+	oimExe = filepath.Join(tmp, "oim.exe")
+	fakeRegExe = filepath.Join(tmp, "fakereg.exe")
+	fakeMihomoExe = filepath.Join(tmp, "mihomo.exe")
 	build := func(out, pkg string) {
 		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = repoRoot
@@ -121,6 +128,11 @@ func TestMain(m *testing.M) {
 	build(homeExe, "./plugins/home")
 	build(colorpickerExe, "./plugins/colorpicker")
 	build(seatQueryExe, "./plugins/seat-query")
+	build(proxyExe, "./plugins/proxy")
+	build(syncExe, "./plugins/sync")
+	build(oimExe, "./plugins/oim")
+	build(fakeRegExe, "./examples/faketool")
+	build(fakeMihomoExe, "./examples/faketool")
 	os.Exit(m.Run())
 }
 

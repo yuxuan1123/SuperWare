@@ -41,9 +41,10 @@ var jsPyGateRe = regexp.MustCompile(`gate\.([A-Za-z_]+)\s*\(`)
 func gateMethodPerm(name string) (string, bool) {
 	n := strings.ToLower(name)
 	switch n {
-	case "readfile", "readfilebytes", "fileexists", "read_file", "read_file_bytes", "file_exists":
+	case "readfile", "readfilebytes", "fileexists", "read_file", "read_file_bytes", "file_exists",
+		"file_read", "file_read_bytes":
 		return PermFileRead, true
-	case "writefile", "writefilebytes", "write_file", "write_file_bytes":
+	case "writefile", "writefilebytes", "write_file", "write_file_bytes", "file_write":
 		return PermFileWrite, true
 	case "exec", "execute_command":
 		return PermExecuteCommand, true

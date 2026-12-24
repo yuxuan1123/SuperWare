@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 2,
+  "id": "oim",
+  "name": "OCT 输入法",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "oim.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["oim", "ime", "m5"],
+  "permissions": [],
+  "net": false,
+  "functions": [
+    { "name": "oim.state", "method": "state", "desc": "输入法桥状态：broker 地址/连接态/最近错误/上行事件计数（不回显任何凭据）" },
+    { "name": "oim.connect", "method": "connect", "desc": "连接 oimd broker {addr?}（仅回环 127.0.0.1，TCP JSON-lines 双向桥）" },
+    { "name": "oim.disconnect", "method": "disconnect", "desc": "断开 broker 连接" },
+    { "name": "oim.engine.status", "method": "engine.status", "desc": "查询 broker 引擎状态（librime 引擎/schema 语义，经 mock broker 承载）" },
+    { "name": "oim.candidates", "method": "candidates", "desc": "候选词查询 {input}（下行 RPC → broker）" },
+    { "name": "oim.commit", "method": "commit", "desc": "上屏提交 {text}（下行 RPC → broker）" },
+    { "name": "oim.lexicon.list", "method": "lexicon.list", "desc": "词库查询 {keyword?, limit?}" },
+    { "name": "oim.lexicon.add", "method": "lexicon.add", "desc": "添加词条 {word, code?, weight?}" },
+    { "name": "oim.lexicon.remove", "method": "lexicon.remove", "desc": "删除词条 {word}" },
+    { "name": "oim.lexicon.import", "method": "lexicon.import", "desc": "批量导入词库 {entries: [{word, code?, weight?}]}" },
+    { "name": "oim.deploy", "method": "deploy", "desc": "热键部署/重新部署 {hotkeys?}" },
+    { "name": "oim.hotkey.set", "method": "hotkey.set", "desc": "设置输入法热键 {key, combo}" },
+    { "name": "oim.clipboard.bridge", "method": "clipboard.bridge", "desc": "剪贴板桥 {enabled? | text?}（宿主剪贴板 → 输入法）" },
+    { "name": "oim.history.list", "method": "history.list", "desc": "上屏词历史 {limit?}" },
+    { "name": "oim.history.clear", "method": "history.clear", "desc": "清空上屏词历史" },
+    { "name": "oim.events", "method": "events", "desc": "最近收到的 broker 上行事件（已同步广播为 oim.event 插件事件）" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "brokerAddr": {
+        "type": "string",
+        "title": "oimd broker 地址（仅回环）",
+        "default": "127.0.0.1:17800"
+      }
+    }
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 15000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

@@ -254,6 +254,13 @@ func (g *Gate) Granted(pluginID string) []string {
 	return append([]string(nil), g.grants[pluginID]...)
 }
 
+// Declared 返回插件 manifest 声明权限位（§13.2；perms.list 用，M5 段 F）。
+func (g *Gate) Declared(pluginID string) []string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return append([]string(nil), g.declared[pluginID]...)
+}
+
 // Has 判断插件是否持有授权（§13.2；不含声明校验）。
 func (g *Gate) Has(pluginID, perm string) bool {
 	g.mu.RLock()

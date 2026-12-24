@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>代理控制台 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">代理控制台</h2>
+    <span class="tag tag-off" id="stateTag">离线</span>
+  </div>
+
+  <div class="card">
+    <p class="field-hint" id="summary">加载中…</p>
+    <p class="field-hint" id="err" style="color:var(--cinnabar)"></p>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button type="button" class="btn btn-ghost" id="sysOn">开启系统代理</button>
+      <button type="button" class="btn btn-ghost" id="sysOff">关闭系统代理</button>
+      <button type="button" class="btn btn-ghost" id="sysStatus">查询系统代理</button>
+    </div>
+    <p class="field-hint" id="sysMsg"></p>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <select class="field-input" id="mode" style="flex:1">
+        <option value="rule">Rule</option>
+        <option value="global">Global</option>
+        <option value="direct">Direct</option>
+      </select>
+      <button type="button" class="btn btn-primary" id="applyMode">切换模式</button>
+    </div>
+    <p class="field-hint">联网操作需显式选择 online profile（离线默认）。</p>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <label class="field-label">策略组</label>
+      <button type="button" class="btn btn-ghost" id="loadGroups">刷新策略组</button>
+    </div>
+    <ul id="groups" style="list-style:none;padding:0;margin:8px 0 0"></ul>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

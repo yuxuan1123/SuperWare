@@ -134,7 +134,12 @@ func checkFile(rel, abs string, ids map[string]bool) ([]violation, error) {
 
 	var out []violation
 	ast.Inspect(f, func(n ast.Node) bool {
-		lit, ok := n.(*ast.BasicLit)
+		// import 路径不是插件身份字面量：跳过整个 ImportSpec（否则插件 id "sync"
+	// 会与 Go 标准库 import "sync" 冲突，产生 KP001 误报）。
+	if _, ok := n.(*ast.ImportSpec); ok {
+		return false
+	}
+	lit, ok := n.(*ast.BasicLit)
 		if !ok || lit.Kind != token.STRING {
 			return true
 		}

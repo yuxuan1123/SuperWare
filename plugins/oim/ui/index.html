@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OCT 输入法 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">OCT 输入法</h2>
+    <span class="tag tag-off" id="stateTag">未连接</span>
+  </div>
+
+  <div class="card">
+    <p class="field-hint" id="summary">加载中…</p>
+    <p class="field-hint" id="err" style="color:var(--cinnabar)"></p>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label class="field-label" for="input">候选词查询</label>
+      <input class="field-input" id="input" type="text" placeholder="输入编码…">
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="query">查询候选</button>
+      <button type="button" class="btn btn-ghost" id="refresh">刷新状态</button>
+    </div>
+    <ul id="cands" style="list-style:none;padding:0;margin:8px 0 0"></ul>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 2,
+  "id": "napi_rs_tool",
+  "name": "NAPI 原生模块桥",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "node",
+  "entry": "main.js",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["napi", "tool", "m5"],
+  "permissions": ["file_read", "execute_command"],
+  "functions": [
+    { "name": "napi_rs_tool.load", "method": "load", "desc": "加载 .node 原生模块 {path, id?}（file_read 读文件校验 + execute_command 运行时 ABI 探测；任意 .node 执行=高危，§13.2 审计）" },
+    { "name": "napi_rs_tool.call", "method": "call", "desc": "调用已加载模块导出的函数 {id, method, args?}" },
+    { "name": "napi_rs_tool.subscribe", "method": "subscribe", "desc": "订阅模块事件 {id, event?}（模块导出 on(event, cb) 时转发为 napi.event 插件事件）" },
+    { "name": "napi_rs_tool.unload", "method": "unload", "desc": "卸载已加载模块 {id}（清订阅与 require 缓存）" },
+    { "name": "napi_rs_tool.list", "method": "list", "desc": "列出已加载模块与订阅数" }
+  ],
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 15000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

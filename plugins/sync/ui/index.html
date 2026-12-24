@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>剪贴板同步 · SuperWare</title>
+<link rel="stylesheet" href="/res/theme/plugin.css">
+</head>
+<body>
+<div class="panel" style="min-height:100vh;box-sizing:border-box">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">剪贴板同步</h2>
+    <span class="tag tag-off" id="stateTag">声明面</span>
+  </div>
+
+  <div class="card">
+    <p class="field-hint" id="summary">加载中…</p>
+    <p class="field-hint" id="err" style="color:var(--cinnabar)"></p>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label class="field-label" for="interval">轮询间隔(ms，500-60000)</label>
+      <input class="field-input" id="interval" type="number" value="3000" min="500" max="60000">
+    </div>
+    <div class="field">
+      <label class="field-label" for="device">设备名称</label>
+      <input class="field-input" id="device" type="text" placeholder="例如：办公室主机">
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="check">校验设置</button>
+      <span class="field-hint" id="msg">同步引擎在宿主主进程运行，本插件只做声明与设置校验。</span>
+    </div>
+  </div>
+</div>
+<script src="/res/oct-frame.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

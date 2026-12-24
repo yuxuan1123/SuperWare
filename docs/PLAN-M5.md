@@ -367,6 +367,28 @@
 4. `oim` 双向通道有最小连通用例（无真实 TSF 环境时用 mock broker 承载语义，并登记未验项）；
 5. 每插件 ≥2 用例；全量 harness 绿；真机冒烟（能起则起，起不来的登记未验项 + 原因）。
 
+### 执行记录（段 F，2026-12-24）
+
+- **四插件五件套 + UI**：
+  - `napi_rs_tool`（Node，`kind=tool`，`permissions=["file_read","execute_command"]`，`load_mode=lazy`）：`load/call/subscribe/unload/list`。`load` 仅收绝对路径 `.node`，先 `gate.file_exists` + `gate.file_read` 校验 PE/ELF 魔数头，再经 `gate.execute_command` 跑 `node -p process.versions.modules` 做 NODE_MODULE_VERSION 探测（ABI 不符拒绝加载），最后 `require` 加载；`call` 调导出函数（未导出方法 `-32602`）；`subscribe` 仅在模块导出 `on` 时转发 `napi.event`；`unload` 清 require 缓存（未知模块 `-32004`）；`list` 返回已载模块与订阅数。**权限面如实声明**（任意 `.node` 执行 = 高危），未新增私有通道/权限位/gate；内核 `-32005` 权限拒绝原样透传（不包装成 `-32004`）。
+  - `proxy`（Go，`kind=app`，`permissions=["network","execute_command","file_write"]`，`net=false`）：13 个函数（`state/config.get/config.save/groups/select/delay/mode/rules/sysproxy.on/off/status/mihomo.ensure/version`）。网络面显式：顶层 `net=false`，`profiles.default.net=false`（离线默认）、`profiles.online.net=true,optional=true`；离线调用联网/执行操作回 `-32005/E_PERMISSION_DENIED`（与 `media-convert` m3u8 同口径），须显式传 `profile="online"`。控制器请求走 `gate.net_request` + `useSecret`（内核代签 `Authorization: Bearer`，缺凭据 `-32004` 且提示 `octctl secret set`）；配置 `OCT_PLUGIN_DATA/proxy.json` 只存**密钥库键名**（`controllerSecretKey/nodeSecretKey`），拒绝明文凭据字段、非 http(s) controller、非法键名（`-32602`），源码/配置零明文、明文不进日志；系统代理开关走 `gate.execute_command`（默认 `reg.exe`，`sysproxyTool` 可显式配置候选）；`mihomo.ensure` 走 `gate.net_request` 4MB `Range` 分块 + `gate.file_write` 追加落盘 + sha256 校验，`mihomo.version` 经 `gate.execute_command` 执行 `-v`。
+  - `sync`（Go，`kind=app`，`permissions=[]`，`net=false`）：仅声明与设置面，3 个函数 `state/validate/events`；`state` 声明引擎归属宿主主进程（`host:clipboard-sync` / `ui/src/main/clipboard-sync.ts`，间隔键 `clipboardSyncMs`，事件 `clipboard.changed`，`permissions=[]`、`escapeChannels=[]`）；`validate` 规范化并校验 `enabled/intervalMs(500–60000)/deviceName(≤64)/maxTextBytes(≥1)/includeImages`，越界/非法类型/未知字段 `-32602`；源码无 `gate.*`、无 `os/exec`、无 socket/net/http、不落盘用户数据。宿主引擎 `ui/src/main/clipboard-sync.ts` 与 `index.ts` 接线未改动（边界由静态用例锁定）。
+  - `oim`（Go，`kind=app`，`permissions=[]`，`net=false`）：16 个函数（`state/connect/disconnect/engine.status/candidates/commit/lexicon.{list,add,remove,import}/deploy/hotkey.set/clipboard.bridge/history.{list,clear}/events`）；仅允许回环地址（`127.0.0.1/localhost/::1`，非回环 `-32602`）；下行 JSON-lines RPC（id 关联 + 超时），上行 broker 事件入环形缓冲并经 `ch.Emit("oim.event")` 广播；broker 不在线/断开明确 `-32004` 且插件不崩、`state.lastError` 记录；`disconnect` 不 close 通道（非阻塞写断开错误，避免 send-on-closed 竞态）。TSF DLL ⇄ `oimd` broker(librime) 真实链路未验（见下）。
+- **内核接线补齐（按既有 schema 声明，非新增通道）**：
+  - `schema/rpc.schema.json` / `docs/REFERENCE.md` 早已声明 `perms.list / perms.audit / perms.authorize / perms.revoke`，但 `kernel/internal/ipc/server.go` 路由缺失（-32601）。本轮补齐：`perms.Gate.Declared()`、`kernel/internal/lifecycle/perms_panels.go`（`PermsList/PermsAudit/PermsAuthorize/PermsRevoke`）、`kernel/internal/ipc/server_perms.go`（`routePerms`）+ `server.go` case 转发。未新增权限位/新 gate/私有通道；`docs/PROBLEMS.md` 登记待验收方确认。
+- **SDK 修复**：`sdk/node/oct-sdk/index.js` 的 `GateClient.exec(argv, timeoutMs)` 旧实现发 `{argv}`，与内核 `gate.execute_command` 期望的 `{command,args,timeout_ms}` 不匹配；改为 `{command: argv[0], args: argv.slice(1), timeout_ms}`（空 argv `-32602/E_INVALID_PARAMS`），与 Go/Python SDK 对齐。
+- **构建与 harness**：`justfile dev-build` 补段 F 四插件；`test/harness/harness.go` + `harness_test.go` 增 `proxyExe/syncExe/oimExe/fakeRegExe/fakeMihomoExe` 构建（`examples/faketool` 同源按 exe 名扮演 `fakereg`（reg 替身）与 `mihomo`（`-v` 打印 mock 版本））；新增 `test/harness/batch3_cases_test.go` 8 用例（`TestNapiRsToolPermsAudit` / `TestNapiRsToolLifecycle` / `TestProxyOfflineAndController` / `TestProxySysproxyAndMihomo` / `TestSyncDeclarationValidate` / `TestSyncBoundaryStatic` / `TestOimMockBrokerBidirectional` / `TestOimBrokerDown`）。`napi_rs_tool` 用 mingw gcc + dlltool 针对 `node.exe` 导出表编译最小 N-API `.node` 夹具（不依赖第三方 napi-rs 构建）。
+- **静态门禁修正（检查工具识别缺口，非削弱规则）**：
+  - `kernel/internal/perms/plugin_perm_test.go`：`gateMethodPerm` 缺协议方法名字面量 `gate.file_read / gate.file_write` 映射（`CallKernel("gate.file_write")` 形态未被计入）→ 补 `file_read / file_read_bytes / file_write`；`proxy` 声明 `file_write` 与 `mihomo.ensure` 实际调用一致。
+  - `tools/kernelpurity/main.go`：KP001 扫描跳过 `ast.ImportSpec`（import 路径不是插件身份字面量；否则新插件 id `sync` 与 Go 标准库 `import "sync"` 冲突产生 22 处误报）；KP001 对真实插件 id 字面量规则不变。
+- **实现期修复**：① `napi_rs_tool` `probeAbi()` catch 把内核 `-32005` 包装成 `-32004` → 对 `oct.SDKError` 原样透传；② 安全策略程序黑名单拦截名为 `reg.exe` 的进程（含测试替身）→ 替身改名 `fakereg.exe` + `proxy` 增 `sysproxyTool` 显式配置项，测试经 `gate.execute_command` 调替身，不触碰真实注册表；③ `oim` `disconnect` close 通道与读循环竞态 → 非阻塞写错误响应。
+- **验证**：
+  - `octctl validate plugins/<id>/manifest.json --release` 与 `build/plugins/<id> --release`：4/4 PASS（0 error 0 warning）；`build/plugins/*` 全量 25 目录 release 校验 0 fail；
+  - `just test-perms` PASS；`just kernelpurity` PASS（92 文件 0 违规）；`just sdk-check` PASS；`just ui-check` 7/7 绿；`just gen` 零漂移；`just validate-all` PASS；
+  - 段 F harness 8 用例全 PASS（`TestNapiRsToolPermsAudit` 14.14s、`TestProxySysproxyAndMihomo` 24.61s 单跑复证）；全量 `go test ./test/harness -count=1`：除 `TestColdStartP50` 外全 PASS（含 `TestDocConvertFlow`）。`TestColdStartP50` 本机失败为**机器态**：同机一个仅 `fmt.Println("ok")` 的空 Go 程序启动即需 ~215ms（Defender/进程创建开销），octd 启动 ~350ms（其中自身初始化 ~130ms），样本 296–337ms 远超 100ms 预算；非段 F 回归（段 F 未触碰 octd 启动路径），待 CI contract job 复验。
+- **真机冒烟**：`build/kernel/octd.exe --root build` 可起；4 插件 `validate` + harness 真实 octd/WS/插件进程链路覆盖；真机依赖未验项见 `docs/PROBLEMS.md`（`oim` 真实 TSF/librime、`proxy` 真实 Mihomo/真实注册表、`napi_rs_tool` 业务 `.node`、Electron GUI 面板归段 H 人工清单）。
+- **状态**：段 F 完成，待验收方裁决（`perms.*` 路由按既有声明补齐是否需追认 + 真机依赖未验项口径）。
+
 ---
 
 ## 8. 段 G：模型 provider 3 个（含真实推理复验）

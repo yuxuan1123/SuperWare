@@ -135,8 +135,14 @@ class GateClient {
     return request("gate.file_exists", { path }, timeoutMs).then((r) => Boolean((r || {}).exists));
   }
   exec(argv, timeoutMs) {
-    const params = { argv };
-    if (timeoutMs > 0) params.timeoutMs = timeoutMs;
+    // 内核契约（§13.2 runProcGate）：{command,args,timeout_ms}，不经 shell；
+    // argv[0] 为可执行名（内核按 PATH 查找），其余为参数（M5 段 F 与 Go/Python
+    // SDK 对齐修正：旧实现发 {argv} 会被内核判 command 必填）。
+    if (!Array.isArray(argv) || argv.length === 0) {
+      return Promise.reject(new SDKError(-32602, "argv 不能为空（§13.2 不经 shell）", "E_INVALID_PARAMS"));
+    }
+    const params = { command: String(argv[0]), args: argv.slice(1).map(String) };
+    if (timeoutMs > 0) params.timeout_ms = timeoutMs;
     return request("gate.execute_command", params);
   }
   modelEnsure(params, timeoutMs) {

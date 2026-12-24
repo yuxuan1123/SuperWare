@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "id": "sync",
+  "name": "剪贴板同步",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "sync.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["sync", "clipboard", "m5"],
+  "permissions": [],
+  "net": false,
+  "functions": [
+    { "name": "sync.state", "method": "state", "desc": "同步声明与状态面：引擎归属（宿主主进程 clipboard-sync.ts）、轮询间隔键与默认值、事件契约、无逃逸通道声明" },
+    { "name": "sync.validate", "method": "validate", "desc": "校验候选设置 {enabled?, intervalMs?, deviceName?, maxTextBytes?, includeImages?} 并返回规范化结果（越界/非法类型回 -32602）" },
+    { "name": "sync.events", "method": "events", "desc": "声明宿主源事件契约（clipboard.changed）与字段" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "title": "启用剪贴板同步",
+        "default": true
+      },
+      "intervalMs": {
+        "type": "integer",
+        "title": "轮询间隔(ms)",
+        "default": 3000,
+        "minimum": 500,
+        "maximum": 60000
+      },
+      "deviceName": {
+        "type": "string",
+        "title": "设备名称",
+        "default": ""
+      },
+      "maxTextBytes": {
+        "type": "integer",
+        "title": "单条文本上限(字节)",
+        "default": 1048576,
+        "minimum": 1,
+        "maximum": 8388608
+      },
+      "includeImages": {
+        "type": "boolean",
+        "title": "包含图片剪贴板",
+        "default": false
+      }
+    }
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 10000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

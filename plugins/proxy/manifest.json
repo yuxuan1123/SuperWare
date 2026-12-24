@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 2,
+  "id": "proxy",
+  "name": "代理控制台",
+  "version": "2.0.0",
+  "minHostVersion": "2.0.0",
+  "kind": "app",
+  "type": "go",
+  "entry": "proxy.exe",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["proxy", "mihomo", "m5"],
+  "permissions": ["network", "execute_command", "file_write"],
+  "net": false,
+  "profiles": {
+    "default": {
+      "entry": "proxy.exe",
+      "desc": "离线控制台：仅本地配置读写与状态查看，不联网（§7.3/§10.4 同口径）",
+      "net": false
+    },
+    "online": {
+      "entry": "proxy.exe",
+      "desc": "联网控制台（显式选择才生效）：Mihomo 控制器 API、订阅拉取、mihomo 按需下载（全部经 gate.net_request）",
+      "net": true,
+      "optional": true
+    }
+  },
+  "defaults": { "profile": "default" },
+  "functions": [
+    { "name": "proxy.state", "method": "state", "desc": "控制台状态：profile/控制器地址/系统代理端口/密钥库键名/mihomo 文件状态（不接触明文）" },
+    { "name": "proxy.config.save", "method": "config.save", "desc": "保存非敏感配置 {controller?, port?, subscriptionUrl?, controllerSecretKey?, nodeSecretKey?, mihomoUrl?, mihomoSha256?}（禁止明文凭据字段）" },
+    { "name": "proxy.config.get", "method": "config.get", "desc": "读取当前非敏感配置" },
+    { "name": "proxy.groups", "method": "groups", "desc": "策略组与当前选中节点（online profile；GET /proxies，控制器鉴权走密钥库 useSecret）" },
+    { "name": "proxy.select", "method": "select", "desc": "切换策略组节点 {group, name, profile?}（online profile；PUT /proxies/{group}）" },
+    { "name": "proxy.delay", "method": "delay", "desc": "节点延迟测试 {proxy, url?, timeoutMs?, profile?}（online profile；GET /proxies/{proxy}/delay）" },
+    { "name": "proxy.mode", "method": "mode", "desc": "切换出站模式 {mode: rule|global|direct, profile?}（online profile；PATCH /configs）" },
+    { "name": "proxy.rules", "method": "rules", "desc": "规则列表（online profile；GET /rules）" },
+    { "name": "proxy.sysproxy.on", "method": "sysproxy.on", "desc": "开启系统代理（gate.execute_command 调 reg.exe 写 HKCU Internet Settings，权限如实声明）" },
+    { "name": "proxy.sysproxy.off", "method": "sysproxy.off", "desc": "关闭系统代理（gate.execute_command 调 reg.exe）" },
+    { "name": "proxy.sysproxy.status", "method": "sysproxy.status", "desc": "查询系统代理开关与地址（gate.execute_command 调 reg.exe query）" },
+    { "name": "proxy.mihomo.ensure", "method": "mihomo.ensure", "desc": "按需下载 mihomo 到插件数据目录 {url?, sha256, profile?}（online profile；gate.net_request 分块 Range + gate.file_write 追加 + sha256 校验）" },
+    { "name": "proxy.mihomo.version", "method": "mihomo.version", "desc": "执行已下载的 mihomo -v 返回版本（gate.execute_command）" }
+  ],
+  "ui": {
+    "type": "web",
+    "entry": "ui/index.html",
+    "bridgeMethods": ["plugin.call"]
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "profile": {
+        "type": "string",
+        "title": "联网配置集",
+        "enum": ["default", "online"],
+        "default": "default"
+      },
+      "controller": {
+        "type": "string",
+        "title": "Mihomo 控制器地址",
+        "default": "http://127.0.0.1:9090"
+      },
+      "port": {
+        "type": "integer",
+        "title": "系统代理端口",
+        "default": 7890,
+        "minimum": 1,
+        "maximum": 65535
+      }
+    }
+  },
+  "load_mode": "lazy",
+  "limits": {
+    "request_timeout_ms": 180000
+  },
+  "recycle": {
+    "idle_recycle": false
+  }
+}

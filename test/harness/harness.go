@@ -54,6 +54,12 @@ var (
 	homeExe        string
 	colorpickerExe string
 	seatQueryExe   string
+	// M5 F 段：插件 batch 3（proxy/sync/oim；napi_rs_tool 为 Node 源）+ 进程替身。
+	proxyExe      string
+	syncExe       string
+	oimExe        string
+	fakeRegExe    string
+	fakeMihomoExe string
 )
 
 // mustJSON 序列化（测试内数据保证合法）。
