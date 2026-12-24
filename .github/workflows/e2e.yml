@@ -26,6 +26,7 @@ on:
       - 'justfile'
       - 'go.mod'
       - 'go.sum'
+      - 'VERSION'
       - '.github/workflows/**'
   pull_request:
     branches: [main]
@@ -42,6 +43,7 @@ on:
       - 'justfile'
       - 'go.mod'
       - 'go.sum'
+      - 'VERSION'
       - '.github/workflows/**'
 
 concurrency:

@@ -24,6 +24,7 @@ on:
       - 'justfile'
       - 'go.mod'
       - 'go.sum'
+      - 'VERSION'
       - '.github/workflows/release.yml'
   workflow_dispatch:
 
