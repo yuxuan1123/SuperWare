@@ -388,6 +388,7 @@
   - 段 F harness 8 用例全 PASS（`TestNapiRsToolPermsAudit` 14.14s、`TestProxySysproxyAndMihomo` 24.61s 单跑复证）；全量 `go test ./test/harness -count=1`：除 `TestColdStartP50` 外全 PASS（含 `TestDocConvertFlow`）。`TestColdStartP50` 本机失败为**机器态**：同机一个仅 `fmt.Println("ok")` 的空 Go 程序启动即需 ~215ms（Defender/进程创建开销），octd 启动 ~350ms（其中自身初始化 ~130ms），样本 296–337ms 远超 100ms 预算；非段 F 回归（段 F 未触碰 octd 启动路径），待 CI contract job 复验。
 - **真机冒烟**：`build/kernel/octd.exe --root build` 可起；4 插件 `validate` + harness 真实 octd/WS/插件进程链路覆盖；真机依赖未验项见 `docs/PROBLEMS.md`（`oim` 真实 TSF/librime、`proxy` 真实 Mihomo/真实注册表、`napi_rs_tool` 业务 `.node`、Electron GUI 面板归段 H 人工清单）。
 - **状态**：段 F 完成，待验收方裁决（`perms.*` 路由按既有声明补齐是否需追认 + 真机依赖未验项口径）。
+- **CI 实测（`c600173`，三 workflow 全 success）**：build `51557038095`（137s）；e2e `51557038059`（verify 112s / contract 394s / ui 62s）；release `51557038148`（package 292s）。contract 全量 harness（含 `TestColdStartP50`）绿 → 反向证实本机 perf 红为机器态，非段 F 回归。`bfd85f9`（VERSION 白名单补丁）随推送同批触发并绿。
 
 ---
 
