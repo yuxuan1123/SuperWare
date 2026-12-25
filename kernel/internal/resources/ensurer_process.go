@@ -215,6 +215,12 @@ func (e *ProcessEnsurer) spawn(ctx context.Context, backend string) (*backendPro
 	cmd := exec.Command(name, args...)
 	cmd.Dir = filepath.Join(e.pluginsDir, backend)
 	cmd.Stderr = os.Stderr // 诊断透出 octd stderr（harness 缓冲可见）
+	// 就绪协议是 NDJSON（UTF-8 行帧）：强制子进程 stdio UTF-8。否则在英文
+	// Windows（托管 CI runner 默认 stdio 编码 cp1252）下读写中文载荷会
+	// UnicodeDecodeError 崩溃或乱码（2026-12-25 CI contract 实测 moss/opus
+	// 中文用例失败，本机因 PYTHONUTF8=1 被掩盖）。Go 的 exec 对重复键取最后
+	// 一个值，故追加即可覆盖宿主继承值。
+	cmd.Env = append(os.Environ(), "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, errs.IO(fmt.Sprintf("ensurer: backend %s stdin: %v", backend, err))

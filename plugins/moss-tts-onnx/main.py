@@ -30,6 +30,15 @@ CODE_INVALID_PARAMS = -32602
 loaded = {}
 
 
+def _force_utf8():
+    """就绪协议 = UTF-8 NDJSON：强制 stdio UTF-8（宿主未设 PYTHONUTF8 时兜底）。"""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 —— 非 TextIO 时跳过
+            pass
+
+
 def send(obj):
     sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
     sys.stdout.flush()
@@ -53,6 +62,7 @@ def handle_acquire(mid, params):
 
 
 def main():
+    _force_utf8()
     send({
         "v": 1, "type": "ready", "backend": BACKEND,
         "models": ["MOSS-TTS-Nano-100M-ONNX", "MOSS-Audio-Tokenizer-Nano-ONNX"],
