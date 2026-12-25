@@ -30,7 +30,7 @@
       "languages": ["zh", "en"],
       "coldStartMs": 15000,
       "default": true,
-      "fallbacks": []
+      "fallbacks": ["opusMT-zh-en", "opusMT-en-zh"]
     }
   ],
   "conversions": [

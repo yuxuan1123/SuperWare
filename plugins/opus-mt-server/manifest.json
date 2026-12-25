@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "id": "opus-mt-server",
+  "name": "OPUS-MT 翻译（opus-mt-server）",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["backend", "translate", "m5"],
+  "permissions": [],
+  "functions": [],
+  "load_mode": "disabled",
+  "backend": {
+    "kind": "process"
+  },
+  "limits": {
+    "request_timeout_ms": 30000
+  },
+  "providesModels": [
+    {
+      "id": "opusMT-zh-en",
+      "capability": "translate",
+      "backend": "opus-mt-server",
+      "path": "opusMT/opus-mt-zh-en-ct2",
+      "quant": "int8",
+      "languages": ["zh", "en"],
+      "minVramGB": 0,
+      "coldStartMs": 3000,
+      "qualityTier": "tiny",
+      "default": false,
+      "fallbacks": []
+    },
+    {
+      "id": "opusMT-en-zh",
+      "capability": "translate",
+      "backend": "opus-mt-server",
+      "path": "opusMT/opus-mt-en-zh-ct2",
+      "quant": "int8",
+      "languages": ["zh", "en"],
+      "minVramGB": 0,
+      "coldStartMs": 3000,
+      "qualityTier": "tiny",
+      "default": false,
+      "fallbacks": []
+    }
+  ],
+  "conversions": [
+    {
+      "from": ["txt"],
+      "to": ["txt"],
+      "method": "convert",
+      "requiresCapability": "translate",
+      "note": "opus-mt zh↔en 降级路径（能力边 §10.2：施加翻译能力、不改格式；batch>1 禁止逐行推理）"
+    }
+  ]
+}

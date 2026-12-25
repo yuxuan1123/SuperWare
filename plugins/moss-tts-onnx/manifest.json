@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 2,
+  "id": "moss-tts-onnx",
+  "name": "MOSS TTS 语音合成（moss-tts-onnx）",
+  "version": "0.1.0",
+  "minHostVersion": "2.0.0",
+  "kind": "tool",
+  "type": "python",
+  "entry": "main.py",
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": ["backend", "tts", "m5"],
+  "permissions": [],
+  "functions": [],
+  "load_mode": "disabled",
+  "backend": {
+    "kind": "process"
+  },
+  "limits": {
+    "request_timeout_ms": 120000
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "voice": {
+        "type": "string",
+        "title": "默认音色",
+        "description": "MOSS-TTS-Nano 内置 18 音色（browser_poc_manifest.json.builtin_voices；提供 promptAudio 参考克隆时忽略）",
+        "default": "Junhao",
+        "enum": ["Junhao", "Zhiming", "Weiguo", "Xiaoyu", "Yuewen", "Lingyu", "Trump", "Ava", "Bella", "Adam", "Nathan", "Soyo", "Saki", "Mortis", "Umiri", "Mei", "Anon", "Arisa"]
+      }
+    }
+  },
+  "providesModels": [
+    {
+      "id": "MOSS-TTS-Nano-100M-ONNX",
+      "capability": "tts",
+      "backend": "moss-tts-onnx",
+      "path": "moss/MOSS-TTS-Nano-100M-ONNX",
+      "quant": "fp32",
+      "languages": ["zh", "en"],
+      "minVramGB": 0,
+      "coldStartMs": 15000,
+      "qualityTier": "small",
+      "default": false,
+      "fallbacks": []
+    },
+    {
+      "id": "MOSS-Audio-Tokenizer-Nano-ONNX",
+      "capability": "codecDependency",
+      "backend": "moss-tts-onnx",
+      "path": "moss/MOSS-Audio-Tokenizer-Nano-ONNX",
+      "quant": "fp32",
+      "languages": ["zh", "en"],
+      "minVramGB": 0,
+      "coldStartMs": 8000,
+      "qualityTier": "small",
+      "default": false,
+      "fallbacks": [],
+      "companion": true
+    }
+  ],
+  "conversions": [
+    {
+      "from": ["txt"],
+      "to": ["wav"],
+      "method": "tts",
+      "requiresCapability": "tts",
+      "note": "MOSS-TTS-Nano 48kHz 立体声（内置 18 音色/参考音频克隆；多块拼接用 padding，禁止 min_len 截断）"
+    }
+  ]
+}

@@ -44,10 +44,10 @@ import (
 // "0" 才走真实路径（backend 侧同读；本机 CPU 指令集不完整，严禁本机真实
 // 加载权重——stub 模式不校验路径存在性）。
 type ProcessEnsurer struct {
-	log        *logx.Logger
-	resolver   ModelResolver
-	pluginsDir string
-	stub       bool
+	log         *logx.Logger
+	resolver    ModelResolver
+	pluginsDir  string
+	stub        bool
 	loadTimeout time.Duration
 
 	mu      sync.Mutex
@@ -57,7 +57,7 @@ type ProcessEnsurer struct {
 }
 
 // NewProcessEnsurer 创建进程型 ensurer。pluginsDir 是 plugins/ 根目录
-// （backend 脚本按 pluginsDir/<backend>/hy_mt_server.py 定位）。
+// （backend 入口按 pluginsDir/<backend>/manifest.json 的 entry 定位）。
 func NewProcessEnsurer(log *logx.Logger, pluginsDir string, resolver ModelResolver) *ProcessEnsurer {
 	to := 30 * time.Second
 	if v := os.Getenv("OCT_ENSURER_LOAD_TIMEOUT_MS"); v != "" {
@@ -206,9 +206,9 @@ func (e *ProcessEnsurer) getOrSpawn(ctx context.Context, backend string) (*backe
 
 // spawn 拉起 backend 进程并等 ready 首帧（各自计时：spawn 后独立预算）。
 func (e *ProcessEnsurer) spawn(ctx context.Context, backend string) (*backendProc, *errs.Error) {
-	script := filepath.Join(e.pluginsDir, backend, "hy_mt_server.py")
-	if _, err := os.Stat(script); err != nil {
-		return nil, errs.ModelNotReady(backend)
+	script, ee := e.backendEntry(backend)
+	if ee != nil {
+		return nil, ee
 	}
 	name, args := e.pythonCmd()
 	args = append(args, script)
@@ -262,23 +262,6 @@ func (e *ProcessEnsurer) spawn(ctx context.Context, backend string) (*backendPro
 	return p, nil
 }
 
-// pythonCmd 探测 backend 启动命令（hy-mt-server 为纯标准库脚本）：
-// OCTRUN_PYTHON（测试钩子）→ uv run --no-project python（复用 §8.3 uv
-// 探测链语义）→ PATH python。
-func (e *ProcessEnsurer) pythonCmd() (string, []string) {
-	if p := os.Getenv("OCTRUN_PYTHON"); p != "" {
-		return p, nil
-	}
-	uv := os.Getenv("OCTRUN_UV")
-	if uv == "" {
-		uv, _ = exec.LookPath("uv")
-	}
-	if uv != "" {
-		return uv, []string{"run", "--no-project", "python"}
-	}
-	return "python", nil
-}
-
 // ---- backend 进程会话 ----
 
 // callResp 是一次请求-响应的结果（nil err = ok）。
@@ -289,13 +272,13 @@ type callResp struct {
 
 // wireFrame 是就绪协议帧（NDJSON 行）。
 type wireFrame struct {
-	V       int       `json:"v"`
-	Type    string    `json:"type"`
-	Backend string    `json:"backend"`
-	Stub    bool      `json:"stub"`
-	ID      uint64    `json:"id"`
-	Method  string    `json:"method"`
-	OK      bool      `json:"ok"`
+	V       int            `json:"v"`
+	Type    string         `json:"type"`
+	Backend string         `json:"backend"`
+	Stub    bool           `json:"stub"`
+	ID      uint64         `json:"id"`
+	Method  string         `json:"method"`
+	OK      bool           `json:"ok"`
 	Result  map[string]any `json:"result"`
 	Error   *struct {
 		Code    int    `json:"code"`

@@ -81,12 +81,24 @@ func newTestEnsurer(t *testing.T, behavior string) (*ProcessEnsurer, string) {
 	if err := os.WriteFile(filepath.Join(dir, "hy_mt_server.py"), []byte(stubBackendPy), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// M5 段 G：backend 入口由 manifest entry 声明驱动（不再硬编码脚本名）。
+	mf := `{"id":"stub","type":"python","entry":"hy_mt_server.py"}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(mf), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if behavior != "" {
 		t.Setenv("HY_MT_TEST_BEHAVIOR", behavior)
 	}
 	t.Setenv("OCTRUN_PYTHON", testPython(t))
 	t.Setenv("OCT_ENSURER_LOAD_TIMEOUT_MS", "5000")
 	return NewProcessEnsurer(log, filepath.Dir(dir), nil), dir
+}
+
+// resolverBackend 指定 backend 名的固定映射 resolver（段 G 新测试用）。
+func resolverBackend(backend string) ModelResolver {
+	return func(id string) (ModelRef, *errs.Error) {
+		return ModelRef{Backend: backend, Path: "unused-in-stub", Quant: "q4_K_M"}, nil
+	}
 }
 
 // testResolver 固定映射 resolver（backend=stub；path 可控）。
@@ -198,5 +210,70 @@ func TestProcessEnsurerResolverReject(t *testing.T) {
 	var ee *errs.Error
 	if !errors.As(err, &ee) || ee.Code != protocol.CodeEModelNotReady {
 		t.Fatalf("未知模型应 E_MODEL_NOT_READY，got %v", err)
+	}
+}
+
+// TestProcessEnsurerEntryFromManifest：M5 段 G——backend 入口由 manifest
+// entry 声明驱动（自定义脚本名可启动；缺 manifest/非 python 类型 → 明确
+// E_MODEL_NOT_READY，不再硬编码 hy_mt_server.py）。
+func TestProcessEnsurerEntryFromManifest(t *testing.T) {
+	log, err := logx.New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { log.Close() })
+	t.Setenv("OCTRUN_PYTHON", testPython(t))
+	t.Setenv("OCT_ENSURER_LOAD_TIMEOUT_MS", "5000")
+	pluginsDir := t.TempDir()
+
+	// ① 自定义 entry 名 + python 类型：按 manifest 定位并握手成功。
+	dir := filepath.Join(pluginsDir, "custom-backend")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "entry_custom.py"), []byte(stubBackendPy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"),
+		[]byte(`{"id":"custom-backend","type":"python","entry":"entry_custom.py"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e := NewProcessEnsurer(log, pluginsDir, resolverBackend("custom-backend"))
+	t.Cleanup(e.Close)
+	if err := e.Ensure(context.Background(), "m1"); err != nil {
+		t.Fatalf("manifest entry 启动应成功: %v", err)
+	}
+
+	// ② 缺 manifest → E_MODEL_NOT_READY。
+	noMf := filepath.Join(pluginsDir, "no-manifest")
+	if err := os.MkdirAll(noMf, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(noMf, "hy_mt_server.py"), []byte(stubBackendPy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e2 := NewProcessEnsurer(log, pluginsDir, resolverBackend("no-manifest"))
+	t.Cleanup(e2.Close)
+	err = e2.Ensure(context.Background(), "m2")
+	var ee2 *errs.Error
+	if !errors.As(err, &ee2) || ee2.Code != protocol.CodeEModelNotReady {
+		t.Fatalf("缺 manifest 应 E_MODEL_NOT_READY(-32019)，got %v", err)
+	}
+
+	// ③ entry 越界（../）→ 拒绝。
+	esc := filepath.Join(pluginsDir, "escape")
+	if err := os.MkdirAll(esc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(esc, "manifest.json"),
+		[]byte(`{"id":"escape","type":"python","entry":"../custom-backend/entry_custom.py"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e3 := NewProcessEnsurer(log, pluginsDir, resolverBackend("escape"))
+	t.Cleanup(e3.Close)
+	err = e3.Ensure(context.Background(), "m3")
+	var ee3 *errs.Error
+	if !errors.As(err, &ee3) || ee3.Code != protocol.CodeEModelNotReady {
+		t.Fatalf("entry 越界应 E_MODEL_NOT_READY，got %v", err)
 	}
 }

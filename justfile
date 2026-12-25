@@ -192,6 +192,19 @@ dev-build:
     copy plugins\oim\manifest.json build\plugins\oim\manifest.json /Y
     if exist build\plugins\oim\ui rmdir /s /q build\plugins\oim\ui
     xcopy plugins\oim\ui build\plugins\oim\ui /E /I /Y >NUL
+    rem ---- M5 段 G：模型 provider 3 个（opus-mt-server / sherpa-onnx / moss-tts-onnx）----
+    if not exist build\plugins\opus-mt-server mkdir build\plugins\opus-mt-server
+    copy plugins\opus-mt-server\manifest.json build\plugins\opus-mt-server\manifest.json /Y
+    copy plugins\opus-mt-server\main.py build\plugins\opus-mt-server\main.py /Y
+    copy plugins\opus-mt-server\convert.py build\plugins\opus-mt-server\convert.py /Y
+    if not exist build\plugins\sherpa-onnx mkdir build\plugins\sherpa-onnx
+    copy plugins\sherpa-onnx\manifest.json build\plugins\sherpa-onnx\manifest.json /Y
+    copy plugins\sherpa-onnx\main.py build\plugins\sherpa-onnx\main.py /Y
+    copy plugins\sherpa-onnx\convert.py build\plugins\sherpa-onnx\convert.py /Y
+    if not exist build\plugins\moss-tts-onnx mkdir build\plugins\moss-tts-onnx
+    copy plugins\moss-tts-onnx\manifest.json build\plugins\moss-tts-onnx\manifest.json /Y
+    copy plugins\moss-tts-onnx\main.py build\plugins\moss-tts-onnx\main.py /Y
+    copy plugins\moss-tts-onnx\convert.py build\plugins\moss-tts-onnx\convert.py /Y
 
 # 打包插件分发包 .octx（M5 段 A，裁决 2/6；格式见 docs/SPEC-OCTX.md）：
 # 打包源 = dev-build 产出的 build/plugins/<id>（含预编译 .exe 与 nativeLibs）；
