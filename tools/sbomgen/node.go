@@ -39,6 +39,21 @@ func nodeComponents(root string) ([]component, error) {
 		return nil, fmt.Errorf("解析 pnpm list 输出: %w", err)
 	}
 
+	return collectNodeComponents(projects, nodeLicense), nil
+}
+
+// collectNodeComponents：把 pnpm 依赖树拍平成组件清单（M6-C4 返修）。
+//
+// 关键：组件去重（seen）与子依赖遍历必须解耦——即使某 key 已被记录，也
+// 必须无条件 walk(d.Dependencies)。pnpm 树里同一包（name@version|path）可能
+// 出现多份：一份带 dependencies（如 react 下的 loose-envify → js-tokens），
+// 另一份同 path 无子依赖（react-dom/scheduler 下）。map 遍历顺序随机；若在
+// seen 命中时连子遍历一起跳过，会随机丢组件（js-tokens@4.0.0）。故去重只
+// 影响 out 追加，不影响子树展开。
+func collectNodeComponents(projects []nodeProject, licenseFn func(string) string) []component {
+	if licenseFn == nil {
+		licenseFn = func(string) string { return "unknown" }
+	}
 	seen := map[string]bool{}
 	var out []component
 	var walk func(deps map[string]*nodeDep)
@@ -51,33 +66,33 @@ func nodeComponents(root string) ([]component, error) {
 			if d.Path != "" {
 				key += "|" + d.Path
 			}
-			if seen[key] {
-				continue
+			if !seen[key] {
+				seen[key] = true
+				c := component{
+					Name:      name,
+					Version:   d.Version,
+					Ecosystem: "npm",
+					Source:    d.Resolved,
+					License:   licenseFn(d.Path),
+					Scope:     "production",
+					UsedBy:    []string{"ui"},
+				}
+				if c.Version == "" {
+					c.Version = "unknown"
+				}
+				if c.Source == "" {
+					c.Source = "npm (resolved URL 不可用)"
+				}
+				out = append(out, c)
 			}
-			seen[key] = true
-			c := component{
-				Name:      name,
-				Version:   d.Version,
-				Ecosystem: "npm",
-				Source:    d.Resolved,
-				License:   nodeLicense(d.Path),
-				Scope:     "production",
-				UsedBy:    []string{"ui"},
-			}
-			if c.Version == "" {
-				c.Version = "unknown"
-			}
-			if c.Source == "" {
-				c.Source = "npm (resolved URL 不可用)"
-			}
-			out = append(out, c)
+			// 无条件展开子依赖（即使节点已记录）。
 			walk(d.Dependencies)
 		}
 	}
 	for _, p := range projects {
 		walk(p.Dependencies)
 	}
-	return out, nil
+	return out
 }
 
 func nodeLicense(dir string) string {
