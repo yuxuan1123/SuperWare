@@ -30,7 +30,7 @@
 | E | `0261d19` feat(M5-E): §13.3 密钥库（DPAPI + octctl secret + gate 代签/代填）+ batch 2 五件套（home/colorpicker/colorpicker_overlay/translate_overlay/seat-query）；`90243ba` CI 收敛；`41bf22b` 段 E 裁决回写；`02d3554` CI 回填 | 5 插件 + secrets |
 | F | `bfd85f9` ci: 三 workflow paths 白名单补 `VERSION`；`c600173` feat(M5-F): batch 3（napi_rs_tool/proxy/sync/oim）+ 权限面板四方法路由 + harness 8 用例；`e23e583` CI 回填 | 4 插件 + perms 四方法 |
 | G | `9a02ea0` feat(M5-G): 模型 provider 3 个（opus-mt/sherpa/moss-tts）+ 降级链闭环；`56ba24f` fix: 强制进程型 backend UTF-8 stdio；`2d42cf7` docs：CI 回填 | 3 provider + 降级链 |
-| H | `625013e` feat(M5-H): just sbom 离线三侧 SBOM 生成器 + release.yml sbom job；`79798d5` fix(M5-H): napi 夹具 size_t ABI + sbomgen provider 真实模式依赖标注；`docs(M5-H) 本提交` docs(M5-H): 四份文档 + PROBLEMS 清零 + ACCEPTANCE-M5 + PLAN-M5 回填 | SBOM + docs 4 份 + PROBLEMS 清零 + GUI 冒烟 + 收口 |
+| H | `625013e` feat(M5-H): just sbom 离线三侧 SBOM 生成器 + release.yml sbom job；`79798d5` fix(M5-H): napi 夹具 size_t ABI + sbomgen provider 真实模式依赖标注；`7ff0772` test(M5-H): sbomgen provider 真实模式依赖口径单测；`d9786f1` chore(M5-H): sbomgen 口径注释与 docs/SBOM.md 同步（最终代码提交）；`82fa095` docs(M5-H): 四份文档 + PROBLEMS 清零 + ACCEPTANCE-M5 + PLAN-M5 回填 | SBOM + docs 4 份 + PROBLEMS 清零 + GUI 冒烟 + 收口 |
 
 **主要产物**：
 
@@ -96,7 +96,7 @@
 | 2 | `backend.kind=process` 声明齐备，走 D 方案 infer 隧道（不新增特化） | 满足 | 三 manifest `backend.kind=process`；`registry.call name=backend.method` → `ensurer.BackendCall` 既有隧道（`TestOpusMtBatchAndDirection` / `TestSherpaSttAndTts` / `TestMossTtsPaddingConcat` 经 `registry.call` 走真实进程）；`TestProcessEnsurerEntryFromManifest` 锁入口声明驱动 |
 | 3 | **真实推理复验**（CPU 指令全机器）：hy-mt 真实译文、opus-mt 降级链、sherpa STT/TTS、moss-tts 多块 | 本机未验（判据 6 降级口径；停点 5 裁决 1 认可） | 本机 CPU 无 AVX/AVX2/AVX512F（Westmere），不能加载 ctranslate2/sherpa/onnxruntime；stub/semantic 用例：`TestOpusMtBatchAndDirection`、`TestOpusMtOverrideAndRealMode`、`TestSherpaSttAndTts`、`TestSherpaParamsModelOverride`、`TestMossTtsPaddingConcat`、`TestMossTtsCloneAndRealMode`、`TestTranslateFallbackChain`（CI e2e contract run 52667690930 contract job（5m58s success） 全绿）；真实推理未验项 + 可执行复验步骤见 PROBLEMS 251 与 USER-GUIDE §4.1；**本机与 CI 禁止真实加载 Hy-MT2 权重** |
 | 4 | 降级链闭环：hy-mt `fallbacks` 指向 opusMT 后，warmup/降级用例绿 | 满足 | `plugins/hy-mt-server/manifest.json` `fallbacks=["opusMT-zh-en","opusMT-en-zh"]`（停点 5 裁决 2 认可）；`TestTranslateFallbackChain` 两场景（VRAM 足够走 hy-mt；探测失败退 opusMT-zh-en + warmup 拉起 opus-mt 进程）PASS |
-| 5 | `capability-gateway` **零改动**（硬判据） | 满足 | `git diff --stat 0fa87e1..docs(M5-H) 本提交 -- plugins/capability-gateway` 为空（见 §7 自检记录）；CI verify/contract 绿 |
+| 5 | `capability-gateway` **零改动**（硬判据） | 满足 | `git diff --stat 0fa87e1..82fa095 -- plugins/capability-gateway` 为空（见 §7 自检记录）；CI verify/contract 绿 |
 | 6 | 若本机 CPU 指令不全 → 用例以 stub/mock 承载语义，真实推理登记未验项并说明阻塞原因 | 满足 | 同上 stub 用例；PROBLEMS 第 251 条（未验项：项/原因（硬件+环境）/影响面/可执行复验步骤/复验前置条件）；USER-GUIDE §4.1（条件 A：前置 + 依赖缺口 + OCT_ENSURER_STUB=0 + OCTRUN_PYTHON + 每步期望 + 禁令）；SBOM.md 真实模式依赖标注 |
 
 **停点 5 裁决回填（2026-12-30，通过）**：
@@ -143,15 +143,14 @@
 
 - **contract 全绿**：e2e run `52667690930` contract job 含全量 harness（27 首方 + oct.hello-go，
   先 `just dev-build`）及三端 SDK 单测，全 success。
-- **SBOM artifact**：
-  - release run `52667690967` 的 `sbom` job success 已产出 `sbom-d9786f1…`（命令
-    `actions/upload-artifact@v4 name=sbom-${{ github.sha }}`、`if-no-files-found: error`）。
-  - 上一同源成功运行 `52665872446`（commit `7ff0772`）的 artifact 实测（匿名 API 在本次
-    运行后触发未认证限流 60/h，故 digest 取同内容前次运行）：名称
-    `sbom-7ff07728dd7603754e16ac9c60f864f39ff1df8a`，`size_in_bytes=2525`，
-    `digest=sha256:77ceacd95a79d5ff915585ccefb9d2deb321a3837633b5b6d6d09966f24de5ee`；
-    同次 installer artifact `superware-installer` `size=321655669`，
-    `digest=sha256:7397890015983f00c6923fd81cfb6f195873686795a3dcc49bc02083c1919c46`。
+- **SBOM artifact（最终 run `52667690967` 实测，验收方 2026-12-30 经 GitHub API 取得）**：
+  - `sbom-d9786f1bc63b5a0183380c3ebceb5431d6dfe2c9`：`size_in_bytes=2525`（2525B），
+    `digest=sha256:ba01f07e2f1fe79d3eb5f74fddb16abc477b632483c1485492eb3143cacc1ddb`
+    （命令 `actions/upload-artifact@v4 name=sbom-${{ github.sha }}`、`if-no-files-found: error`）。
+  - `superware-installer`：`size_in_bytes=321650448`（321650448B），
+    `digest=sha256:8dd69cd81779ec06daef8207cd02cb991459d2ea52f804ef5069c19fe8686d9c`。
+  - 说明：最终 HEAD `82fa095` 为 docs-only，不在三 workflow 的 paths 白名单内 → 按设计不触发
+    CI；CI 判据以最终代码提交 `d9786f1` 的 run 为准。
   - **本机 `just sbom` 产物**：`build/sbom/sbom.json`，20151 字节，66 组件（go=33、
     npm=6、pypi=27；`real-mode-dependency` 6 项），
     SHA256=`a6aaab010b1df7ad933f3d2be89fe08c3d9b997bced10c99ca5dfd97a913e9da`。

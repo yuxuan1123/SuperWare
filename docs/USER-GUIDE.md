@@ -75,13 +75,18 @@ Windows「已保护你的电脑」SmartScreen 蓝色提示：
 
 ### 2.2 `.octx` 导入、回滚与权限四方法（内核 RPC）
 
-`.octx` 是 2.0 分发包格式（详见 `docs/SPEC-OCTX.md`），用 `octctl pack` 生成：
+`.octx` 是 2.0 分发包格式（详见 `docs/SPEC-OCTX.md`），用 `octctl pack` 生成
+（文件名按 `<id>-<version>.octx`，`version` 取该插件 `manifest.json` 的 `version`，
+`translate` 当前为 `2.0.0`）：
 
 ```powershell
-build\bin\octctl.exe pack build\plugins\translate -o build\tmp-pack\translate-0.1.0.octx --json
+go build -o build\bin\octctl.exe ./kernel/cmd/octctl
+build\bin\octctl.exe pack build\plugins\translate -o build\tmp-pack\translate-2.0.0.octx --json
 ```
 
-上面命令输出 JSON 含 `manifestSha256` 与 `packageSha256`。`.octx` 导入、`plugin.rollback`、
+上面命令输出 JSON 含 `pluginId`、`version`、`manifestSha256` 与 `packageSha256`
+（`translate` 2.0.0 实测 `manifestSha256=fc0dc5fad38d1cfa3897b93cc3c6784d296af253a6a295e2a25d7315416c26ed`、
+`packageSha256=39d7de92762e446951f8f98c9f196be150586a2c6f5d4280658ef73e4d747c7b`）。`.octx` 导入、`plugin.rollback`、
 `perms.list / perms.audit / perms.authorize / perms.revoke` 四个权限方法均已在内核实现在
 WS RPC（`kernel/internal/ipc`），**宿主 UI 尚无对应按钮/面板**（仅在 DevTools/外部 RPC
 可见），可用下面的 `rpc.mjs` 脚本对独立 octd 调用（Node 22+ 内置 `WebSocket`）：
@@ -152,17 +157,19 @@ child.stdout.on('data', (d) => {
 setTimeout(() => { console.error('octd auth 超时'); child.kill(); process.exit(1) }, 30000)
 ```
 
-导入 `.octx`（`contentSha256` = 包内 `manifest.json` 的 SHA256，即 `pack --json` 的
-`manifestSha256`；`packageSha256` 可选、给出时必须等于整个 `.octx` 文件的 SHA256）：
+导入 `.octx`（文件名按 `<id>-<version>.octx`，`version` 取 manifest 的 `version`；
+`contentSha256` = 包内 `manifest.json` 的 SHA256，即 `pack --json` 的 `manifestSha256`；
+`packageSha256` 可选、给出时必须等于整个 `.octx` 文件的 SHA256）：
 
 ```powershell
-'{"path":"build/tmp-pack/translate-0.1.0.octx","contentSha256":"<manifestSha256>","packageSha256":"<packageSha256>"}' |
+'{"path":"build/tmp-pack/translate-2.0.0.octx","contentSha256":"<manifestSha256>","packageSha256":"<packageSha256>"}' |
   Set-Content -Encoding ascii build\tmp-import.json
 node rpc.mjs build plugin.import @build/tmp-import.json perms.list
 ```
 
-预期：`plugin.import` 返回 `{result:{pluginId:"translate",version:"0.1.0"}}`；随后
-`perms.list` 返回各插件权限声明与授予摘要（新装默认 grant=deny，需显式 authorize）。
+预期：`plugin.import` 的 `result` 为
+`{pluginId:"translate",state:"registered",version:"2.0.0"}`；随后 `perms.list` 返回数组
+`[{pluginId,declared:[...],granted:[...]}]`（新装 `granted:[]`，需显式 authorize）。
 
 回滚到上一版本（同一 octd 进程内先导入新版本，再回滚；`registry` 保留旧版本目录）：
 
@@ -171,20 +178,23 @@ node rpc.mjs build plugin.import @build/tmp-import.json perms.list
 node rpc.mjs build plugin.rollback @build\tmp-rollback.json
 ```
 
-预期：`plugin.rollback` 返回 `{result:{pluginId,from,to}}`，`plugin.list` 中该插件版本回到
-旧版本。若该插件没有上一版本，返回错误 `-32005`（不存在可回滚版本）。
+预期：`plugin.rollback` 的 `result` 为 `{pluginId,state,version,rolledBack:true}`（`version`
+为回滚到的目标版本）；若该插件没有上一版本，返回错误 `-32602`（`E_INVALID_PARAMS`，
+`data.diag:"E_INVALID_PARAMS"`，消息如「插件 translate 无可用历史版本（至少需一次覆盖安装）」）；
+未登记插件才是 `E_PLUGIN_MISSING`。
 
 权限四方法（参数均为普通对象）：
 
 | 方法 | 参数 | 说明 |
 | --- | --- | --- |
-| `perms.list` | `{}` | 列出插件权限声明与授权状态 |
+| `perms.list` | `{}` | 返回数组 `[{pluginId,declared:[...],granted:[...]}]`（声明与授权状态） |
 | `perms.audit` | `{"pluginId":"translate"}` | 列出审计记录；`pluginId` 可省略表示全部 |
 | `perms.authorize` | `{"pluginId":"translate","permission":"file_read"}` | 授予权限（必须在该插件 manifest 声明内） |
 | `perms.revoke` | `{"pluginId":"translate","permission":"file_read"}` | 撤销权限 |
 
 ```powershell
 node rpc.mjs build perms.list
+'{"pluginId":"translate"}' | Set-Content -Encoding ascii build\tmp-audit.json
 node rpc.mjs build perms.audit @build\tmp-audit.json
 '{"pluginId":"translate","permission":"file_read"}' | Set-Content -Encoding ascii build\tmp-auth.json
 node rpc.mjs build perms.authorize @build\tmp-auth.json perms.revoke @build\tmp-auth.json
@@ -265,7 +275,8 @@ M5 落地的模型 provider（`kernel` 内 `ProcessEnsurer`，stub 默认开启�
 
 **前置条件**：
 
-- Windows x64 且 CPU 支持 AVX2（`wmic cpu get name` 或 CPU-Z 确认含 AVX2）；
+- Windows x64 且 CPU 支持 AVX2（`wmic cpu get name`、或任务管理器「性能 → CPU」/ CPU-Z
+  确认指令集含 AVX2；若本机安全策略禁用 wmic 则用后两者）；
 - 权重目录按上表放入 modelsRoot（opusMT 的 ct2 目录含 `model.bin`、`source.spm`、
   `target.spm`、`shared_vocabulary.json`；sherpa 目录含 `model.onnx`/`tokens.txt`/`espeak-ng-data`；
   moss 目录含 `config.json`/`model.onnx` 等）；
@@ -285,33 +296,38 @@ uv pip install --python D:\superware-venv\Scripts\python.exe ctranslate2 sentenc
 ```
 
 ```powershell
-# 2) 配置权重目录并设为真实模式，起独立 octd 调用 opus-mt-server（zh→en）
+# 2) 先构建 octctl（首次使用）并校验 provider；再配置权重目录并设为真实模式
+go build -o build\bin\octctl.exe ./kernel/cmd/octctl
+build\bin\octctl.exe validate build\plugins\opus-mt-server\manifest.json --release
+# 期望：validate PASS
 $env:OCT_ENSURER_STUB = '0'
 $env:OCTRUN_PYTHON = 'D:\superware-venv\Scripts\python.exe'
 $env:OCT_MODELS_ROOT = 'D:\superware-models'
 New-Item -ItemType Directory -Force -Path build\tmp-real | Out-Null
-build\bin\octctl.exe validate build\plugins\opus-mt-server\manifest.json --release
-# 期望：validate PASS
 ```
 
 ```powershell
-# 3) 调用 registry.call（rpc.mjs 见 2.2 节；参数文件写好后再调用）
-'{"name":"opus-mt-server.convert","params":{"text":"你好世界","from":"zh","to":"en"}}' |
-  Set-Content -Encoding ascii build\tmp-opus.json
+# 3) 调用 registry.call（rpc.mjs 见 2.2 节；含中文的 JSON 必须写 UTF-8 无 BOM，
+#    不要用 Set-Content -Encoding ascii 或 -Encoding utf8（PS5.1 会分别写 '?' 或 BOM））
+$p = Join-Path $PWD 'build\tmp-opus.json'
+$j = '{"name":"opus-mt-server.convert","params":{"text":"你好世界","from":"zh","to":"en"}}'
+[IO.File]::WriteAllText($p, $j, [Text.UTF8Encoding]::new($false))
 node rpc.mjs build registry.call @build\tmp-opus.json
-# 期望：返回 result 中 text 为非空中文译文（不再是 stub 的 "OPUS:" 前缀、stub:false），
+# 期望：返回 result 中 text 为非空英文译文（不再是 stub 的 "OPUS:" 前缀、stub:false），
 #       modelId="opusMT-zh-en"，modelSource="acquired"
 ```
 
 ```powershell
 # 4) sherpa-onnx：STT 与 TTS（准备任意 16k 单声道 wav 到 build\tmp-real\sample.wav）
-'{"name":"sherpa-onnx.stt","params":{"input":"build/tmp-real/sample.wav","language":"zh"}}' |
-  Set-Content -Encoding ascii build\tmp-stt.json
+$p = Join-Path $PWD 'build\tmp-stt.json'
+$j = '{"name":"sherpa-onnx.stt","params":{"input":"build/tmp-real/sample.wav","language":"zh"}}'
+[IO.File]::WriteAllText($p, $j, [Text.UTF8Encoding]::new($false))
 node rpc.mjs build registry.call @build\tmp-stt.json
 # 期望：result.text 为非空识别文本，stub:false，modelId="SenseVoiceSmall"
 
-'{"name":"sherpa-onnx.tts","params":{"text":"你好世界","output":"build/tmp-real/kokoro.wav"}}' |
-  Set-Content -Encoding ascii build\tmp-tts.json
+$p = Join-Path $PWD 'build\tmp-tts.json'
+$j = '{"name":"sherpa-onnx.tts","params":{"text":"你好世界","output":"build/tmp-real/kokoro.wav"}}'
+[IO.File]::WriteAllText($p, $j, [Text.UTF8Encoding]::new($false))
 node rpc.mjs build registry.call @build\tmp-tts.json
 # 期望：result.text 存在、sampleRate=24000、stub:false；build\tmp-real\kokoro.wav 为
 #       24kHz 单声道 16bit 非空 WAV
@@ -319,8 +335,9 @@ node rpc.mjs build registry.call @build\tmp-tts.json
 
 ```powershell
 # 5) moss-tts-onnx：TTS（上述环境变量保持）
-'{"name":"moss-tts-onnx.tts","params":{"text":"第一句。第二句。","output":"build/tmp-real/moss.wav"}}' |
-  Set-Content -Encoding ascii build\tmp-moss.json
+$p = Join-Path $PWD 'build\tmp-moss.json'
+$j = '{"name":"moss-tts-onnx.tts","params":{"text":"第一句。第二句。","output":"build/tmp-real/moss.wav"}}'
+[IO.File]::WriteAllText($p, $j, [Text.UTF8Encoding]::new($false))
 node rpc.mjs build registry.call @build\tmp-moss.json
 # 期望：result.chunks>=1、sampleRate=48000、channels=2、stub:false；
 #       build\tmp-real\moss.wav 为非空 48kHz 立体声 WAV

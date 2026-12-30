@@ -30,7 +30,7 @@ pnpm -C ui install --frozen-lockfile   # ui/node_modules 存在才能跑 pnpm li
 ```powershell
 just sbom
 # 期望输出：
-# SBOM 已生成: E:\Project\SuperWare\build\sbom\sbom.json
+# SBOM 已生成: <仓库根>\build\sbom\sbom.json
 #   组件数: 66（go=33, npm=6, pypi=27）
 ```
 
