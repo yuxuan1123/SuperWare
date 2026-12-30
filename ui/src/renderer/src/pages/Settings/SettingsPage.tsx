@@ -1,7 +1,7 @@
 // SettingsPage：设置导航壳（§12.4 末行：导航、data-sec 锚点、路由全部由
 // sections.ts 经 sectionsgen 派生，禁止手写第二份清单）。
-// 导航项图标：§12.13 导航 12 枚（A–L 面板一一对应，G 段接线）。
-// 路由：#/settings/{a..l}（hash 与内部 state 双同步）；面板懒加载。
+// 导航项图标：§12.13 导航 12 枚（A–L 一一对应，G 段接线）+ M6 A2 的 M「凭据」（lock）。
+// 路由：#/settings/{a..m}（hash 与内部 state 双同步）；面板懒加载。
 import React, { lazy, useEffect, useState } from 'react'
 import {
   DATASEC,
@@ -25,6 +25,7 @@ const PANEL_LAZY: Record<string, React.LazyExoticComponent<React.ComponentType>>
   Health: lazy(() => import('./panels/Health').then((m) => ({ default: m.Health }))),
   ModelsMemory: lazy(() => import('./panels/ModelsMemory').then((m) => ({ default: m.ModelsMemory }))),
   Hotkeys: lazy(() => import('./panels/Hotkeys').then((m) => ({ default: m.Hotkeys }))),
+  Credentials: lazy(() => import('./panels/Credentials').then((m) => ({ default: m.Credentials }))),
 }
 
 function routeFromHash(): string {

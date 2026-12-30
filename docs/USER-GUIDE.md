@@ -367,3 +367,64 @@ node rpc.mjs build registry.models.acquire @build\tmp-acq.json
 | `oim` 提示 broker 断连 | oimd（librime）或 mock broker 未就绪 / TCP 端口未监听 | 仅回环 `127.0.0.1`；检查 broker 状态与事件 `oim.event`；无真实 TSF 环境以 mock broker 语义测试为准（未验项） |
 | `sbom` 生成失败 | `pnpm` 不可用、`ui/node_modules` 缺失，或 Go 模块缓存缺 `.mod` | `pnpm -C ui install --frozen-lockfile`；`go mod download`；见 `docs/SBOM.md` |
 | 本机全量 harness `TestColdStartP50` 失败 | 本机瞬时调度/杀软扫描等机器态抖动（预算 100ms 不改） | 以 CI contract 绿为准；本机记录样本到 `docs/ACCEPTANCE-M5.md` / `docs/PROBLEMS.md` |
+
+## 6. M6 宿主复验步骤（A1 overlay 真鼠标选区 / A2 凭据面板 / A3 CDP 冒烟）
+
+本节命令可直接复制（PowerShell 5.1，仓库根执行）。自动化冒烟零第三方依赖（Node 22+ 内置 WebSocket/fetch；Windows 窗口样式经 PowerShell + User32）。
+
+### 6.1 一键自动化冒烟（A1/A2/A3 回归）
+
+```powershell
+# 前置构建 + 27 插件 staged root + Electron 宿主 CDP 验证
+# （just host-smoke = just octd + just dev-build + just ui-build + node 脚本）
+just host-smoke
+# 期望：7 行 PASS，退出码 0，最后一行「证据 JSON: build/h-logs/m6-smoke.json」
+#   PASS staging 27 首方插件 + kernel + resources
+#   PASS host 启动 + CDP 连接
+#   PASS kernel 连接就绪（status.connected）
+#   PASS plugin.list = 27（app 14 / tool 11 / overlay 2）
+#   PASS 设置面板 M「凭据」可开启（13 导航项）
+#   PASS E1 凭据 RPC set→list(仅键名)→remove + 明文不回显/不落盘
+#   PASS A1 overlay open→begin→(穿透关闭)→select→result→(穿透恢复)→reset
+# 证据 JSON（ignored）：build/h-logs/m6-smoke.json
+# 等价手写命令：node tools\host-smoke\cdp-smoke.mjs --out build\h-logs\m6-smoke.json
+```
+
+说明：脚本默认在 `build\tmp-host-root-m6` 装配 27 个首方插件（不含示例 `oct.hello-go`）并复制 `resources/` 与 `build/kernel/octd.exe`，随机端口启动 Electron，结束后清理（`--keep` 可保留 staged root）。
+
+### 6.2 A1 真实鼠标拖拽框选（人工项；自动化只验证窗口穿透状态切换）
+
+```powershell
+# 自动化用例全绿后，脚本会重新进入选区交互态并暂停等待真实拖拽
+node tools\host-smoke\cdp-smoke.mjs --manual
+# 期望（人工观察）：
+# 1) 出现全屏透明置顶浮层「翻译选区」，提示“拖拽框选要翻译的区域”；
+#    此时鼠标可落窗（窗口无 WS_EX_TRANSPARENT/穿透关闭）。
+# 2) 用真实鼠标左键拖拽 >4px：出现选区矩形；松开后浮层进入结果面板
+#    （“已框选区域（等待采集/翻译结果）”或译文），并立即恢复固定穿透
+#    （桌面其他窗口可正常点击；窗口重新带 WS_EX_LAYERED|WS_EX_TRANSPARENT）。
+# 3) 按回车结束并关闭宿主（脚本清理 Electron/octd 进程）。
+```
+
+### 6.3 A2 宿主凭据面板（E1）
+
+```powershell
+# 自动：just host-smoke 已覆盖设置→凭据面板可开启、host.secrets.set/list/remove 与明文零泄露扫描。
+# 人工（可选）：启动宿主后进入 设置 → 凭据：
+# 1) 列表显示键名 + 是否已设置（不显示值）；
+# 2) 填插件 ID / 键名 / 值（password 输入框）→ 点「设置」：提示“已保存…（值不回显）”，输入框清空；
+# 3) 点「删除」后该行消失；
+# 4) 检查 <root>\state\logs\host-audit.jsonl 与内核日志：只出现 pluginId/key，不出现明文值。
+```
+
+### 6.4 A3 保留人工项（不冒充自动化 PASS）
+
+```powershell
+# 跨屏真实取色（需多显示器/真实鼠标落点；pick.start/stop 自动化已验）：
+#   启动宿主 → plugin.call colorpicker pick.start → 在目标屏移动/左键取色/双击右键或 Esc 退出，
+#   确认放大镜跟随与颜色历史正确。
+# 真实锁屏（会锁定当前桌面；自动化仅验 dryRun）：
+#   先在可恢复会话备好解锁密码/远程恢复手段 → plugin.call screenlock lock {} →
+#   确认真锁屏窗出现且密码解锁恢复。
+# 多窗口 z 序视觉层级：多开子窗/浮层确认置顶与遮挡符合预期。
+```

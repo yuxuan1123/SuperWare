@@ -1,7 +1,7 @@
 # REFERENCE — 生成物（勿手改）
 
 > 由 `just gen`（tools/protogen）从 `schema/rpc.schema.json` + `schema/errors.json` 生成。
-> 协议版本：2　方法：67　事件：11　错误码：25（含无数字码诊断码 2）
+> 协议版本：2　方法：70　事件：11　错误码：25（含无数字码诊断码 2）
 
 ## 方法（§5.6 宿主→内核；§5.6.2 插件↔内核）
 
@@ -34,6 +34,9 @@
 | `gate.model_release` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED | §5.6.2 |
 | `gate.net_request` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED, E_TIMEOUT, E_IO | §5.6.2 |
 | `gate.spawn` | plugin-to-kernel | object(任意) | object(任意) | E_PERMISSION_DENIED, E_TIMEOUT | §5.6.2 |
+| `host.secrets.list` | host-to-kernel | pluginId? | [key, pluginId, set, updatedAt?] | E_IO | §13.3 |
+| `host.secrets.remove` | host-to-kernel | key, pluginId | key, pluginId, set | E_INVALID_PARAMS, E_IO | §13.3 |
+| `host.secrets.set` | host-to-kernel | key, pluginId, value | key, pluginId, set | E_INVALID_PARAMS, E_IO | §13.3 |
 | `hotkeys.get` | host-to-kernel | object(任意) | object(任意) | — | §5.6 |
 | `hotkeys.set` | host-to-kernel | combo?, hotkeyId, pluginId | object(任意) | E_HOTKEY_CONFLICT | §5.6 |
 | `kernel.ping` | host-to-kernel | object(任意) | pong | — | §5.6 |

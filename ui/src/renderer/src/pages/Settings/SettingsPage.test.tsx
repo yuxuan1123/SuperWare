@@ -1,4 +1,4 @@
-// SettingsPage 契约测试（§12.4）：导航 12 项、data-sec 锚点、hash 路由、
+// SettingsPage 契约测试（§12.4；M6 A2 授权扩为 A–M 13 项）：导航、data-sec 锚点、hash 路由、
 // 四处派生与 sections.ts 单源一致（E 段三点盯紧①的 renderer 侧断言）。
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeAll, afterEach } from 'vitest'
@@ -27,6 +27,7 @@ import './panels/Functions'
 import './panels/Health'
 import './panels/ModelsMemory'
 import './panels/Hotkeys'
+import './panels/Credentials'
 
 afterEach(cleanup)
 
@@ -45,18 +46,18 @@ beforeAll(() => {
 })
 
 describe('SettingsPage 导航壳', () => {
-  it('sections.ts 单源：12 项 A–L，四处派生一致', () => {
-    expect(SECTIONS).toHaveLength(12)
-    expect(NAV_ITEMS).toHaveLength(12)
-    expect(Object.keys(ROUTES)).toHaveLength(12)
-    expect(Object.keys(DATASEC)).toHaveLength(12)
+  it('sections.ts 单源：13 项 A–M，四处派生一致', () => {
+    expect(SECTIONS).toHaveLength(13)
+    expect(NAV_ITEMS).toHaveLength(13)
+    expect(Object.keys(ROUTES)).toHaveLength(13)
+    expect(Object.keys(DATASEC)).toHaveLength(13)
     for (const s of SECTIONS) {
       expect(ROUTES[s.route]).toBe(s.panel)
       expect(DATASEC[s.id]).toBe(`sett-${s.id.toLowerCase()}`)
     }
   })
 
-  it('导航渲染 12 项，默认路由 A（Deps），data-sec=sett-a', async () => {
+  it('导航渲染 13 项，默认路由 A（Deps），data-sec=sett-a', async () => {
     window.location.hash = ''
     render(<SettingsPage />)
     await waitFor(() => {

@@ -17,6 +17,7 @@ export const SECTIONS: DerivedSection[] = [
   { id: 'J', title: '插件健康', nav: '插件健康', dataSec: 'sett-j', route: '/settings/j', panel: 'Health', icon: 'health' },
   { id: 'K', title: '外部地址与内存', nav: '外部地址·内存', dataSec: 'sett-k', route: '/settings/k', panel: 'ModelsMemory', icon: 'external' },
   { id: 'L', title: '热键', nav: '热键', dataSec: 'sett-l', route: '/settings/l', panel: 'Hotkeys', icon: 'hotkeys' },
+  { id: 'M', title: '凭据', nav: '凭据', dataSec: 'sett-m', route: '/settings/m', panel: 'Credentials', icon: 'lock' },
 ]
 
 export const DEFAULT_ROUTE = '/settings/a'

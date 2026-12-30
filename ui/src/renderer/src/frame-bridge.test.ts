@@ -1,7 +1,7 @@
 // frame-bridge.test.ts：wire 的 source 校验（confused-deputy 防护）。
 // node 环境无 DOM：手写 fake window/iframe/MessageEvent，只测转发判定逻辑。
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { wire } from './frame-bridge'
+import { makeEventForwarder, wire } from './frame-bridge'
 
 function makeEnv(): {
   win: { addEventListener: (t: string, f: (ev: unknown) => void) => void; octHost: unknown }
@@ -82,6 +82,26 @@ describe('wire：source 精确匹配（A/B 会话隔离）', () => {
     expect(frameB.contentWindow.postMessage).toHaveBeenCalledWith(
       { t: 'rpc-res', id: '1', result: 1 },
       '*',
+    )
+  })
+})
+
+describe('makeEventForwarder：按插件归属过滤内核事件（M6 A1）', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('仅投递 source===pluginId 的事件，不广播越权', () => {
+    const frame = makeFrame()
+    vi.stubGlobal('document', {
+      querySelector: () => ({ contentWindow: frame.contentWindow }),
+    })
+    const fwd = makeEventForwarder('sess-A', 'translate_overlay', 'null')
+    fwd({ source: 'home', type: 'evil', data: {} })
+    fwd({ source: 'kernel', type: 'kernel.notice', data: {} })
+    expect(frame.contentWindow.postMessage).not.toHaveBeenCalled()
+    fwd({ source: 'translate_overlay', type: 'translate.select.begin', data: { phase: 'selecting' } })
+    expect(frame.contentWindow.postMessage).toHaveBeenCalledWith(
+      { t: 'evt', name: 'translate.select.begin', data: { phase: 'selecting' } },
+      'null',
     )
   })
 })

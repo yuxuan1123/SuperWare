@@ -763,6 +763,82 @@
       "result": { "type": "object", "additionalProperties": true },
       "ref": "§5.6"
     },
+    "host.secrets.list": {
+      "direction": "host-to-kernel",
+      "summary": "宿主专属凭据元数据列表（只列键名/是否已设置，绝不含明文；M6 E1）",
+      "params": {
+        "type": "object",
+        "properties": { "pluginId": { "$ref": "#/defs/pluginId" } },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["pluginId", "key", "set"],
+          "properties": {
+            "pluginId": { "$ref": "#/defs/pluginId" },
+            "key": { "type": "string" },
+            "set": { "type": "boolean" },
+            "updatedAt": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "errors": ["E_IO"],
+      "ref": "§13.3"
+    },
+    "host.secrets.set": {
+      "direction": "host-to-kernel",
+      "summary": "宿主专属凭据写入（明文仅入内核密钥库，不回显；M6 E1）",
+      "params": {
+        "type": "object",
+        "required": ["pluginId", "key", "value"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "key": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$" },
+          "value": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["pluginId", "key", "set"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "key": { "type": "string" },
+          "set": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "errors": ["E_INVALID_PARAMS", "E_IO"],
+      "ref": "§13.3"
+    },
+    "host.secrets.remove": {
+      "direction": "host-to-kernel",
+      "summary": "宿主专属凭据删除（幂等；M6 E1）",
+      "params": {
+        "type": "object",
+        "required": ["pluginId", "key"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "key": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$" }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": ["pluginId", "key", "set"],
+        "properties": {
+          "pluginId": { "$ref": "#/defs/pluginId" },
+          "key": { "type": "string" },
+          "set": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "errors": ["E_INVALID_PARAMS", "E_IO"],
+      "ref": "§13.3"
+    },
     "$/stream.open": {
       "direction": "host-to-kernel",
       "directions": ["host-to-kernel", "plugin-to-kernel"],

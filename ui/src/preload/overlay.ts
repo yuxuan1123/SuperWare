@@ -37,4 +37,9 @@ contextBridge.exposeInMainWorld('octOverlay', {
   phase: (): Promise<string> => ipcRenderer.invoke('overlay:phase'),
   /** 页面主动请求关闭（closing 相位后宿主销毁窗口）。 */
   close: (): Promise<void> => ipcRenderer.invoke('overlay:close'),
+  /** 选区阶段切换鼠标模式（true=接收鼠标；false=恢复固定穿透，M6 A1）。 */
+  setInteractive: (interactive: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('overlay:set-interactive', interactive === true),
+  /** 查询当前交互模式（诊断/自动化验证用）。 */
+  isInteractive: (): Promise<boolean> => ipcRenderer.invoke('overlay:interactive-state'),
 })

@@ -234,6 +234,11 @@ ui-build:
     if exist ui\out rmdir /s /q ui\out
     cd ui && node_modules\.bin\electron-vite build
 
+# 宿主 CDP 自动化冒烟（M6 A3）：构建 + 27 插件 staged root + Electron CDP 验证。
+# 证据 JSON 落 build/h-logs/m6-smoke.json（ignored）；真锁屏/跨屏取色仍为人工项。
+host-smoke: octd dev-build ui-build
+    node tools\host-smoke\cdp-smoke.mjs --out build/h-logs/m6-smoke.json
+
 # 宿主安装包（PLAN-M5 段 B，B1）：nsis + portable 双目标（裁决 5）。
 # 前置：dev-build（build/plugins）+ octd（build/kernel/octd.exe）+ ui-build（ui/out）。
 # 配置：ui/electron-builder.yml；产物落 build/dist/host/（不入库）。

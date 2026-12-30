@@ -52,6 +52,49 @@ export const RPC_WHITELIST: ReadonlySet<string> = new Set([
   'ui.setSettings',
 ])
 
+/**
+ * 宿主专属 RPC（M6 E1/A2）：仅主窗设置面板经 kernel:rpc 可调；
+ * 不进 RPC_WHITELIST（win:rpc 插件子窗拒绝），dispatchFrameRpc（iframe/overlay
+ * 标准桥）显式拒绝，插件进程面内核 -32601。明文不回显；审计只落键名。
+ */
+export const HOST_ONLY_RPC: ReadonlySet<string> = new Set([
+  'host.secrets.list',
+  'host.secrets.set',
+  'host.secrets.remove',
+])
+
+/** authAuditDetail：宿主专属方法的审计明细——只落 pluginId/key，绝不落 value。 */
+function hostAuditDetail(method: string, params: unknown): unknown {
+  if (!HOST_ONLY_RPC.has(method)) return undefined
+  const p = (params ?? {}) as { pluginId?: unknown; key?: unknown }
+  return {
+    hostOnly: true,
+    pluginId: typeof p.pluginId === 'string' ? p.pluginId : '',
+    key: typeof p.key === 'string' ? p.key : '',
+  }
+}
+
+/** KernelEventLike：内核事件最小形状（转发过滤用）。 */
+export interface KernelEventLike {
+  source: string
+  type: string
+  data: unknown
+}
+
+/**
+ * pluginEventFrame：按插件归属过滤内核事件（M6 A1）。
+ * 只允许 source === 插件自身 id 的事件转为标准桥 evt 帧；其余（含 kernel、
+ * 其他插件自定义事件）一律丢弃——不广播越权。
+ */
+export function pluginEventFrame(
+  ev: KernelEventLike,
+  pluginId: string,
+): { t: 'evt'; name: string; data: unknown } | null {
+  if (!ev || typeof ev.source !== 'string' || ev.source !== pluginId) return null
+  if (typeof ev.type !== 'string' || ev.type.length === 0) return null
+  return { t: 'evt', name: ev.type, data: ev.data }
+}
+
 interface RpcRequest {
   method: string
   params?: unknown
@@ -97,6 +140,21 @@ export function dispatchFrameRpc(
   method: string,
   params?: unknown,
 ): Promise<{ result: unknown }> {
+  // M6 E1：宿主专属凭据方法不开放给任何插件 iframe/overlay 会话（即使
+  // manifest.ui.bridgeMethods 误声明也拒绝），审计只落键名。
+  if (HOST_ONLY_RPC.has(method)) {
+    const sess = deps.frames.get(sessionId)
+    deps.audit({
+      ts: Date.now(),
+      pluginId: sess?.pluginId ?? '',
+      sessionId,
+      method,
+      result: 'denied',
+      detail: { reason: 'host-only-method', ...(hostAuditDetail(method, params) as object) },
+    })
+    const err = new Error(`E_PERMISSION_DENIED: host-only-method: ${method}`)
+    return Promise.reject(Object.assign(err, { code: -32_005 }))
+  }
   const verdict = deps.frames.filter(sessionId, method)
   if (!verdict.ok) {
     deps.audit({
@@ -144,7 +202,9 @@ export function registerBridge(
   deps: BridgeDeps,
 ): void {
   ipcMain.handle(CHANNELS.kernelRpc, (_event, req: RpcRequest) => {
-    if (typeof req?.method !== 'string' || !RPC_WHITELIST.has(req.method)) {
+    const method = req?.method
+    const hostOnly = typeof method === 'string' && HOST_ONLY_RPC.has(method)
+    if (typeof method !== 'string' || (!RPC_WHITELIST.has(method) && !hostOnly)) {
       return Promise.reject({
         code: -32_605,
         message: `E_PERMISSION_DENIED: 方法不在宿主白名单: ${req?.method ?? '<missing>'}`,
@@ -152,16 +212,37 @@ export function registerBridge(
     }
     // 托盘「最近插件」：palette 执行 / 热键触发 / 文件拉起均经此白名单通道
     // 调 plugin.call/start，成功即记录（§12.5 菜单最近插件）。
-    if (req.method === 'plugin.call' || req.method === 'plugin.start') {
+    if (method === 'plugin.call' || method === 'plugin.start') {
       const pid = (req.params as { pluginId?: string } | undefined)?.pluginId
       if (typeof pid === 'string' && pid.length > 0) {
-        return kernel.rpc(req.method, req.params).then((res) => {
+        return kernel.rpc(method, req.params).then((res) => {
           touchRecent(pid)
           return res
         })
       }
     }
-    return kernel.rpc(req.method, req.params)
+    if (hostOnly) {
+      // 主窗专用宿主凭据面：审计只落键名（绝不落 value），错误也不回显参数。
+      const detail = hostAuditDetail(method, req.params)
+      return kernel
+        .rpc(method, req.params)
+        .then((res) => {
+          deps.audit({ ts: Date.now(), pluginId: '', sessionId: 'host', method, result: 'ok', detail })
+          return res
+        })
+        .catch((err: { code?: number; message?: string; data?: unknown }) => {
+          deps.audit({
+            ts: Date.now(),
+            pluginId: '',
+            sessionId: 'host',
+            method,
+            result: 'error',
+            detail: { ...(detail as object), code: err?.code },
+          })
+          throw { code: err?.code ?? -32_000, message: err?.message ?? '宿主凭据 RPC 失败', data: err?.data }
+        })
+    }
+    return kernel.rpc(method, req.params)
   })
 
   // 连接状态查询（M4 H 段修复：renderer store 挂载晚于 resync/connected
@@ -202,6 +283,7 @@ export function registerBridge(
         message: `E_PERMISSION_DENIED: 方法不在宿主白名单: ${req?.method ?? '<missing>'}`,
       })
     }
+    // 插件子窗（win:rpc）只认 RPC_WHITELIST：HOST_ONLY_RPC 不在此集合，天然拒绝。
     return kernel.rpc(req.method, req.params)
   })
 

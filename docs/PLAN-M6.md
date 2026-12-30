@@ -265,6 +265,18 @@ M5 全部 deferral 清零（除签名 / 真实权重类外），2.0 发布就绪
 
 ---
 
+## 4.5 段 A 执行记录（停点 7 报验）
+
+- **状态**：段 A 完成，停点 7 报验（2026-12-30）；等待 CEO 裁决，不自行开始段 B。
+- **A1**：`ui/src/main/bridge.ts`（`pluginEventFrame` 归属过滤 + `HOST_ONLY_RPC` 面隔离）、`ui/src/main/overlay.ts`（`kernel.onEvent`→按插件转发 `evt` 帧；`overlay:set-interactive` 切 `setIgnoreMouseEvents(false)`，`select/result/reset/close/closed` 恢复 `setIgnoreMouseEvents(true,{forward:true})`）、`ui/src/preload/overlay.ts`（最小面 `setInteractive/isInteractive`；仅标准桥 `overlay:frame-msg`）、`plugins/translate_overlay/main.js`（reset 发 `translate.select.reset`）、`plugins/translate_overlay/ui/sel.js`（事件驱动 + 状态兜底切换鼠标模式）。
+- **A2/E1**：`schema/rpc.schema.json` 新增 `host.secrets.list/set/remove`（host-to-kernel，`just gen` 零漂移）；`kernel/internal/secrets/secrets.go` 增元数据 `List`；新增 `kernel/internal/lifecycle/secrets_panels.go`、`kernel/internal/ipc/server_secrets.go`；设置面板新增 M「凭据」（13 项 A–M，`tools/sectionsgen` 校验与测试同步，`Credentials.tsx`）；`bridge.ts` 主窗 `kernel:rpc` 放行宿主专属方法并审计只落键名，`win:rpc`/`dispatchFrameRpc` 拒绝（`E_PERMISSION_DENIED: host-only-method`），插件面 -32601。
+- **A1/A2 用例**：UI 单测 21 文件 112 tests 全绿（新增 `bridge.test.ts`、`overlay.test.ts`、`Credentials.test.tsx`，扩展 `frame-bridge.test.ts`/`SettingsPage.test.tsx`）；harness 新增 `test/harness/m6_host_cases_test.go`（`TestM6OverlayBridgeStatic`、`TestM6HostSecretsRPC`：set/list/remove 正负例 + 明文不回显/不落盘扫描 + 插件面静态核验）。
+- **A3**：新增 `tools/host-smoke/cdp-smoke.mjs` + `just host-smoke`（自动 staging 27 首方插件 → Electron CDP → OS 窗口样式），本机实测 7/7 PASS；证据 `build/h-logs/m6-smoke.json`：overlay 页面 `isInteractive`（open/begin=true，select/result/reset=false）与 OS `exStyle` `0x08000008`↔`0x08080028`（透明位切换）一致；凭据 `frame.rpc` 被拒（`E_PERMISSION_DENIED: host-only-method`）、明文零泄露；设置 13 导航项与 M 面板可开启。真实鼠标拖拽 `--manual` 人工步骤与跨屏取色/真锁屏/多窗 z 序保留人工项，写入 `docs/USER-GUIDE.md` §6。
+- **文档更新**：`docs/PROBLEMS.md` 234 关闭、235 宿主面板关闭（非 Windows plain 保留 deferral）、255 更新为 A3 脚本化结果与剩余人工项、§6 总表同步；`docs/USER-GUIDE.md` 新增 §6。
+- **门禁/CI**：见停点 7 报验（gen/ui-check/kernelpurity/test-perms/validate-all + 三 workflow run id）。
+
+---
+
 ## 5. 段 B：数据面与配置实时性（并入停点 8）
 
 - **B1（PROBLEMS 229）**：mdeditor >16MB 文件读写改走 §3.5 数据面流；宿主 `ui/src/main` 增数据面流消费端（插件 `data-convert.stream` / mdeditor 大文件流事件 → 宿主读 A/B 端管道 → 分块落盘/读取，不经控制面分页搬运）；控制面只传元数据/流句柄。

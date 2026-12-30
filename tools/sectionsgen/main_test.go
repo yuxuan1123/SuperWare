@@ -30,6 +30,7 @@ export const SECTIONS: SectionDef[] = [
   { id: 'J', title: '插件健康', nav: '插件健康', dataSec: 'sett-j', route: '/settings/j', panel: 'Health', icon: 'health' },
   { id: 'K', title: '外部地址与内存', nav: '外部地址·内存', dataSec: 'sett-k', route: '/settings/k', panel: 'ModelsMemory', icon: 'external' },
   { id: 'L', title: '热键', nav: '热键', dataSec: 'sett-l', route: '/settings/l', panel: 'Hotkeys', icon: 'hotkeys' },
+  { id: 'M', title: '凭据', nav: '凭据', dataSec: 'sett-m', route: '/settings/m', panel: 'Credentials', icon: 'lock' },
 ]
 `
 
@@ -50,7 +51,7 @@ func TestLoadValidateOK(t *testing.T) {
 	if err := validate(s); err != nil {
 		t.Fatalf("基线应通过校验: %v", err)
 	}
-	if len(s) != 12 || s[0].ID != "A" || s[11].ID != "L" {
+	if len(s) != 13 || s[0].ID != "A" || s[11].ID != "L" || s[12].ID != "M" {
 		t.Fatalf("解析数量/顺序错误: %d 项", len(s))
 	}
 }
@@ -61,7 +62,7 @@ func TestValidateMissingSection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validate(s); err == nil || !strings.Contains(err.Error(), "12 项") {
+	if err := validate(s); err == nil || !strings.Contains(err.Error(), "13 项") {
 		t.Fatalf("缺项应报错，got: %v", err)
 	}
 }
@@ -89,7 +90,8 @@ func TestValidateRouteMismatch(t *testing.T) {
 }
 
 func TestValidateIconMismatch(t *testing.T) {
-	// 导航 12 图标 A–L 一一对应（§12.13；G 段用户裁决），错位必须报错。
+	// 导航图标 A–M 一一对应（§12.13；G 段用户裁决 + M6 A2），错位必须报错。
+	// 先把 M 改为正确 icon，再错位 L，验证仍严格校验。
 	src := strings.Replace(goodSrc, "icon: 'hotkeys'", "icon: 'plugins'", 1)
 	s, err := load(writeTmp(t, src))
 	if err != nil {
@@ -123,6 +125,8 @@ func TestEmitDeterministic(t *testing.T) {
 		"export const ROUTES",
 		"export const DEFAULT_ROUTE = '/settings/a'",
 		"icon: 'health'",
+		"{ id: 'M', title: '凭据'",
+		"icon: 'lock'",
 	} {
 		if !strings.Contains(a, want) {
 			t.Errorf("生成物缺 %q", want)

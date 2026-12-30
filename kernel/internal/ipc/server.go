@@ -471,9 +471,9 @@ func (s *Server) route(env *protocol.Envelope) (*protocol.Response, *errs.Error)
 		"plugin.import", "plugin.rollback", "plugin.remove", "registry.list", "command.list",
 		"hotkeys.get", "hotkeys.set", "ui.getSettings", "ui.setSettings":
 		return s.routeHostPanels(env)
-	// M5 段 F：§5.6 已声明但缺路由的权限面板四方法（实现见 server_perms.go）。
-	case "perms.list", "perms.authorize", "perms.revoke", "perms.audit":
-		return s.routePerms(env)
+	// M5 F 权限面板四方法 + M6 A2（E1）宿主专属凭据（server_perms.go / server_secrets.go）。
+	case "perms.list", "perms.authorize", "perms.revoke", "perms.audit", "host.secrets.list", "host.secrets.set", "host.secrets.remove":
+		return s.routePermsOrSecrets(env)
 
 	default:
 		return nil, errs.MethodNotFound(env.Method)

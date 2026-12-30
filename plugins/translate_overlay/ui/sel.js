@@ -1,7 +1,8 @@
 // sel.js：翻译选区 overlay 页。
 // 标准桥协议（§12.3 方式 3）：overlay preload 注入 window.octOverlay.bridge。
-// 说明：宿主 overlay 窗当前固定鼠标穿透（setIgnoreMouseEvents(true,{forward:true})），
-// 页面可收到 mousemove 但点击不落窗；选区交互需宿主在选区阶段关闭穿透（PROBLEMS 登记）。
+// M6 A1：宿主按插件归属转发内核事件（oct.on 订阅自身插件事件）；选区阶段
+// 经 window.octOverlay.setInteractive(true) 关闭鼠标穿透以接收真实拖拽，
+// select/result/reset/取消/关窗立即恢复固定穿透（宿主侧亦有关闭兜底）。
 (function () {
   'use strict'
   const $ = (id) => document.getElementById(id)
@@ -22,6 +23,20 @@
       oct.rpc('plugin.call', { pluginId: 'translate_overlay', method, params })
       .then((r) => (r && r.result !== undefined ? r.result : r))
 
+    // 鼠标模式：仅在选区阶段交互（false=固定穿透）。
+    let interactive = null
+    function setInteractive(on) {
+      const want = !!on
+      if (interactive === want) return
+      interactive = want
+      if (window.octOverlay && typeof window.octOverlay.setInteractive === 'function') {
+        window.octOverlay.setInteractive(want).catch(() => {})
+      }
+    }
+    oct.on('translate.select.begin', () => setInteractive(true))
+    oct.on('translate.select', () => setInteractive(false))
+    oct.on('translate.select.reset', () => setInteractive(false))
+
     let dragging = false
     let start = null
     const layer = $('layer')
@@ -38,16 +53,20 @@
     function render(st) {
       if (!st) return
       if (st.phase === 'idle') {
+        setInteractive(false)
         sel.style.display = 'none'
         $('panel').style.display = 'none'
         $('hint').textContent = '翻译选区（空闲）'
         return
       }
       if (st.phase === 'selecting') {
+        setInteractive(true)
         $('hint').textContent = '拖拽框选要翻译的区域'
         $('panel').style.display = 'none'
         return
       }
+      // result 阶段：选区已结束，恢复固定穿透。
+      setInteractive(false)
       if (st.rect) draw(st.rect)
       $('panel').style.display = 'block'
       $('hint').textContent = '已框选区域（等待采集/翻译结果）'
@@ -81,6 +100,7 @@
       }
       start = null
       if (rect.w < 4 || rect.h < 4) return
+      setInteractive(false)
       try {
         render(await call('select', { rect }))
       } catch (err) {

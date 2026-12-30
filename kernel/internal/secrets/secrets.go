@@ -45,7 +45,7 @@ type entry struct {
 }
 
 type fileFormat struct {
-	Version int                        `json:"version"`
+	Version int                         `json:"version"`
 	Entries map[string]map[string]entry `json:"entries"`
 }
 
@@ -205,6 +205,40 @@ func (s *Store) Names(pluginID string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Meta 是凭据元数据（只含键名/更新时间；绝不承载明文或密文）。
+type Meta struct {
+	PluginID  string
+	Key       string
+	UpdatedAt string
+}
+
+// List 返回密钥库中已登记条目的元数据（不读取/不解密明文）。
+// pluginID 为空时列出全部分桶；结果按 pluginId/key 升序，稳定可测。
+func (s *Store) List(pluginID string) ([]Meta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Meta, 0)
+	for pid, bucket := range f.Entries {
+		if pluginID != "" && pid != pluginID {
+			continue
+		}
+		for k, e := range bucket {
+			out = append(out, Meta{PluginID: pid, Key: k, UpdatedAt: e.UpdatedAt})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].PluginID != out[j].PluginID {
+			return out[i].PluginID < out[j].PluginID
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out, nil
 }
 
 func randHex(n int) string {

@@ -254,6 +254,57 @@
     "description": "参数 schema 随 M1 SDK 细化（§5.6.2）；进程由内核代生、纳入 Job 树，插件拿不到句柄（§13.2）",
     "type": "object"
   },
+  "host.secrets.list": {
+    "additionalProperties": false,
+    "properties": {
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "host.secrets.remove": {
+    "additionalProperties": false,
+    "properties": {
+      "key": {
+        "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+        "type": "string"
+      },
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId",
+      "key"
+    ],
+    "type": "object"
+  },
+  "host.secrets.set": {
+    "additionalProperties": false,
+    "properties": {
+      "key": {
+        "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+        "type": "string"
+      },
+      "pluginId": {
+        "description": "插件全局唯一 id",
+        "type": "string"
+      },
+      "value": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "pluginId",
+      "key",
+      "value"
+    ],
+    "type": "object"
+  },
   "hotkeys.get": {
     "additionalProperties": false,
     "type": "object"

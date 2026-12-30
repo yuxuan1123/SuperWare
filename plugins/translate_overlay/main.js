@@ -5,9 +5,10 @@
 // → plugin.call），**无私有通道**。
 //
 // 职责：选区状态机（idle → selecting → result）与意图转发：
-//   begin  → 发 translate.select.begin 事件
-//   select → 校验矩形后发 translate.select 事件（截屏/OCR/翻译由 translate 采集面承接）
+//   begin  → 发 translate.select.begin 事件（宿主据此切交互模式：接收鼠标）
+//   select → 校验矩形后发 translate.select 事件（宿主据此恢复固定穿透）
 //   result → 回填译文（来自 translate 侧或宿主）
+//   reset  → 回到 idle 并清空；发 translate.select.reset 事件（取消/结束恢复穿透）
 // 与 translate 插件复用采集面：本插件不直接碰 gate.capture_screen。
 "use strict";
 
@@ -104,9 +105,11 @@ oct.register("result", (params) => {
   return touch();
 });
 
-oct.register("reset", () => {
+oct.register("reset", async () => {
   state = { phase: "idle", rect: null, text: "", translation: "", error: "", updatedAt: 0 };
-  return touch();
+  const out = touch();
+  await oct.channel.emit("translate.select.reset", { pluginId: "translate_overlay", ts: out.updatedAt });
+  return out;
 });
 
 oct.register("show", async () => {

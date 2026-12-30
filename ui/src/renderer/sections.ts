@@ -1,4 +1,4 @@
-// sections.ts：设置面板唯一真源（§12.4 表格 A–L）。
+// sections.ts：设置面板唯一真源（§12.4 表格 A–L；M6 A2 授权扩为 A–M 含「凭据」）。
 //
 // 四处派生（主窗标题 / 子窗标题 / 侧栏导航 / data-sec 锚点 / 路由表）由
 // tools/sectionsgen 从本文件生成 ui/src/renderer/generated/sections-derived.ts
@@ -7,9 +7,9 @@
 // 格式约束（sectionsgen 按行正则解析）：SECTIONS 数组内每项必须为单行
 // 对象字面量，字段顺序 id/title/nav/dataSec/route/panel/icon 不变，值用单引号。
 // icon 为 §12.13 导航 12 图标名（A–L 面板一一对应，非字段图标；
-// G 段用户裁决，PROBLEMS 登记）。
+// G 段用户裁决，PROBLEMS 登记）；M6 A2 新增 M「凭据」复用 §12.13 的 lock 图标。
 export interface SectionDef {
-  /** 面板编号（§12.4 A–L，大写字母）。 */
+  /** 面板编号（§12.4 A–M，大写字母）。 */
   id: string
   /** 面板标题（主窗/子窗标题派生源）。 */
   title: string
@@ -38,4 +38,5 @@ export const SECTIONS: SectionDef[] = [
   { id: 'J', title: '插件健康', nav: '插件健康', dataSec: 'sett-j', route: '/settings/j', panel: 'Health', icon: 'health' },
   { id: 'K', title: '外部地址与内存', nav: '外部地址·内存', dataSec: 'sett-k', route: '/settings/k', panel: 'ModelsMemory', icon: 'external' },
   { id: 'L', title: '热键', nav: '热键', dataSec: 'sett-l', route: '/settings/l', panel: 'Hotkeys', icon: 'hotkeys' },
+  { id: 'M', title: '凭据', nav: '凭据', dataSec: 'sett-m', route: '/settings/m', panel: 'Credentials', icon: 'lock' },
 ]

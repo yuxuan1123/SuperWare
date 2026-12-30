@@ -213,6 +213,9 @@ const (
 	MethodGateModelRelease         = "gate.model_release"
 	MethodGateNetRequest           = "gate.net_request"
 	MethodGateSpawn                = "gate.spawn"
+	MethodHostSecretsList          = "host.secrets.list"
+	MethodHostSecretsRemove        = "host.secrets.remove"
+	MethodHostSecretsSet           = "host.secrets.set"
 	MethodHotkeysGet               = "hotkeys.get"
 	MethodHotkeysSet               = "hotkeys.set"
 	MethodKernelPing               = "kernel.ping"
@@ -345,6 +348,9 @@ var MethodMeta = map[string]MethodInfo{
 	"gate.model_release":         {Name: "gate.model_release", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED"}, Summary: "", Ref: "§5.6.2"},
 	"gate.net_request":           {Name: "gate.net_request", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED", "E_TIMEOUT", "E_IO"}, Summary: "", Ref: "§5.6.2"},
 	"gate.spawn":                 {Name: "gate.spawn", Direction: DirectionPluginToKernel, Errors: []string{"E_PERMISSION_DENIED", "E_TIMEOUT"}, Summary: "", Ref: "§5.6.2"},
+	"host.secrets.list":          {Name: "host.secrets.list", Direction: DirectionHostToKernel, Errors: []string{"E_IO"}, Summary: "宿主专属凭据元数据列表（只列键名/是否已设置，绝不含明文；M6 E1）", Ref: "§13.3"},
+	"host.secrets.remove":        {Name: "host.secrets.remove", Direction: DirectionHostToKernel, Errors: []string{"E_INVALID_PARAMS", "E_IO"}, Summary: "宿主专属凭据删除（幂等；M6 E1）", Ref: "§13.3"},
+	"host.secrets.set":           {Name: "host.secrets.set", Direction: DirectionHostToKernel, Errors: []string{"E_INVALID_PARAMS", "E_IO"}, Summary: "宿主专属凭据写入（明文仅入内核密钥库，不回显；M6 E1）", Ref: "§13.3"},
 	"hotkeys.get":                {Name: "hotkeys.get", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},
 	"hotkeys.set":                {Name: "hotkeys.set", Direction: DirectionHostToKernel, Errors: []string{"E_HOTKEY_CONFLICT"}, Summary: "", Ref: "§5.6"},
 	"kernel.ping":                {Name: "kernel.ping", Direction: DirectionHostToKernel, Errors: nil, Summary: "", Ref: "§5.6"},

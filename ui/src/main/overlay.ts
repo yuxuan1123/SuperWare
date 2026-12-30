@@ -1,11 +1,13 @@
 // overlay.ts：overlay 窗（§12.3 方式 3：kind:"overlay" 插件，宿主开
 // 全屏透明置顶、鼠标穿透窗；与普通插件相同的桥协议——会话子 token 由
 // frame.ts 签发、白名单/审计走 bridge.ts dispatchFrameRpc，无私有通道）。
+// M6 A1：内核事件按插件归属过滤转发（标准桥 evt 帧）+ 选区阶段交互模式
+// （默认固定穿透，结束/取消/关窗立即恢复）。
 // 超时自动回收（文档未给时长，自设计 30s，PROBLEMS.md 登记）。
 // 暴露面（§12.3 方式 3）：openOverlay/closeOverlay/overlayPhase。
 import { ipcMain, type BrowserWindow, type WebContents } from 'electron'
 import { join } from 'node:path'
-import { dispatchFrameHello, dispatchFrameRpc, type BridgeDeps } from './bridge'
+import { dispatchFrameHello, dispatchFrameRpc, pluginEventFrame, type BridgeDeps, type KernelEventLike } from './bridge'
 import { loadUiDecl } from './frame'
 import { readManifestView } from './manifest'
 import { createWindow, raiseWindow } from './windows'
@@ -17,6 +19,8 @@ const overlaySessions = new Map<number, { pluginId: string; sessionId: string }>
 /** pluginId → 当前 overlay 窗。 */
 const overlayWins = new Map<string, BrowserWindow>()
 const overlayPhases = new Map<string, OverlayPhase>()
+/** pluginId → 当前是否处于交互模式（false = 固定鼠标穿透）。 */
+const overlayInteractive = new Map<string, boolean>()
 
 let defaultTimeoutMs = 30_000
 let depsRef: OverlayDeps | null = null
@@ -43,6 +47,38 @@ function broadcastPhase(
 
 export function phaseOf(pluginId: string): OverlayPhase {
   return overlayPhases.get(pluginId) ?? 'idle'
+}
+
+/** isOverlayInteractive：当前 overlay 是否交互模式（false = 鼠标穿透）。 */
+export function isOverlayInteractive(pluginId: string): boolean {
+  return overlayInteractive.get(pluginId) === true
+}
+
+/** applyOverlayInteractive：切换选区交互/固定穿透（M6 A1）。
+ *  interactive=true → setIgnoreMouseEvents(false)（可接收鼠标）；
+ *  其余一律恢复 setIgnoreMouseEvents(true,{forward:true})。 */
+function applyOverlayInteractive(pluginId: string, interactive: boolean): boolean {
+  const win = overlayWins.get(pluginId)
+  if (!win || win.isDestroyed()) {
+    overlayInteractive.delete(pluginId)
+    return false
+  }
+  overlayInteractive.set(pluginId, interactive)
+  win.setIgnoreMouseEvents(!interactive, { forward: true })
+  return interactive
+}
+
+/** forwardOverlayKernelEvent：按插件归属过滤内核事件并转发给对应 overlay 会话
+ *  （M6 A1）。只投递 source === 该 overlay 插件的事件（标准桥 evt 帧），
+ *  内核事件与其他插件事件不广播越权。 */
+export function forwardOverlayKernelEvent(ev: KernelEventLike): void {
+  for (const [wcId, binding] of overlaySessions) {
+    const frame = pluginEventFrame(ev, binding.pluginId)
+    if (!frame) continue
+    const win = overlayWins.get(binding.pluginId)
+    if (!win || win.isDestroyed() || win.webContents.id !== wcId) continue
+    win.webContents.send('overlay:frame-msg', frame)
+  }
 }
 
 export interface OverlayDeps extends BridgeDeps {
@@ -93,8 +129,10 @@ export async function openOverlay(
   overlaySessions.set(wcId, { pluginId, sessionId })
   overlayWins.set(pluginId, win)
   overlayPhases.set(pluginId, 'active')
+  overlayInteractive.set(pluginId, false)
   broadcastPhase(pluginId, 'active', deps.getWin)
-  // §12.3：鼠标穿透（forward 供页面 hover 检测，实现局部不穿透）。
+  // §12.3：默认固定鼠标穿透（forward 供页面 hover 检测）；选区阶段由
+  // overlay:set-interactive 切交互（M6 A1），结束/取消/关窗立即恢复。
   win.setIgnoreMouseEvents(true, { forward: true })
   // 静态服务映射（A 段）：/plugin/<id>/* → plugins/<id>/ui/；entry 去 ui/ 前缀。
   const urlEntry = decl.entry.replace(/^ui\//, '')
@@ -104,6 +142,7 @@ export async function openOverlay(
     overlaySessions.delete(wcId)
     if (overlayWins.get(pluginId) === win) overlayWins.delete(pluginId)
     overlayPhases.set(pluginId, 'idle')
+    overlayInteractive.delete(pluginId)
     deps.frames.drop(sessionId)
     broadcastPhase(pluginId, 'idle', deps.getWin)
   })
@@ -122,6 +161,8 @@ export async function closeOverlay(pluginId: string): Promise<void> {
   const deps = depsRef
   const win = overlayWins.get(pluginId)
   if (!win || win.isDestroyed()) return
+  // 取消/关闭立即恢复固定鼠标穿透（M6 A1：选区结束/取消立即恢复）。
+  applyOverlayInteractive(pluginId, false)
   overlayPhases.set(pluginId, 'closing')
   if (deps) broadcastPhase(pluginId, 'closing', deps.getWin)
   await new Promise((r) => setTimeout(r, 600))
@@ -137,6 +178,10 @@ export function getOverlayWindow(pluginId: string): BrowserWindow | undefined {
 /** initOverlay：注册 overlay 桥帧通道 + 相位/关闭查询。 */
 export function initOverlay(deps: OverlayDeps): void {
   depsRef = deps
+  // M6 A1：内核事件按 overlay 插件归属过滤转发（标准桥 evt 帧，不广播越权）。
+  deps.kernel.onEvent((ev) => {
+    forwardOverlayKernelEvent(ev as KernelEventLike)
+  })
   // overlay 桥：帧经 overlay preload 直连（sessionId 按 sender 查）。
   ipcMain.on('overlay:frame-msg', (ev, msg: unknown) => {
     const m = msg as { t?: string; id?: string; method?: string; params?: unknown }
@@ -181,6 +226,17 @@ export function initOverlay(deps: OverlayDeps): void {
     const binding = overlaySessions.get(ev.sender.id)
     if (!binding) return
     void closeOverlay(binding.pluginId)
+  })
+  // M6 A1：选区阶段切换鼠标模式（仅本 overlay 会话可切；默认仍固定穿透）。
+  ipcMain.handle('overlay:set-interactive', (ev, interactive: unknown) => {
+    const binding = overlaySessions.get(ev.sender.id)
+    if (!binding) return false
+    return applyOverlayInteractive(binding.pluginId, interactive === true)
+  })
+  ipcMain.handle('overlay:interactive-state', (ev) => {
+    const binding = overlaySessions.get(ev.sender.id)
+    if (!binding) return false
+    return isOverlayInteractive(binding.pluginId)
   })
   // 带 pluginId 入口：子窗 octWin 三件 / 主窗 octHost.win 三件。
   ipcMain.handle('overlay:open', (_ev, pluginId: string) => {

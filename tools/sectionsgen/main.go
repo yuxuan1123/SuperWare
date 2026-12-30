@@ -1,7 +1,7 @@
 // sectionsgen：设置面板单源生成器（§12.4 末行；M2 E 段）。
 //
 // 从 ui/src/renderer/sections.ts（唯一真源）解析 SECTIONS 数组（每项单行），
-// 校验：12 项 A–L 连续唯一 / dataSec=sett-<小写 id> / route=/settings/<小写 id>，
+// 校验：13 项 A–M 连续唯一（M6 A2 授权扩 M「凭据」）/ dataSec=sett-<小写 id> / route=/settings/<小写 id>，
 // 生成 ui/src/renderer/generated/sections-derived.ts（四处派生物：主窗标题、
 // 子窗标题、侧栏导航、data-sec 锚点、路由表）。幂等：无时间戳、排序稳定。
 package main
@@ -30,11 +30,11 @@ type Section struct {
 // icon 为 §12.13 导航 12 图标名（A–L 面板一一对应，G 段用户裁决）。
 var itemRe = regexp.MustCompile(`^\s*\{\s*id:\s*'([A-Z])'\s*,\s*title:\s*'([^']*)'\s*,\s*nav:\s*'([^']*)'\s*,\s*dataSec:\s*'([^']*)'\s*,\s*route:\s*'([^']*)'\s*,\s*panel:\s*'([^']*)'\s*,\s*icon:\s*'([^']*)'\s*\}`)
 
-// navIcons：A–L 一一对应导航 12 图标名（§12.13；G 段用户裁决）。
+// navIcons：A–L 一一对应导航 12 图标名（§12.13；G 段用户裁决）；M6 A2 新增 M 复用 lock。
 var navIcons = map[string]string{
 	"A": "settings-source", "B": "global-policy", "C": "plugin-policy", "D": "default",
 	"E": "plugins", "F": "plugin-settings", "G": "plugin-deps", "H": "libraries",
-	"I": "functions", "J": "health", "K": "external", "L": "hotkeys",
+	"I": "functions", "J": "health", "K": "external", "L": "hotkeys", "M": "lock",
 }
 
 // load：逐行解析 sections.ts 的 SECTIONS 数组。
@@ -60,16 +60,16 @@ func load(path string) ([]Section, error) {
 	return sections, nil
 }
 
-// validate：12 项 A–L 连续唯一 + dataSec/route 与 id 派生一致。
+// validate：13 项 A–M 连续唯一（M6 A2 授权扩 M）+ dataSec/route 与 id 派生一致。
 func validate(sections []Section) error {
-	if len(sections) != 12 {
-		return fmt.Errorf("SECTIONS 必须 12 项（§12.4 A–L），实际 %d 项", len(sections))
+	if len(sections) != 13 {
+		return fmt.Errorf("SECTIONS 必须 13 项（M6 A2 授权 A–M，含「凭据」），实际 %d 项", len(sections))
 	}
 	seen := map[string]bool{}
 	for i, s := range sections {
 		want := string(rune('A' + i))
 		if s.ID != want {
-			return fmt.Errorf("第 %d 项 id=%q，应为 %q（A–L 连续）", i+1, s.ID, want)
+			return fmt.Errorf("第 %d 项 id=%q，应为 %q（A–M 连续）", i+1, s.ID, want)
 		}
 		if seen[s.ID] {
 			return fmt.Errorf("id %q 重复", s.ID)
@@ -86,7 +86,7 @@ func validate(sections []Section) error {
 			return fmt.Errorf("id %q：title/nav/panel 不得为空", s.ID)
 		}
 		if s.Icon != navIcons[s.ID] {
-			return fmt.Errorf("id %q：icon=%q，应为 %q（导航 12 图标 A–L 一一对应，§12.13）", s.ID, s.Icon, navIcons[s.ID])
+			return fmt.Errorf("id %q：icon=%q，应为 %q（导航图标 A–M 一一对应，§12.13 + M6 A2 lock）", s.ID, s.Icon, navIcons[s.ID])
 		}
 	}
 	return nil
