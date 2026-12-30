@@ -30,7 +30,7 @@
 | E | `0261d19` feat(M5-E): §13.3 密钥库（DPAPI + octctl secret + gate 代签/代填）+ batch 2 五件套（home/colorpicker/colorpicker_overlay/translate_overlay/seat-query）；`90243ba` CI 收敛；`41bf22b` 段 E 裁决回写；`02d3554` CI 回填 | 5 插件 + secrets |
 | F | `bfd85f9` ci: 三 workflow paths 白名单补 `VERSION`；`c600173` feat(M5-F): batch 3（napi_rs_tool/proxy/sync/oim）+ 权限面板四方法路由 + harness 8 用例；`e23e583` CI 回填 | 4 插件 + perms 四方法 |
 | G | `9a02ea0` feat(M5-G): 模型 provider 3 个（opus-mt/sherpa/moss-tts）+ 降级链闭环；`56ba24f` fix: 强制进程型 backend UTF-8 stdio；`2d42cf7` docs：CI 回填 | 3 provider + 降级链 |
-| H | `625013e` feat(M5-H): just sbom 离线三侧 SBOM 生成器 + release.yml sbom job；`79798d5` fix(M5-H): napi 夹具 size_t ABI + sbomgen provider 真实模式依赖标注；`7ff0772` test(M5-H): sbomgen provider 真实模式依赖口径单测；`d9786f1` chore(M5-H): sbomgen 口径注释与 docs/SBOM.md 同步（最终代码提交）；`82fa095` docs(M5-H): 四份文档 + PROBLEMS 清零 + ACCEPTANCE-M5 + PLAN-M5 回填 | SBOM + docs 4 份 + PROBLEMS 清零 + GUI 冒烟 + 收口 |
+| H | `625013e` feat(M5-H): just sbom 离线三侧 SBOM 生成器 + release.yml sbom job；`79798d5` fix(M5-H): napi 夹具 size_t ABI + sbomgen provider 真实模式依赖标注；`7ff0772` test(M5-H): sbomgen provider 真实模式依赖口径单测；`d9786f1` chore(M5-H): sbomgen 口径注释与 docs/SBOM.md 同步（最终代码提交）；`82fa095` docs(M5-H): 四份文档 + PROBLEMS 清零 + ACCEPTANCE-M5 + PLAN-M5 回填；`1dbaa2a` docs(M5-H): 停点 6 返修 R1–R11（最终 HEAD）；注：`82fa095`/`1dbaa2a` 均为 docs-only，不触发 CI | SBOM + docs 4 份 + PROBLEMS 清零 + GUI 冒烟 + 收口 |
 
 **主要产物**：
 
@@ -249,4 +249,4 @@ OS 层窗口样式枚举。自动截图本地 `build/h-logs/host-main.png`（不
 | 角色 | 结论 | 签字 / 日期 |
 | --- | --- | --- |
 | 实现方 AI | 段 H 完成，停点 6 报验：本机全量 harness（先 dev-build）绿；三 workflow 段 H 提交全绿；SBOM artifact 存在；docs 四份自测；PROBLEMS 无 open 缺陷；ACCEPTANCE-M5 八章齐全；人工 GUI 冒烟已执行并落结论 | 实现方 AI（2026-12-30） |
-| 验收方 | 待裁决（停点 6）：□ 通过 / □ 有条件通过 / □ 退回（红项见附言） | ____________________ 日期：________ |
+| 验收方 | 通过（2026-12-30，签字基线 1dbaa2a；R1–R11 返修已复核） | 验收方（2026-12-30） |

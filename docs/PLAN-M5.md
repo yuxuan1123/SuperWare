@@ -468,8 +468,16 @@
 - **全量 harness（先 `just dev-build`）**：`just test-contract` 结果 go test ./test/harness -count=1 -timeout 600s → ok superware/test/harness 324.991s（EXIT=0 全绿）。首轮发现并修复 `TestNapiRsToolLifecycle` 夹具 ABI 崩溃（PROBLEMS 254）；`TestRapidocrOcr` 首轮 60s 超时系段 H 并行执行构建/文档命令导致本机 CPU 饥饿，单跑 2.54s PASS，第二轮串行全量见 ACCEPTANCE-M5 §4/§7。门禁：`just gen` 零漂移、`just ui-check` 7/7、`just kernelpurity` 0 违规、`just test-perms` PASS、`just validate-all` PASS、`just build` PASS（CI build job 含 race）。`TestColdStartP50` 本机单跑 2026-12-30：10 样本 `[57.8766 57.9053 58.0826 60.9803 65.1304 65.7028 66.2258 71.9621 82.3955 84.7733]ms`、P50=65.7028ms / P90=82.3955ms PASS；段 F 失败样本区间 296–337ms 与本次数组均已回填 PROBLEMS 247（未改预算/样本数/无 SKIP）。
 - **人工 GUI 冒烟（一次性，自动化 CDP + OS 窗口样式枚举）**：宿主起得来 PASS；`plugin.list` 27 个（app 14 / tool 11 / overlay 2）、侧栏 14 app（设计口径）、E 面板 27 行 PASS；12 个设置面板逐一点开非空 PASS；`translate_overlay` 透明置顶窗 PASS（fullscreen 1920×1080、`WS_EX_TOPMOST`+`WS_EX_LAYERED`、target「翻译选区」、phase active→idle）；选区协议链 begin→select→result→state→reset PASS，真实鼠标拖拽因 overlay 固定鼠标穿透（PROBLEMS 234）留人工未验；`colorpicker pick.start/stop` 钩子启停 PASS，跨屏人工取色采样留未验；`screenlock lock {dryRun:true}` PASS，真实锁屏避免锁会话留人工未验。结果落 ACCEPTANCE-M5 §7 与 PROBLEMS 255。
 - **PROBLEMS 清零**：§2 存量条目分类完毕——缺陷全部「已关闭」（含段 H 夹具修复 254、历史 flaky 150/158、guard 285）；open 仅 deferral（227/228/229/230/234/235/256/257/258/167/168）与未验项（209/242/243/244/251/255）两类；未验项五要素（项/原因/影响面/可执行复验步骤/复验前置条件）齐全；新增 §6「M5 收口 open 状态总表」。条件 B 结论：短期 (a) 用户自备 venv + `OCTRUN_PYTHON` 已落 USER-GUIDE/SBOM；中期 (b) runtime 依赖 provider 登记 M6 deferral（PROBLEMS 258）；段 H 未加联网下载逻辑。
-- **CI 实测（段 H 提交 `d9786f1`）**：三 workflow 全绿——build run `52667690936` success（build 1m46s）；e2e run `52667690930` success（verify 1m51s / contract 5m58s / ui 54s）；release run `52667690967` success（sbom 54s / package 6m10s）。SBOM artifact `sbom-<sha>` 存在（`sbom` job success；最终 run `52667690967` 实测：`sbom-d9786f1bc63b5a0183380c3ebceb5431d6dfe2c9` size=2525B digest=`sha256:ba01f07e2f1fe79d3eb5f74fddb16abc477b632483c1485492eb3143cacc1ddb`；`superware-installer` size=321650448B digest=`sha256:8dd69cd81779ec06daef8207cd02cb991459d2ea52f804ef5069c19fe8686d9c`；最终 HEAD `82fa095` docs-only 不触发 CI，判据以最终代码提交 `d9786f1` run 为准；详见 ACCEPTANCE-M5 §5）。过程：`79798d5` 的 e2e run `52663790065` contract step runner 侧挂起 >10min 被后续推送并发取消；`7ff0772` 的 e2e run `52665872602` 唯一失败 `TestColdStartP50`（runner 抖动：10 样本 `[34.8909 37.9983 38.0873 39.4858 48.498 137.9891 145.5057 159.0409 219.1734 538.0968]ms`、P50=137.9891ms / P90=219.1734ms，已补 PROBLEMS 247），不改预算/样本/SKIP，按重跑 CI 绿为准。
-- **状态**：段 H 完成，停点 6 报验，等待验收方签字（不自行宣布 M5 通过）。
+- **CI 实测（段 H 提交 `d9786f1`）**：三 workflow 全绿——build run `52667690936` success（build 1m46s）；e2e run `52667690930` success（verify 1m51s / contract 5m58s / ui 54s）；release run `52667690967` success（sbom 54s / package 6m10s）。SBOM artifact `sbom-<sha>` 存在（`sbom` job success；最终 run `52667690967` 实测：`sbom-d9786f1bc63b5a0183380c3ebceb5431d6dfe2c9` size=2525B digest=`sha256:ba01f07e2f1fe79d3eb5f74fddb16abc477b632483c1485492eb3143cacc1ddb`；`superware-installer` size=321650448B digest=`sha256:8dd69cd81779ec06daef8207cd02cb991459d2ea52f804ef5069c19fe8686d9c`；最终 HEAD docs-only（`82fa095` / `1dbaa2a` / 本次停点 6 收口回填）不触发 CI，判据以最终代码提交 `d9786f1` run 为准；详见 ACCEPTANCE-M5 §5）。过程：`79798d5` 的 e2e run `52663790065` contract step runner 侧挂起 >10min 被后续推送并发取消；`7ff0772` 的 e2e run `52665872602` 唯一失败 `TestColdStartP50`（runner 抖动：10 样本 `[34.8909 37.9983 38.0873 39.4858 48.498 137.9891 145.5057 159.0409 219.1734 538.0968]ms`、P50=137.9891ms / P90=219.1734ms，已补 PROBLEMS 247），不改预算/样本/SKIP，按重跑 CI 绿为准。
+- **状态**：M5 收口完成（停点 6 通过，2026-12-30，基线 `1dbaa2a`）。
+
+### 停点 6 裁决（2026-12-30，验收方：通过）
+
+- **结论**：停点 6 通过，M5 验收通过。签字基线 `1dbaa2a`（2026-12-30）；R1–R11 与 S1/S2 返修落点逐条复核无误（`1dbaa2a` docs-only 无代码/测试/工作流改动，按设计不重跑 CI）。
+- **交付基线**：最终代码提交 `d9786f1`（build `52667690936` / e2e `52667690930` / release `52667690967` 三 workflow 全绿，artifact digest 见 ACCEPTANCE-M5 §5）；最终 HEAD `1dbaa2a`（docs-only）。
+- **未验项 / deferral**：未验项 251 / 242 / 243 / 244 / 255（+U-1）；deferral 256 / 257 / 258 / 235 / 234 / 227 / 228 / 229 / 230 / 167 / 168。
+- **硬判据**：`capability-gateway` 零改动（`git diff --stat 0fa87e1..1dbaa2a -- plugins/capability-gateway` 为空）。
+- **收口**：停点 6 签字回填完成（本提交 docs-only，`docs(M5): 停点 6 验收签字回填与 M5 收口`）；M5 收口；后续停住等 M6 立项，不自行开始 M6。
 
 ---
 
@@ -500,7 +508,7 @@
 | 停点 3 | 段 B 完成 | 安装器形态与签名 deferral 是否认可 |
 | 停点 4 | 段 D 完成 | 插件迁移用例密度（≥2 是否够）与 e2e 冒烟口径 |
 | 停点 5 | 段 G 完成 | 真实推理复验结论（本机能否覆盖，哪些挂全机器） |
-| 停点 6 | 段 H 收口 | M5 验收签字 |
+| 停点 6 | 段 H 收口 | M5 验收签字（2026-12-30 通过，签字基线 1dbaa2a） |
 
 ---
 
