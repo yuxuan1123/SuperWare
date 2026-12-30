@@ -32,7 +32,7 @@
 | C4 返修 | `6345784` fix(M6-C4): sbomgen 去重不再跳过子节点遍历（确定性回归） | `collectNodeComponents` 解耦去重/子遍历 + `node_test.go` 共享子树+稳定性；20 次指纹一致（66/69 组件） |
 | D1 | `795c155` feat(M6-D1): netwatch 迁入 2.0（manifest v2 + 官方 SDK 协议重接 + 2 harness 用例 + 28 插件矩阵） | `plugins/netwatch`、`netwatch_cases_test.go`、justfile dev-build/28 断言、release.yml plugins=28、MIGRATE 28/28 |
 | D2 | `c53ac8e` feat(M6-D2): 外部环境验收脚本化（251/242/243/244/255；显式 SKIP 与分层退出码） | `tools/env-check/main.mjs` + `just env-check`；0/1/2 退出码；结果表记 ACCEPTANCE-M6 §6 |
-| D3 | 本提交（`docs(M6-D3)` + 权限声明回收） | ACCEPTANCE-M6 八章；PLAN-M6/PROBLEMS/USER-GUIDE/SBOM/PLUGIN-DEV 收口；230 三项 legacy 权限位从 manifest 移除（`legacyAllow` 清空）；netwatch `permissions=[]`；`compareSemver` 注释与行为对齐 |
+| D3 | `bd66178` docs(M6-D3): ACCEPTANCE-M6 八章 + PLAN/PROBLEMS/USER-GUIDE/SBOM/PLUGIN-DEV 收口 + 回收 230 权限声明白名单 | ACCEPTANCE-M6 八章；PLAN-M6/PROBLEMS/USER-GUIDE/SBOM/PLUGIN-DEV 收口；230 三项 legacy 权限位从 manifest 移除（`legacyAllow` 清空）；netwatch `permissions=[]`；`compareSemver` 注释与行为对齐；后接本文件 CI 回填 docs-only 提交（不触发 CI） |
 
 **主要产物**：
 
@@ -146,13 +146,14 @@ SBOM CycloneDX（C4）→ §4 C4 + §7；netwatch 迁入（D1）→ §3/§4 D1�
 
 ## 5. CI 记录（三 workflow run id、结果、时长、artifact sha256）
 
-**最终代码提交**：D3 提交 `{{D3_SHA}}`（含 D3 文档 + 权限声明回收 + compareSemver 注释；触发 CI）。
+**最终代码提交**：`bd66178`（`docs(M6-D3)`，含 D3 文档 + 权限声明回收 + compareSemver 注释；触发 CI）。
+后接本文件 CI 回填 docs-only 提交（不触发 CI）。
 
 | workflow | run id | 结果 | job / 时长 | 链接 |
 | --- | --- | --- | --- | --- |
-| build | `{{BUILD_ID}}` | {{BUILD_RES}} | {{BUILD_DETAIL}} | https://github.com/yuxuan1123/SuperWare/actions/runs/{{BUILD_ID}} |
-| e2e | `{{E2E_ID}}` | {{E2E_RES}} | {{E2E_DETAIL}} | https://github.com/yuxuan1123/SuperWare/actions/runs/{{E2E_ID}} |
-| release | `{{REL_ID}}` | {{REL_RES}} | {{REL_DETAIL}} | https://github.com/yuxuan1123/SuperWare/actions/runs/{{REL_ID}} |
+| build | `52719035694` | success | build 2m31s（151s，vet+compile+race test） | https://github.com/yuxuan1123/SuperWare/actions/runs/52719035694 |
+| e2e | `52719035781` | success | verify 1m50s（110s）/ ui 48s / contract 6m57s（417s） | https://github.com/yuxuan1123/SuperWare/actions/runs/52719035781 |
+| release | `52719035599` | success | package 6m35s（395s）/ sbom 49s | https://github.com/yuxuan1123/SuperWare/actions/runs/52719035599 |
 
 **CI artifact**：
 
@@ -162,7 +163,7 @@ SBOM CycloneDX（C4）→ §4 C4 + §7；netwatch 迁入（D1）→ §3/§4 D1�
 - 说明：`6345784`（C4 fix）单独推送时 build/release success、e2e 因同分支连续推送被并发策略
   cancelled（非失败，最终以本表 D3 提交三 workflow 全绿为准）；`c53ac8e`（D2）build verify 失败
   原因：D1 遗留 netwatch `network` 声明未用触发 `TestPluginPermsHonest`——已在 D3 提交修复
-  （netwatch `permissions=[]` + 230 白名单回收），由本表 D3 提交复验全绿。
+  （netwatch `permissions=[]` + 230 白名单回收），由本表 D3 提交 `bd66178` 复验全绿（三 workflow success）。
 
 ## 6. 未验项与 deferral（含 D2 环境脚本实跑结果表）
 
