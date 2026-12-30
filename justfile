@@ -44,6 +44,13 @@ ui-check: ui-check-tokens ui-check-sections ui-check-icons
 kernelpurity:
     go run ./tools/kernelpurity
 
+# SBOM 生成（M5 段 H）：离线读本机依赖事实（Go 模块表 / ui pnpm 生产依赖树 /
+# Python 锁文件与 provider 第三方 import 静态扫描），不下载第三方 SBOM 工具。
+# 产物 build/sbom/sbom.json（/build/ 已被 .gitignore 覆盖，不入库）；CI release.yml
+# 的 sbom job 上传 artifact（名称 sbom-<sha>，不自动发 release）。详见 docs/SBOM.md。
+sbom:
+    go run ./tools/sbomgen -out build/sbom
+
 # 全套构建门禁（§4.4）：vet + 编译 + race 测试
 # 注意：本机缺 gcc 时 -race 不可跑，CI 自托管 runner 需预装 mingw（见 docs/PROBLEMS.md）
 build: vet compile test

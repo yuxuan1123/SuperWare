@@ -33,6 +33,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # sbom（M5 段 H）：独立 job，仅随 release.yml 的 push main + workflow_dispatch 触发
+  # （不扩 e2e 触发面）；离线生成 build/sbom/sbom.json，上传 artifact sbom-<sha>，
+  # 不自动发 release。覆盖 Go / ui pnpm 生产依赖 / Python 锁与 provider import。
+  sbom:
+    runs-on: windows-latest
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+      OCT_ENSURER_STUB: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Install just
+        uses: extractions/setup-just@v2
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Install UI dependencies
+        run: pnpm -C ui install --frozen-lockfile
+
+      - name: Generate SBOM
+        run: just sbom
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ github.sha }}
+          path: build/sbom/
+          if-no-files-found: error
+          retention-days: 14
+
   package:
     runs-on: windows-latest
     env:
