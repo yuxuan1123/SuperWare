@@ -99,20 +99,21 @@ func buildMockAddon(t *testing.T) string {
 		t.Fatalf("napi 夹具需要 mingw dlltool 在 PATH: %v", err)
 	}
 	dir := t.TempDir()
-	const cSrc = `typedef void* napi_env;
+	const cSrc = `#include <stddef.h>
+typedef void* napi_env;
 typedef void* napi_value;
 typedef void* napi_callback_info;
 typedef napi_value (*napi_callback)(napi_env, napi_callback_info);
 
-extern napi_value napi_create_string_utf8(napi_env env, const char* str, unsigned long length, napi_value* result);
+extern napi_value napi_create_string_utf8(napi_env env, const char* str, size_t length, napi_value* result);
 extern napi_value napi_set_named_property(napi_env env, napi_value object, const char* utf8name, napi_value value);
-extern napi_value napi_create_function(napi_env env, const char* utf8name, unsigned long length, napi_callback cb, void* data, napi_value* result);
-extern napi_value napi_get_cb_info(napi_env env, napi_callback_info cbinfo, unsigned long* argc, napi_value* argv, napi_value* this_arg, void** data);
+extern napi_value napi_create_function(napi_env env, const char* utf8name, size_t length, napi_callback cb, void* data, napi_value* result);
+extern napi_value napi_get_cb_info(napi_env env, napi_callback_info cbinfo, size_t* argc, napi_value* argv, napi_value* this_arg, void** data);
 extern napi_value napi_create_double(napi_env env, double value, napi_value* result);
 extern napi_value napi_get_value_double(napi_env env, napi_value value, double* result);
 
 static napi_value inc(napi_env env, napi_callback_info info) {
-  unsigned long argc = 1;
+  size_t argc = 1;
   napi_value argv[1];
   napi_value out;
   double d = 0;

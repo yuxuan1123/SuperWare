@@ -108,8 +108,10 @@ func pythonComponents(root string) ([]component, []string, error) {
 					continue
 				}
 				seenImport[dist] = true
-				if lockNames[strings.ToLower(dist)] {
-					continue // 已由 doc-convert 锁文件覆盖（版本以锁为准）
+				// 非 provider 的插件 import 已由 doc-convert 锁文件覆盖时跳过；
+				// 模型 provider 仍需单独标出 real-mode-dependency（如 numpy/onnxruntime）。
+				if lockNames[strings.ToLower(dist)] && !modelProviders[id] {
+					continue
 				}
 				scope := "plugin-dependency"
 				note := "静态扫描 plugins/" + id + "/*.py 的第三方 import；版本/许可未在仓内声明，标 unknown"
