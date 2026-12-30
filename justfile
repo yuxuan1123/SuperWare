@@ -278,6 +278,10 @@ test-contract:
 manifest:
     go run ./tools/releasegen -dist build/dist/host -out publish/manifest.json
 
+# M6 D2：外部环境验收（251/242/243/244/255；缺环境显式 SKIP，退出码 0=PASS/1=FAIL/2=SKIP）
+env-check:
+    node tools\env-check\main.mjs all
+
 # 权限接线表静态检查（§13.2 强制接线表：8 权限位 + IsHighRisk 调用点，M1 C 段）
 test-perms:
     go test ./kernel/internal/perms -run "TestWiring|TestIsHighRisk|TestPluginPermsHonest" -count=1
