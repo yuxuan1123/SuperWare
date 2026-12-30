@@ -215,6 +215,15 @@ dev-build:
     copy plugins\moss-tts-onnx\manifest.json build\plugins\moss-tts-onnx\manifest.json /Y
     copy plugins\moss-tts-onnx\main.py build\plugins\moss-tts-onnx\main.py /Y
     copy plugins\moss-tts-onnx\convert.py build\plugins\moss-tts-onnx\convert.py /Y
+    rem ---- M6 段 D1：netwatch（1.0 迁移，28 插件矩阵）----
+    if not exist build\plugins\netwatch mkdir build\plugins\netwatch
+    copy plugins\netwatch\manifest.json build\plugins\netwatch\manifest.json /Y
+    copy plugins\netwatch\main.js build\plugins\netwatch\main.js /Y
+    copy plugins\netwatch\README.md build\plugins\netwatch\README.md /Y
+    if exist build\plugins\netwatch\ui rmdir /s /q build\plugins\netwatch\ui
+    xcopy plugins\netwatch\ui build\plugins\netwatch\ui /E /I /Y >NUL
+    if exist build\plugins\netwatch\oct-sdk rmdir /s /q build\plugins\netwatch\oct-sdk
+    xcopy sdk\node\oct-sdk build\plugins\netwatch\oct-sdk /E /I /Y >NUL
 
 # 打包插件分发包 .octx（M5 段 A，裁决 2/6；格式见 docs/SPEC-OCTX.md）：
 # 打包源 = dev-build 产出的 build/plugins/<id>（含预编译 .exe 与 nativeLibs）；
@@ -237,7 +246,7 @@ ui-build:
     if exist ui\out rmdir /s /q ui\out
     cd ui && node_modules\.bin\electron-vite build
 
-# 宿主 CDP 自动化冒烟（M6 A3）：构建 + 27 插件 staged root + Electron CDP 验证。
+# 宿主 CDP 自动化冒烟（M6 A3）：构建 + 28 插件 staged root + Electron CDP 验证。
 # 证据 JSON 落 build/h-logs/m6-smoke.json（ignored）；真锁屏/跨屏取色仍为人工项。
 host-smoke: octd dev-build ui-build
     node tools\host-smoke\cdp-smoke.mjs --out build/h-logs/m6-smoke.json

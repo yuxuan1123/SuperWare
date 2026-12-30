@@ -66,10 +66,16 @@ build\bin\octctl.exe migrate kernel\cmd\octctl\testdata\legacy\colorpicker -o bu
   `image-convert`、`mdeditor`、`media-convert`、`moss-tts-onnx`、`napi_rs_tool`、`oim`、
   `opus-mt-server`、`proxy`、`rapidocr-onnx`、`screenlock`、`seat-query`、`sherpa-onnx`、
   `sync`、`translate`、`translate_overlay`、`tree`。
-- **1 个不纳入 M5**：`netwatch`——未列入 M5 规格范围，裁定延后（登记为 `docs/PROBLEMS.md`
-  的 deferral，不阻塞 M5）。其 manifest 仍保留在旧 1.0 参考目录（只读），未拷入 2.0 `plugins/`。
+- **1 个 M6 D1 迁入（28 插件矩阵）**：`netwatch`——M5 裁定延后（PROBLEMS 257），M6 D1
+  以 `octctl migrate` 产物为基线迁入 `plugins/netwatch`（manifest v2：schemaVersion 2 / kind=app /
+  type=node / entry=main.js / permissions=["network"] / commands=["/net"] / functions 5 项 /
+  load_mode=always / ui.bridgeMethods=["plugin.call"]）；协议重接官方 SDK（`require('./oct-sdk')`，
+  零协议帧；`sdk.register` + `channel.emit('netwatch.event')` 断连/恢复事件），并修复启动期
+  自动探测与 `set_gateway` 的竞态（configEpoch）。harness 用例 ≥2：`TestNetwatchEventsList`
+  与 `TestNetwatchDisconnectEvent`（真实进程；192.0.2.1 断连事件 + `netwatch.event down` 广播）。
 
-因此 28/28 均有明确结论（27 个 2.0 化 + 1 个延后），无悬空项。
+因此 28/28 全部迁入 2.0 插件矩阵（27 个 M5 + `netwatch` M6 D1），无延后、无悬空项；
+`just dev-build` 默认产出 28 个首方插件，release 打包 Volume gate 断言 `plugins=28`。
 
 ## 4. 需人工确认项清单（迁移后逐条核对）
 
@@ -83,7 +89,7 @@ build\bin\octctl.exe migrate kernel\cmd\octctl\testdata\legacy\colorpicker -o bu
 5. **权限面**：被移除的 `state`/未知权限位是否有业务依赖；2.0 改为 `OCT_PLUGIN_DATA`
    插件数据目录；联网插件需按 2.0 `net`/`profiles` 语义显式开启。
 6. **业务/协议适配**：结构迁移不等于功能可用——1.0 的 RPC 方法、UI 桥、gateway 调用需按
-   2.0 SDK/协议重接（仓库中 27 个已迁移插件的实现即参考）。
+   2.0 SDK/协议重接（仓库中 28 个已迁移插件的实现即参考）。
 7. **热键/命令/UI 字段**：迁移过滤掉的旧字段若影响功能，需按 2.0 schema 补齐。
 8. **数据迁移**：`octctl migrate` 不搬用户数据（`state/data/config` 等旧目录需用户自行
    备份/按插件迁移）。

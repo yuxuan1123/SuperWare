@@ -1,0 +1,62 @@
+{
+  "commands": [
+    {
+      "desc": "查看网关连通状态与最近断连记录",
+      "method": "status",
+      "name": "/net"
+    }
+  ],
+  "entry": "main.js",
+  "functions": [
+    {
+      "desc": "网关连通状态 / 统计 / 最近断连",
+      "method": "status",
+      "name": "netwatch.status"
+    },
+    {
+      "desc": "断连事件列表，参数 {days, limit}",
+      "method": "events",
+      "name": "netwatch.events"
+    },
+    {
+      "desc": "设置网关地址 {gateway}，留空则自动探测",
+      "method": "set_gateway",
+      "name": "netwatch.set_gateway"
+    },
+    {
+      "desc": "立即探测一次网关",
+      "method": "ping_now",
+      "name": "netwatch.ping_now"
+    },
+    {
+      "desc": "清空断连记录",
+      "method": "clear",
+      "name": "netwatch.clear"
+    }
+  ],
+  "id": "netwatch",
+  "kind": "app",
+  "maintainer": { "name": "SuperWare Team" },
+  "tags": ["netwatch", "m6"],
+  "limits": {
+    "request_timeout_ms": 15000,
+    "stdout_line_bytes": 8388608
+  },
+  "load_mode": "always",
+  "minHostVersion": "2.0.0",
+  "name": "网络维护",
+  "permissions": [
+    "network"
+  ],
+  "recycle": {
+    "background_tasks": true
+  },
+  "schemaVersion": 2,
+  "type": "node",
+  "ui": {
+    "bridgeMethods": ["plugin.call"],
+    "entry": "ui/index.html",
+    "type": "web"
+  },
+  "version": "1.0.0"
+}

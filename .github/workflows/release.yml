@@ -155,7 +155,7 @@ jobs:
           if ($plugins -lt 1) { throw "bundled plugins missing" }
 
       # M6 C1 体积门禁：Setup ≤ 180,000,000 B（严格十进制）；resources ≤ 180 MiB；
-      # 语言包仅 2（electronLanguages 生效）；打包插件恰为 27 首方（排除 oct.hello-go）。
+      # 语言包仅 2（electronLanguages 生效）；打包插件恰为 28 首方（M6 D1 含 netwatch，排除 oct.hello-go）。
       - name: Volume gate (C1)
         shell: pwsh
         run: |
@@ -176,7 +176,7 @@ jobs:
           if ($setupBytes -gt 180000000) { throw "Setup size gate failed: $setupBytes > 180000000" }
           if ($resBytes -gt $resLimit) { throw "resources size gate failed: $resBytes > $resLimit" }
           if ($locales.Count -gt 2) { throw "electronLanguages not slimmed: locales=$($locales.Count)" }
-          if ($plugins.Count -ne 27) { throw "bundled plugins expected 27, got $($plugins.Count)" }
+          if ($plugins.Count -ne 28) { throw "bundled plugins expected 28, got $($plugins.Count)" }
 
       # M6 C3：从实测 dist 产物生成 publish/manifest.json（更新检查静态 feed）。
       - name: Generate publish manifest (C3)

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // tools/host-smoke/cdp-smoke.mjs（M6 A3）：Electron 宿主 CDP 自动化冒烟脚本。
 // 零第三方依赖（Node 22+ 内置 WebSocket/fetch；Windows 窗口样式经 PowerShell+User32）。
-// 覆盖：宿主启动 → plugin.list=27 → 设置 13 面板（含 M 凭据）→ E1 凭据 RPC 正负例
+// 覆盖：宿主启动 → plugin.list=28 → 设置 13 面板（含 M 凭据）→ E1 凭据 RPC 正负例
 //       + 明文零泄露扫描 → A1 openOverlay→begin→(穿透关闭)→select→result→(穿透恢复)→reset
 //       + OS 窗口样式（WS_EX_LAYERED/WS_EX_TOPMOST/WS_EX_TRANSPARENT）。
 // 用法：
 //   just host-smoke  （= just octd + just dev-build + just ui-build + node 本脚本）
 //   或：node tools/host-smoke/cdp-smoke.mjs --out build/h-logs/m6-smoke.json
-// 可选：--root <stagedRoot>（默认 build/tmp-host-root-m6，脚本自行装配 27 插件）
+// 可选：--root <stagedRoot>（默认 build/tmp-host-root-m6，脚本自行装配 28 插件）
 //       --keep（保留 staged root）
 //       --manual（自动化跑完后切回选区交互态并暂停，人工真实鼠标拖拽框选后回车退出）
 // 真锁屏 / 跨屏真实取色 / 真实鼠标拖拽仍为人工项（见 docs/USER-GUIDE.md 复验步骤）。
@@ -245,7 +245,7 @@ let exitCode = 1
 let hostLogs = ''
 try {
   stage = stageRoot()
-  record('staging 27 首方插件 + kernel + resources', stage.length === 27, { count: stage.length, root: STAGE })
+  record('staging 28 首方插件 + kernel + resources', stage.length === 28, { count: stage.length, root: STAGE })
 
   const port = await freePort()
   const childEnv = {
@@ -282,12 +282,12 @@ try {
   )
   record('kernel 连接就绪（status.connected）', status?.connected === true, status)
 
-  // plugin.list = 27（app 14 / tool 11 / overlay 2）
+  // plugin.list = 28（app 15 / tool 11 / overlay 2；M6 D1 纳入 netwatch）
   const plist = await main.waitFor(
-    "(async()=>{try{const r=await window.octHost.rpc('plugin.list');const a=Array.isArray(r)?r:(r&&r.plugins)||[];return a.length>=27?{n:a.length,kinds:a.reduce((m,p)=>{m[p.kind]=(m[p.kind]||0)+1;return m},{})}:null}catch{return null}})()",
+    "(async()=>{try{const r=await window.octHost.rpc('plugin.list');const a=Array.isArray(r)?r:(r&&r.plugins)||[];return a.length>=28?{n:a.length,kinds:a.reduce((m,p)=>{m[p.kind]=(m[p.kind]||0)+1;return m},{})}:null}catch{return null}})()",
     20000,
   )
-  record('plugin.list = 27（app 14 / tool 11 / overlay 2）', plist.n === 27 && plist.kinds?.app === 14 && plist.kinds?.tool === 11 && plist.kinds?.overlay === 2, plist)
+  record('plugin.list = 28（app 15 / tool 11 / overlay 2）', plist.n === 28 && plist.kinds?.app === 15 && plist.kinds?.tool === 11 && plist.kinds?.overlay === 2, plist)
 
   // 设置 13 面板（含 M 凭据）
   const panel = await main.eval(`(async()=>{
