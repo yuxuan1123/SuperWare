@@ -8,6 +8,7 @@
 // 产物：<out>/sbom.json（默认 build/sbom/sbom.json，已由 .gitignore 覆盖）。
 // 组件字段：name / version / ecosystem / source / license（取不到标 unknown，不臆造）/ scope。
 // 输出确定性：按 ecosystem → name → version → scope 排序，不含时间戳。
+// 字段/覆盖口径与 docs/SBOM.md 保持一致；调整时两边同步更新。
 package main
 
 import (
