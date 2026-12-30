@@ -44,7 +44,8 @@ def send(obj):
 
 def main():
     # 就绪握手首帧（spawn 后内核独立预算内必须到达）。
-    send({"v": 1, "type": "ready", "backend": BACKEND, "models": ["hy-mt2-zh-en", "hy-mt2-en-zh"], "stub": STUB})
+    # M6 B2/167：ready.models 与 manifest providesModels（hy_mt-v2）保持一致。
+    send({"v": 1, "type": "ready", "backend": BACKEND, "models": ["hy_mt-v2"], "stub": STUB})
     for line in sys.stdin:
         line = line.strip()
         if not line:

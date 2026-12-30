@@ -280,10 +280,15 @@ M5 全部 deferral 清零（除签名 / 真实权重类外），2.0 发布就绪
 ## 5. 段 B：数据面与配置实时性（并入停点 8）
 
 - **B1（PROBLEMS 229）**：mdeditor >16MB 文件读写改走 §3.5 数据面流；宿主 `ui/src/main` 增数据面流消费端（插件 `data-convert.stream` / mdeditor 大文件流事件 → 宿主读 A/B 端管道 → 分块落盘/读取，不经控制面分页搬运）；控制面只传元数据/流句柄。
-  - 判据：生成 20MB 临时文件读写 e2e 用例（读回 SHA-256 一致、写回落盘一致、控制面帧不 > 预算、超时/断流清理）；≤16MB 旧路径回归不回归。
+  - **阈值口径（M6 B1 定稿）**：**>16 MiB（16,777,216 B）** 走数据面流；**≤16 MiB 保留控制面路径**（`gate.file_read` 512KB/页分页 / `gate.file_write` offset 分块，行为与 M5 一致）。
+  - **写方向（宿主→插件落盘）**：宿主 `$/stream.open {pluginId, kind}`（M4 F 既有链路）；kind = `mdeditor.write:<bytes>:<base64url(relPath)>`；插件 `OnStream` 经 `gate.file_write` Check/建 `<target>.oct-tmp` → 读帧直写 → 字节数一致后 `os.Rename` 原子替换；中断/字节数不符删除临时文件、目标不动 → Emit `mdeditor.write.done`。
+  - **读方向（插件→宿主落盘）**：插件 `OpenStream` 后先 Emit `<pluginId>.stream {streamId,hostPipe,path,bytes}`（`mdeditor.stream`，`path`=请求 `read.dest` 宿主落盘路径）再后台分帧写 A 端；宿主消费端 `ui/src/main/stream.ts` 按 `source===pluginId && type==="${pluginId}.stream"` 归属过滤（丢弃越权/畸形），连 `hostPipe`(B 端) 按 4B LE 帧读 → 落同目录临时文件 → 字节数校验一致后原子 rename，失败删临时文件不覆盖目标；控制面 `mdeditor.read` 仅回元数据（`content:""`、`via:"stream"`）。权限语义不变（读经 `gate.file_exists` Check file_read、写经 `gate.file_write` Check file_write；manifest 仍声明 `file_read/file_write`；`mdeditor` 增 `dataChannel.maxFrameBytes=2MB`）。
+  - **判据/用例**：`TestMdeditorDataPlane20MB`（20MB 写→读 SHA-256/逐字节一致；控制面响应 ≤2KB 且 content 空断言；事件字段断言）；`TestMdeditorStreamNoOverwriteOnMismatch`（字节数不符不覆盖 + 无 `.oct-tmp` 残留 + 小文件控制面回归）；UI 单测 `ui/src/main/stream.test.ts`（8 tests：归属过滤/分帧落盘/字节数不符/不可达/半帧断流/订阅）；旧 `TestMdeditorFlow` 小文件回归保持绿。
 - **B2（PROBLEMS 167/168）**：
   - 167：ready 首帧 `models` 字段 Go 侧消费——进程 ensurer 就绪帧解析 `models` 并与 manifest `providesModels` 一致性校验（不一致告警/明确诊断，stub/真实模式均不崩）；补单测正负例。
+    - **口径（M6 B2/167 定稿）**：`wireFrame.models` 解析后与 backend 插件 `manifest.json` 的 `providesModels[].id` 集合比对（顺序无关）；manifest 有声明而 ready 缺失/空或集合不一致 → `logx.Warnf` 输出可读诊断（缺失/多余清单）并记入 `ProcessEnsurer.BackendModels()`；manifest 未声明而 ready 自报 → 告警；一致或双方皆空 → 不告警；**不阻断 Ensure**。`plugins/hy-mt-server/hy_mt_server.py` ready.models 对齐 manifest 为 `["hy_mt-v2"]`。用例：`ensurer_process_test.go` `TestReadyModels{Consistent,Mismatch,Missing}`。
   - 168：env 白名单实时读——修改 `env.*` 用户设置后无需重启 octd 生效（resolver 在 acquire/配置写回事件时重建或按需读取）；补单测：运行中改 env → 下次 acquire 生效、旧进程不受影响。
+    - **口径（M6 B2/168 定稿）**：`resolveModelPath` 每次 acquire/解析按需读 `config/user-settings.json` 的 `env.*`（不缓存快照）；同一 Manager/同一 resolver 改配置后下一次 acquire 立即生效、无需重启 octd；运行中旧插件进程不受影响；系统保留变量黑名单（如 PATH）仍 E_PERMISSION_DENIED。用例：`models_test.go` `TestEnvWhitelistRealtimeRead`；harness `TestEnvWhitelistRealtime`（同一 octd：未配置失败 → 写 `config/user-settings.json` 后 acquire 成功 → 运行中再改 env 立即换新路径）。
 - 判据：`just validate-all`/`just test-contract` 全绿 + 新增单测；PROBLEMS 167/168/229 标注关闭 commit。
 
 ---

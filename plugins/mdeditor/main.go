@@ -5,8 +5,15 @@
 //	state   {} → {root, recent[]}
 //	setroot {dir} → {ok, root}（切换并记忆根目录，最近列表上限 10）
 //	list    {} → {root, files:[{path,title,size,mtime,words}], truncated}
-//	read    {path, offset?, limit?} → {path, size, offset, content, nextOffset, done}
+//	read    {path, offset?, limit?, dest?} → {path, size, offset, content, nextOffset, done}
+//	        ≤16MB 走控制面分页（gate.file_read）；>16MB 走数据面流：插件开流
+//	        （OpenStream）并 Emit "mdeditor.stream" {streamId,hostPipe,path:dest,bytes}，
+//	        宿主消费端连 hostPipe 落临时文件校验字节后 rename；控制面只回元数据。
 //	write   {path, content, offset?, final?} → {ok, path, bytes, size}
+//	        >16MB 走宿主主动开流（$/stream.open kind="mdeditor.write:<bytes>:<b64url(rel)>"）
+//	        写面：宿主推帧 → 插件 OnStream 落 <target>.oct-tmp 校验字节后原子 rename。
+//	        （小文件仍走控制面分块；权限检查仍经 gate.file_write、读经 gate.file_exists）
+//
 //
 // 安全与语义：
 //   - root 必须是绝对路径（拒绝 UNC / 盘符根 / ..）；相对路径拒绝 .. / 盘符 /
@@ -21,6 +28,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path"
@@ -28,6 +36,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -40,7 +49,18 @@ const (
 	maxListDepth     = 8
 	maxListEntries   = 5000
 	maxRecent        = 10
+	// streamThreshold：文件大小超过 16MB 走 §3.5 数据面流；≤16MB 保留控制面
+	// 分页路径（M6 B1；阈值口径见 PLAN-M6）。
+	streamThreshold = 16 * 1024 * 1024
+	streamChunk     = 512 * 1024
+	// writeKindPrefix：宿主主动开流写大文件时 $/stream.open 的 kind 前缀
+	// （mdeditor.write:<bytes>:<base64url(relPath)>）。
+	writeKindPrefix = "mdeditor.write:"
+	maxStreamBytes  = 1 << 30 // 1GB 上限（防异常声明）
 )
+
+// chanRef：OnStream 回调不携带 Channel，由 OnReady 捕获（M6 B1）。
+var chanRef atomic.Pointer[sdk.Channel]
 
 func paramErr(msg string) *sdk.Error {
 	return &sdk.Error{Code: -32602, Message: msg, Data: &sdk.ErrorData{Diag: "E_INVALID_PARAMS"}}
@@ -57,7 +77,12 @@ func main() {
 		"list":    handleList,
 		"read":    handleRead,
 		"write":   handleWrite,
-	}, sdk.MainOpts{})
+	}, sdk.MainOpts{
+		OnReady: func(ch *sdk.Channel) { chanRef.Store(ch) },
+		OnStream: func(st *sdk.Stream) {
+			go handleWriteStream(st)
+		},
+	})
 }
 
 // ── 路径校验 ─────────────────────────────────────────────────────
@@ -335,6 +360,7 @@ func handleRead(params json.RawMessage, ch *sdk.Channel) (any, error) {
 		Path   string `json:"path"`
 		Offset int64  `json:"offset"`
 		Limit  int64  `json:"limit"`
+		Dest   string `json:"dest"`
 	}
 	if err := json.Unmarshal(params, &q); err != nil {
 		return nil, paramErr("read 参数非法: " + err.Error())
@@ -380,6 +406,10 @@ func handleRead(params json.RawMessage, ch *sdk.Channel) (any, error) {
 	size := fi.Size()
 	if q.Offset > size {
 		return nil, paramErr("offset 超出文件大小（" + strconv.FormatInt(size, 10) + "）")
+	}
+	// M6 B1：大文件（>16MB）改走数据面流，控制面响应只携带元数据。
+	if size > streamThreshold {
+		return readViaStream(ch, rel, full, size, q.Offset, q.Dest)
 	}
 	content := ""
 	if q.Offset < size {
@@ -467,4 +497,212 @@ func handleWrite(params json.RawMessage, ch *sdk.Channel) (any, error) {
 		return nil, ioErr("写入后读取文件信息失败: " + err.Error())
 	}
 	return map[string]any{"ok": true, "path": rel, "bytes": written, "size": fi.Size(), "done": true}, nil
+}
+
+// ── 数据面流（M6 B1） ───────────────────────────────────────────
+
+// readViaStream：大文件读方向（插件 OpenStream → Emit "mdeditor.stream" →
+// 宿主消费端连 hostPipe 落盘）。权限已由 handleRead 的 gate.file_exists 检查
+// （即使文件不存在也先 Check file_read）；dest 为宿主落盘目标路径。
+func readViaStream(ch *sdk.Channel, rel, full string, size, offset int64, dest string) (any, error) {
+	if offset != 0 {
+		return nil, paramErr("大文件（>16MB）数据面流只支持 offset=0 整文件读取")
+	}
+	dest = strings.TrimSpace(dest)
+	if dest == "" {
+		return nil, paramErr("文件超过 16MB，需经数据面流读取：请提供 dest（宿主落盘绝对路径）")
+	}
+	if strings.ContainsRune(dest, 0) {
+		return nil, paramErr("dest 含非法字符 NUL")
+	}
+	if strings.HasPrefix(dest, `\\`) || strings.HasPrefix(dest, "//") {
+		return nil, paramErr("dest 不接受 UNC 路径")
+	}
+	if !filepath.IsAbs(dest) {
+		return nil, paramErr("dest 必须为绝对路径")
+	}
+	dest = filepath.Clean(dest)
+	if fi, err := os.Stat(dest); err == nil && fi.IsDir() {
+		return nil, paramErr("dest 指向目录: " + dest)
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, ioErr("打开文件失败: " + err.Error())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	st, hostPipe, err := ch.OpenStream(ctx, "mdeditor.read")
+	if err != nil {
+		_ = f.Close()
+		return nil, ioErr("数据面开流失败: " + err.Error())
+	}
+	evt := map[string]any{
+		"streamId": st.ID,
+		"hostPipe": hostPipe,
+		"path":     dest,
+		"bytes":    size,
+	}
+	if err := ch.Emit("mdeditor.stream", evt); err != nil {
+		_ = st.Close()
+		_ = f.Close()
+		return nil, ioErr("数据面流事件发送失败: " + err.Error())
+	}
+	go streamFileTo(st, f, size)
+	return map[string]any{
+		"path":       rel,
+		"size":       size,
+		"offset":     0,
+		"content":    "", // 控制面不携带大 payload（M6 B1 判据）
+		"nextOffset": size,
+		"done":       true,
+		"via":        "stream",
+		"streamId":   st.ID,
+		"bytes":      size,
+		"dest":       dest,
+	}, nil
+}
+
+// streamFileTo 后台把文件字节分帧写入插件侧流；任何错误/短读只关闭流（宿主
+// 消费端校验字节数不符即丢弃临时文件、不覆盖目标）。
+func streamFileTo(st *sdk.Stream, f *os.File, size int64) {
+	defer st.Close()
+	defer f.Close()
+	chunk := int64(streamChunk)
+	if st.MaxFrameBytes > 0 && chunk > st.MaxFrameBytes {
+		chunk = st.MaxFrameBytes
+	}
+	buf := make([]byte, chunk)
+	var sent int64
+	for sent < size {
+		n := chunk
+		if rem := size - sent; rem < n {
+			n = rem
+		}
+		rn, err := f.Read(buf[:n])
+		if rn > 0 {
+			if werr := st.Write(buf[:rn]); werr != nil {
+				return
+			}
+			sent += int64(rn)
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// handleWriteStream：大文件写方向（宿主 $/stream.open 主动开流 → 插件落
+// 临时文件 → 校验字节数后原子 rename）。kind 携带目标相对路径与期望字节数：
+//
+//	mdeditor.write:<bytes>:<base64url(relPath)>
+//
+// 权限仍经 gate.file_write（对临时文件空写创建 + Check）；流中断/字节数不符
+// 删除临时文件，目标文件保持原样。
+func handleWriteStream(st *sdk.Stream) {
+	ch := chanRef.Load()
+	if ch == nil {
+		_ = st.Close()
+		return
+	}
+	if !strings.HasPrefix(st.Kind, writeKindPrefix) {
+		_ = st.Close()
+		return
+	}
+	rest := strings.TrimPrefix(st.Kind, writeKindPrefix)
+	parts := strings.SplitN(rest, ":", 2)
+	if len(parts) != 2 {
+		_ = st.Close()
+		return
+	}
+	rel := ""
+	fail := func(msg string) {
+		_ = st.Close()
+		_ = ch.Emit("mdeditor.write.done", map[string]any{"path": rel, "ok": false, "error": msg})
+	}
+	wantBytes, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || wantBytes <= 0 || wantBytes > maxStreamBytes {
+		fail("kind 期望字节数非法")
+		return
+	}
+	rawRel, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		fail("kind 路径编码非法")
+		return
+	}
+	cleanRelPath, err := cleanRel(string(rawRel))
+	if err != nil {
+		fail("路径非法: " + err.Error())
+		return
+	}
+	rel = cleanRelPath
+	state := loadState(ch)
+	if state.Root == "" {
+		fail("尚未设置根目录")
+		return
+	}
+	full, err := joinInside(state.Root, rel)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	if fi, serr := os.Stat(full); serr == nil && fi.IsDir() {
+		fail("目标是目录，不能写入")
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		fail("创建父目录失败: " + err.Error())
+		return
+	}
+	tmp := full + ".oct-tmp"
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// 权限检查 + 创建临时文件（gate.file_write 的 Check file_write 语义不变）。
+	if err := ch.Gate().WriteFile(ctx, tmp, ""); err != nil {
+		fail("权限或临时文件创建失败: " + err.Error())
+		return
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		_ = os.Remove(tmp)
+		fail("打开临时文件失败: " + err.Error())
+		return
+	}
+	var total int64
+	abort := func(msg string) {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		fail(msg)
+	}
+	for {
+		payload, rerr := st.Read()
+		if rerr != nil {
+			break // EOF/断流：由字节数校验裁定
+		}
+		if total+int64(len(payload)) > wantBytes {
+			abort("写入字节数超出声明")
+			return
+		}
+		if _, werr := f.Write(payload); werr != nil {
+			abort("写临时文件失败: " + werr.Error())
+			return
+		}
+		total += int64(len(payload))
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		fail("关闭临时文件失败: " + err.Error())
+		return
+	}
+	if total != wantBytes {
+		_ = os.Remove(tmp)
+		fail("字节数不符（期望 " + strconv.FormatInt(wantBytes, 10) + "，实际 " + strconv.FormatInt(total, 10) + "），目标未覆盖")
+		return
+	}
+	if err := os.Rename(tmp, full); err != nil {
+		_ = os.Remove(tmp)
+		fail("原子替换失败: " + err.Error())
+		return
+	}
+	_ = st.Close()
+	_ = ch.Emit("mdeditor.write.done", map[string]any{"path": rel, "bytes": total, "ok": true})
 }

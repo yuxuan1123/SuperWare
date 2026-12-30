@@ -12,12 +12,13 @@
   },
   "tags": ["mdeditor", "markdown", "m5"],
   "permissions": ["file_read", "file_write"],
+  "dataChannel": { "maxFrameBytes": 2097152 },
   "functions": [
     { "name": "mdeditor.state", "method": "state", "desc": "当前根目录与最近目录列表" },
     { "name": "mdeditor.setroot", "method": "setroot", "desc": "切换并记忆根目录 {dir}" },
     { "name": "mdeditor.list", "method": "list", "desc": "递归扫描根目录下 .md/.markdown 文件" },
-    { "name": "mdeditor.read", "method": "read", "desc": "分页读取指定相对路径的文本 {path, offset?, limit?}" },
-    { "name": "mdeditor.write", "method": "write", "desc": "原子写入指定相对路径（tmp+rename，支持 offset 分块）{path, content, offset?, final?}" }
+    { "name": "mdeditor.read", "method": "read", "desc": "分页读取指定相对路径的文本 {path, offset?, limit?, dest?}；>16MB 走数据面流（dest=宿主落盘路径）" },
+    { "name": "mdeditor.write", "method": "write", "desc": "原子写入指定相对路径（tmp+rename，支持 offset 分块；>16MB 可经宿主 $/stream.open 数据面流写）{path, content, offset?, final?}" }
   ],
   "ui": {
     "type": "web",

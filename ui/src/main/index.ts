@@ -16,6 +16,7 @@ import { initManifest, type ManifestHotkey } from './manifest'
 import { initOverlay } from './overlay'
 import { initPalette } from './palette'
 import { initSettings, readSetting } from './settings'
+import { attachStreamConsumer } from './stream'
 import { createTray } from './tray'
 import { createWindow } from './windows'
 
@@ -65,6 +66,9 @@ async function main(): Promise<void> {
   registerCaptureHandlers(kernel)
   registerBridge(kernel, () => (win.isDestroyed() ? null : win), { kernel, frames, audit })
   forwardKernelEvents(kernel, () => (win.isDestroyed() ? null : win))
+  // M6 B1：宿主数据面流消费端（插件 "<pluginId>.stream" 大文件流 → 临时文件 →
+  // 字节数校验 → 原子 rename；详见 stream.ts）。
+  attachStreamConsumer({ onEvent: (cb) => kernel.onEvent(cb) })
   initManifest(root)
   initSettings(kernel)
   initPalette(kernel)

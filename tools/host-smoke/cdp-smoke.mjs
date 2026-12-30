@@ -11,6 +11,8 @@
 //       --keep（保留 staged root）
 //       --manual（自动化跑完后切回选区交互态并暂停，人工真实鼠标拖拽框选后回车退出）
 // 真锁屏 / 跨屏真实取色 / 真实鼠标拖拽仍为人工项（见 docs/USER-GUIDE.md 复验步骤）。
+// 环境坑（M6 停点 7 红项 R1）：宿主子进程环境会剔除继承的 ELECTRON_RUN_AS_NODE——
+// 否则在 ELECTRON_RUN_AS_NODE=1 的终端里 Electron 退化为纯 Node，CDP 连不上。
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -252,6 +254,10 @@ try {
     OCT_OCTD_PATH: path.join(STAGE, 'kernel', 'octd.exe'),
     OCT_ENSURER_STUB: '1',
   }
+  // R1（M6 停点 7 红项）：父进程若带 ELECTRON_RUN_AS_NODE（VS Code / 某些 IDE
+  // 终端默认注入），Electron 会退化为纯 Node 模式、不起 GUI 且不暴露 CDP，
+  // 冒烟必败。派生宿主前显式剔除，保证 ELECTRON_RUN_AS_NODE=1 环境下 7/7 PASS。
+  delete childEnv.ELECTRON_RUN_AS_NODE
   child = spawn(electronExe, [`--remote-debugging-port=${port}`, mainJs], {
     cwd: REPO,
     env: childEnv,

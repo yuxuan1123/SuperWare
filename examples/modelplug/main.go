@@ -28,5 +28,20 @@ func main() {
 			}
 			return res, nil
 		},
+		// acquire（M6 B2/168）：调 gate.model_acquire 并回传内核解析后的路径，
+		// 供 env 白名单实时生效用例观测（不加载权重，stub/真实均同路径解析）。
+		"acquire": func(params json.RawMessage, ch *sdk.Channel) (any, error) {
+			var q struct {
+				ModelID string `json:"modelId"`
+			}
+			if len(params) > 0 {
+				_ = json.Unmarshal(params, &q)
+			}
+			path, err := ch.Gate().ModelAcquire(context.Background(), q.ModelID)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"modelId": q.ModelID, "path": path}, nil
+		},
 	}, sdk.MainOpts{})
 }

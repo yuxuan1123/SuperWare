@@ -25,7 +25,11 @@ stub = os.environ.get("OCT_ENSURER_STUB", "1") != "0"
 def send(o):
     sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 if behavior != "silent":
-    send({"v": 1, "type": "ready", "backend": "stub", "stub": stub})
+    frame = {"v": 1, "type": "ready", "backend": "stub", "stub": stub}
+    ms = [x for x in os.environ.get("HY_MT_TEST_MODELS", "").split(",") if x]
+    if ms:
+        frame["models"] = ms
+    send(frame)
 for line in sys.stdin:
     req = json.loads(line)
     if req.get("method") == "shutdown":
@@ -126,6 +130,71 @@ func TestProcessEnsurerEnsureOK(t *testing.T) {
 	}
 	e.Unload("hy-mt2-zh-en")
 	e.Unload("hy-mt2-en-zh")
+}
+
+// TestReadyModelsConsistent（M6 B2/167）：ready.models 与 manifest
+// providesModels 一致 → 记录 ready 模型且无诊断告警。
+func TestReadyModelsConsistent(t *testing.T) {
+	e, dir := newTestEnsurer(t, "")
+	mf := `{"id":"stub","type":"python","entry":"hy_mt_server.py","providesModels":[{"id":"m1"},{"id":"m2"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(mf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HY_MT_TEST_MODELS", "m2,m1") // 顺序无关
+	e.resolver = testResolver("unused")
+	t.Cleanup(e.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := e.Ensure(ctx, "m1"); err != nil {
+		t.Fatalf("Ensure 应成功: %v", err)
+	}
+	ready, diag := e.BackendModels("stub")
+	if len(ready) != 2 || diag != "" {
+		t.Fatalf("一致场景不应有诊断，got ready=%v diag=%q", ready, diag)
+	}
+}
+
+// TestReadyModelsMismatch（M6 B2/167）：ready.models 与能力视图不一致 →
+// 记录可读诊断（缺失/多余列表），Ensure 仍成功不崩。
+func TestReadyModelsMismatch(t *testing.T) {
+	e, dir := newTestEnsurer(t, "")
+	mf := `{"id":"stub","type":"python","entry":"hy_mt_server.py","providesModels":[{"id":"m1"},{"id":"m2"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(mf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HY_MT_TEST_MODELS", "m1,m3")
+	e.resolver = testResolver("unused")
+	t.Cleanup(e.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := e.Ensure(ctx, "m1"); err != nil {
+		t.Fatalf("不一致不应阻断 Ensure: %v", err)
+	}
+	ready, diag := e.BackendModels("stub")
+	if len(ready) != 2 || !strings.Contains(diag, "缺失=[m2]") || !strings.Contains(diag, "多余=[m3]") {
+		t.Fatalf("诊断应列出缺失 m2/多余 m3，got ready=%v diag=%q", ready, diag)
+	}
+}
+
+// TestReadyModelsMissing（M6 B2/167）：backend 未发 models 但 manifest 有声明 →
+// 可读诊断（缺少 models 字段），不静默。
+func TestReadyModelsMissing(t *testing.T) {
+	e, dir := newTestEnsurer(t, "")
+	mf := `{"id":"stub","type":"python","entry":"hy_mt_server.py","providesModels":[{"id":"m1"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(mf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.resolver = testResolver("unused")
+	t.Cleanup(e.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := e.Ensure(ctx, "m1"); err != nil {
+		t.Fatalf("Ensure 应成功: %v", err)
+	}
+	ready, diag := e.BackendModels("stub")
+	if len(ready) != 0 || !strings.Contains(diag, "缺少 models 字段") {
+		t.Fatalf("应告警缺少 models，got ready=%v diag=%q", ready, diag)
+	}
 }
 
 // TestProcessEnsurerMissingWeight：真实模式（stub=0）下权重缺失 →

@@ -392,6 +392,13 @@ just host-smoke
 
 说明：脚本默认在 `build\tmp-host-root-m6` 装配 27 个首方插件（不含示例 `oct.hello-go`）并复制 `resources/` 与 `build/kernel/octd.exe`，随机端口启动 Electron，结束后清理（`--keep` 可保留 staged root）。
 
+环境坑（M6 停点 7 红项 R1）：脚本在派生 Electron 宿主前会显式剔除子进程环境里的 `ELECTRON_RUN_AS_NODE`。若在带该变量（=1）的终端（如 VS Code 集成终端）里直接运行 `just host-smoke`，不剔除时 Electron 会按纯 Node 模式运行、不暴露 CDP，冒烟全败；脚本已处理，无需手工 `unset`/`$env:ELECTRON_RUN_AS_NODE=$null`。复验命令（带坑环境也必须 7/7）：
+
+```powershell
+$env:ELECTRON_RUN_AS_NODE='1'; just host-smoke
+# 期望：7 行 PASS，退出码 0（脚本子进程环境已剔除该变量）
+```
+
 ### 6.2 A1 真实鼠标拖拽框选（人工项；自动化只验证窗口穿透状态切换）
 
 ```powershell

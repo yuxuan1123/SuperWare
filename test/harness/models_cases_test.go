@@ -168,6 +168,102 @@ func TestModelsPin(t *testing.T) {
 	}
 }
 
+// TestEnvWhitelistRealtime（M6 B2/168）：运行中改 config/user-settings.json 的
+// env.* 白名单，下一次 acquire 立即生效（无需重启 octd）；同一 octd 进程内
+// 连续两次 acquire 解析出不同路径；未配置/被拒变量分别给明确错误。
+func TestEnvWhitelistRealtime(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins", "oct.env-fixture")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+	  "schemaVersion": 2,
+	  "id": "oct.env-fixture",
+	  "name": "Env Fixture",
+	  "version": "0.1.0",
+	  "minHostVersion": "2.0.0",
+	  "kind": "tool",
+	  "type": "go",
+	  "entry": "modelplug.exe",
+	  "maintainer": {"name": "SuperWare Team"},
+	  "tags": ["example", "m6"],
+	  "permissions": ["local_model"],
+	  "functions": [{"name": "oct.env-fixture.acquire", "method": "acquire", "desc": "acquire with env path"}],
+	  "load_mode": "lazy",
+	  "limits": {"request_timeout_ms": 3000},
+	  "concurrency": {"translate": 4},
+	  "providesModels": [{
+	    "id": "env-m1", "capability": "translate", "backend": "", "path": "env:OCT_ENV_MODELS/det.onnx",
+	    "quant": "q4_K_M", "languages": ["zh", "en"], "minVramGB": 4, "coldStartMs": 3000,
+	    "qualityTier": "hq", "default": true, "fallbacks": [], "companion": false,
+	    "downloadUrl": "", "downloadSha256": ""
+	  }]
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exeBytes, err := os.ReadFile(modelExe)
+	if err != nil {
+		t.Fatalf("读 modelplug exe: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "modelplug.exe"), exeBytes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	grantPerms(t, root, map[string][]string{"oct.env-fixture": {"local_model"}})
+	inst := startOctd(t, root, "normal", nil)
+	hc := inst.client
+	acquire := func(seq int) (*envelope, map[string]any) {
+		resp, err := hc.call(seq, "plugin.call", map[string]any{
+			"pluginId": "oct.env-fixture", "method": "acquire", "params": map[string]any{"modelId": "env-m1"},
+		}, 15*time.Second)
+		if err != nil {
+			t.Fatalf("plugin.call acquire: %v", err)
+		}
+		var out map[string]any
+		if resp.Error == nil {
+			_ = json.Unmarshal(resp.Result, &out)
+		}
+		return &resp, out
+	}
+	// 1) 未配置 env.OCT_ENV_MODELS → E_TOOL_UNAVAILABLE（明确可读）。
+	resp, _ := acquire(71)
+	if resp.Error == nil {
+		t.Fatalf("未配置 env 应失败，got 成功: %s", resp.Result)
+	}
+	// 2) 写 user-settings env.OCT_ENV_MODELS → 同一 octd 进程下一次 acquire 生效。
+	dirA := filepath.Join(t.TempDir(), "models-a")
+	dirB := filepath.Join(t.TempDir(), "models-b")
+	writeEnv := func(v string) {
+		if err := os.MkdirAll(filepath.Join(root, "config"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(map[string]any{"env.OCT_ENV_MODELS": v})
+		if err := os.WriteFile(filepath.Join(root, "config", "user-settings.json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeEnv(dirA)
+	resp, out := acquire(72)
+	if resp.Error != nil {
+		t.Fatalf("配置 env 后 acquire 应成功: %+v", resp.Error)
+	}
+	wantA := filepath.Join(dirA, "det.onnx")
+	if path, _ := out["path"].(string); path != wantA {
+		t.Fatalf("路径 = %q（应 %q）", path, wantA)
+	}
+	// 3) 运行中再改 env.* → 无需重启 octd，下一次 acquire 立即换新路径。
+	writeEnv(dirB)
+	resp, out = acquire(73)
+	if resp.Error != nil {
+		t.Fatalf("改 env 后 acquire 应成功: %+v", resp.Error)
+	}
+	wantB := filepath.Join(dirB, "det.onnx")
+	if path, _ := out["path"].(string); path != wantB {
+		t.Fatalf("改配置后路径 = %q（应 %q，实时生效失败）", path, wantB)
+	}
+}
+
 // TestConfigSetModelsRoot：§9.7 config.set modelsRoot → 持久化 + 重解析 +
 // 迁移登记（state/models-root.map.json 记旧→新流水）。
 func TestConfigSetModelsRoot(t *testing.T) {

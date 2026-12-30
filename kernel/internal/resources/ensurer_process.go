@@ -251,7 +251,14 @@ func (e *ProcessEnsurer) spawn(ctx context.Context, backend string) (*backendPro
 				fmt.Sprintf("backend %s 首帧非法（type=%q）", backend, rf.Type))
 		}
 		p.stub = rf.Stub
-		e.log.Infof("ensurer: backend %s 就绪（stub=%v）", backend, rf.Stub)
+		p.readyModels = append([]string(nil), rf.Models...)
+		// M6 B2/167：消费 ready 首帧 models 字段，与能力视图（backend 插件
+		// manifest 的 providesModels）比对；不一致/缺失给出可读告警，不静默。
+		p.modelsDiag = e.checkReadyModels(backend, rf.Models)
+		if p.modelsDiag != "" {
+			e.log.Warnf("ensurer: backend %s %s", backend, p.modelsDiag)
+		}
+		e.log.Infof("ensurer: backend %s 就绪（stub=%v models=%v）", backend, rf.Stub, rf.Models)
 	case <-time.After(e.loadTimeout):
 		p.kill()
 		return nil, errs.New(protocol.CodeEModelLoadTimeout, protocol.DiagEModelLoadTimeout,
@@ -276,11 +283,97 @@ type callResp struct {
 	result map[string]any
 }
 
+// checkReadyModels 比对 ready.models 与 backend manifest 的 providesModels。
+// 返回可读诊断（空串 = 一致/无需告警）：
+//   - manifest 声明 providesModels 非空：ready.models 缺失/为空 → 告警；
+//     集合不一致（顺序无关）→ 告警并列出缺失/多余；
+//   - manifest 未声明 providesModels：ready.models 为空 → 一致；非空 → 告警
+//     （backend 自报模型未进能力视图）。
+func (e *ProcessEnsurer) checkReadyModels(backend string, ready []string) string {
+	expected := e.expectedModels(backend)
+	if len(expected) == 0 {
+		if len(ready) > 0 {
+			return fmt.Sprintf("ready.models %v 未在能力视图（manifest providesModels）中声明", ready)
+		}
+		return ""
+	}
+	if len(ready) == 0 {
+		return fmt.Sprintf("ready 首帧缺少 models 字段（manifest providesModels 声明 %v）", expected)
+	}
+	missing, extra := diffModelSets(expected, ready)
+	if len(missing) > 0 || len(extra) > 0 {
+		return fmt.Sprintf("ready.models 与能力视图不一致（manifest 声明=%v ready=%v 缺失=%v 多余=%v）",
+			expected, ready, missing, extra)
+	}
+	return ""
+}
+
+// expectedModels 读 pluginsDir/<backend>/manifest.json 的 providesModels[].id。
+func (e *ProcessEnsurer) expectedModels(backend string) []string {
+	raw, err := os.ReadFile(filepath.Join(e.pluginsDir, backend, "manifest.json"))
+	if err != nil {
+		return nil
+	}
+	var mf struct {
+		ProvidesModels []struct {
+			ID string `json:"id"`
+		} `json:"providesModels"`
+	}
+	if err := json.Unmarshal(raw, &mf); err != nil {
+		return nil
+	}
+	ids := make([]string, 0, len(mf.ProvidesModels))
+	for _, m := range mf.ProvidesModels {
+		if m.ID != "" {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
+}
+
+// diffModelSets 返回 expected 相对 ready 的缺失项与多余项（顺序无关）。
+func diffModelSets(expected, ready []string) (missing, extra []string) {
+	has := func(list []string, v string) bool {
+		for _, x := range list {
+			if x == v {
+				return true
+			}
+		}
+		return false
+	}
+	for _, v := range expected {
+		if !has(ready, v) {
+			missing = append(missing, v)
+		}
+	}
+	for _, v := range ready {
+		if !has(expected, v) {
+			extra = append(extra, v)
+		}
+	}
+	return missing, extra
+}
+
+// BackendModels 返回 backend 最近一次 ready 首帧的 models 与一致性诊断
+// （M6 B2/167 测试与诊断观测面；backend 未拉起返回空）。
+func (e *ProcessEnsurer) BackendModels(backend string) (ready []string, diag string) {
+	e.mu.Lock()
+	p := e.procs[backend]
+	e.mu.Unlock()
+	if p == nil {
+		return nil, ""
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.readyModels...), p.modelsDiag
+}
+
 // wireFrame 是就绪协议帧（NDJSON 行）。
 type wireFrame struct {
 	V       int            `json:"v"`
 	Type    string         `json:"type"`
 	Backend string         `json:"backend"`
+	Models  []string       `json:"models"`
 	Stub    bool           `json:"stub"`
 	ID      uint64         `json:"id"`
 	Method  string         `json:"method"`
@@ -298,6 +391,8 @@ type backendProc struct {
 	stdin       io.WriteCloser
 	loadTimeout time.Duration
 	stub        bool
+	readyModels []string // M6 B2/167：ready 首帧声明的 models
+	modelsDiag  string   // 与能力视图不一致时的可读诊断（空 = 一致）
 
 	seq     atomic.Uint64
 	writeMu sync.Mutex

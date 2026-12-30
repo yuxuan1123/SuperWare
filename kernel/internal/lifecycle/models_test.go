@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"superware/kernel/internal/config"
 	"superware/kernel/internal/errs"
 	"superware/kernel/internal/logx"
 	"superware/kernel/internal/models"
@@ -83,6 +84,43 @@ func TestAcquireModelQueueTimeout(t *testing.T) {
 	// 释放后（resident 保持 ready）再获取应直接成功。
 	if _, e := m.AcquireModel(ctx, "qwen2.5:7b"); e != nil {
 		t.Fatalf("释放后应可获取: %v", e)
+	}
+}
+
+// TestEnvWhitelistRealtimeRead（M6 B2/168）：resolveModelPath 每次解析按需读
+// 用户设置 env.*（不缓存快照）——同一 Manager 不重建 ensurer，改 user-settings
+// 后下一次解析立即生效；保留变量仍被拒。
+func TestEnvWhitelistRealtimeRead(t *testing.T) {
+	m, _, _ := newModelsFixture(t, []models.Decl{
+		{PluginID: "p1", PluginDir: tDir("p1"), ID: "env-m", Capability: "translate",
+			Path: "env:OCT_TEST_ENV_DIR/det.onnx", Quant: "q4_K_M"},
+		{PluginID: "p1", PluginDir: tDir("p1"), ID: "env-bad", Capability: "translate",
+			Path: "env:PATH/x.onnx", Quant: "q4_K_M"},
+	}, nil)
+	m.root = t.TempDir()
+	m.modelsRoot = models.Root{Dir: m.root, Source: models.SourceDefault}
+	write := func(us map[string]any) {
+		if err := config.SaveUserSettings(m.root, us); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirA := filepath.Join(m.root, "mA")
+	dirB := filepath.Join(m.root, "mB")
+	write(map[string]any{"env.OCT_TEST_ENV_DIR": dirA})
+	if p, e := m.resolveModelPath("env-m"); e != nil || p != filepath.Join(dirA, "det.onnx") {
+		t.Fatalf("首次 env 解析 = %q err=%v（应 %s）", p, e, filepath.Join(dirA, "det.onnx"))
+	}
+	r := m.buildModelResolver()
+	// 同一 Manager / 同一 resolver，改 user-settings 后下一次解析立即生效。
+	write(map[string]any{"env.OCT_TEST_ENV_DIR": dirB})
+	ref, ee := r("env-m")
+	if ee != nil || ref.Path != filepath.Join(dirB, "det.onnx") {
+		t.Fatalf("改 user-settings 后同一 resolver 应立即读到新路径: %q err=%v", ref.Path, ee)
+	}
+	// 系统保留变量仍拒（黑名单语义不变）。
+	write(map[string]any{"env.OCT_TEST_ENV_DIR": dirB, "env.PATH": `C:\x`})
+	if _, e := m.resolveModelPath("env-bad"); e == nil || e.Code != protocol.CodeEPermissionDenied {
+		t.Fatalf("保留变量 PATH 应 E_PERMISSION_DENIED，got %v", e)
 	}
 }
 
