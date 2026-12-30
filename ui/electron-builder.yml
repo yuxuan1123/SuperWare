@@ -13,6 +13,11 @@
 appId: com.superware.host
 productName: SuperWare
 copyright: Copyright © 2026 SuperWare
+# M6 C1 瘦身：① 仅保留 zh-CN/en-US 两个语言包（54 → 2）；④ 最大压缩。
+electronLanguages:
+  - zh-CN
+  - en-US
+compression: maximum
 
 directories:
   # electron-vite 输出（ui/out）→ 打包后 resources/app.asar（asar 默认开启）
@@ -48,6 +53,9 @@ extraResources:
       - "!**/*.pyc"
       - "!**/node_modules/**"
       - "!**/.git/**"
+      # M6 C1 瘦身：③ 排除示例插件 oct.hello-go（仅 build/plugins 供 validate/harness）
+      - "!oct.hello-go"
+      - "!oct.hello-go/**"
   - from: ../resources
     to: resources
     filter:

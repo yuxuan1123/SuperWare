@@ -9,10 +9,14 @@
 package lifecycle
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
+	"superware/kernel/internal/config"
 	"superware/kernel/internal/errs"
 	"superware/kernel/internal/registry"
 )
@@ -22,7 +26,7 @@ const maxKeptVersions = 2
 
 // versionsDir 返回某插件的历史版本根目录。
 func (m *Manager) versionsDir(id string) string {
-	return filepath.Join(m.root, "state", "plugin-versions", id)
+	return filepath.Join(config.StateDir(m.root), "plugin-versions", id)
 }
 
 // archiveCurrentVersion 把当前已装目录归档为历史版本并写 registry.Versions。
@@ -129,6 +133,72 @@ func filterVersions(list []registry.VersionRec, current string) []registry.Versi
 	return out
 }
 
+// compareSemver 比较语义版本（主.次.修订；预发布后缀忽略，缺失段按 0）。
+// 返回 -1 / 0 / 1；任一侧无法解析为数字段时退化为字符串比较（保守：非降级）。
+func compareSemver(a, b string) int {
+	parse := func(v string) []string {
+		v = filepath.Base(strings.TrimSpace(v))
+		v = strings.TrimPrefix(v, "v")
+		if i := strings.IndexAny(v, "-+"); i >= 0 {
+			v = v[:i]
+		}
+		return strings.Split(v, ".")
+	}
+	pa, pb := parse(a), parse(b)
+	n := len(pa)
+	if len(pb) > n {
+		n = len(pb)
+	}
+	for i := 0; i < n; i++ {
+		var x, y int
+		var erx, ery error
+		if i < len(pa) {
+			x, erx = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			y, ery = strconv.Atoi(pb[i])
+		}
+		if erx != nil || ery != nil {
+			if a < b {
+				return -1
+			}
+			if a > b {
+				return 1
+			}
+			return 0
+		}
+		if x < y {
+			return -1
+		}
+		if x > y {
+			return 1
+		}
+	}
+	return 0
+}
+
+// rejectDowngrade（M6 C1）：普通 import 拒绝版本降级；同版本覆盖允许。
+// 回滚经 importPlugin(..., allowDowngrade=true) 旁路。
+func (m *Manager) rejectDowngrade(id, incoming string) *errs.Error {
+	cur := ""
+	m.mu.Lock()
+	if p := m.plugins[id]; p != nil {
+		cur = p.Manifest.Version
+	}
+	m.mu.Unlock()
+	if cur == "" {
+		if rec, ok := m.reg.Snapshot().Plugins[id]; ok && rec.State != "removed" {
+			cur = rec.Version
+		}
+	}
+	if cur != "" && compareSemver(incoming, cur) < 0 {
+		return errs.InvalidParams(fmt.Sprintf(
+			"插件 %s 版本降级被拒绝（当前 %s → 导入 %s；普通 plugin.import 不允许降级，回滚请用 plugin.rollback）",
+			id, cur, incoming))
+	}
+	return nil
+}
+
 // RollbackPlugin 回滚到最近一个历史版本（裁决 4）。数据区不动；
 // 回滚本身也会把「回滚前版本」归档，因此可再回滚回去（双向）。
 func (m *Manager) RollbackPlugin(id string) (map[string]any, *errs.Error) {
@@ -151,7 +221,8 @@ func (m *Manager) RollbackPlugin(id string) (map[string]any, *errs.Error) {
 	if target == nil {
 		return nil, errs.InvalidParams("插件 " + id + " 无可用历史版本（至少需一次覆盖安装）")
 	}
-	res, e := m.ImportPlugin(target.Path, target.ManifestHash, "")
+	// 回滚目标必然 < 当前版本 → 走 allowDowngrade 旁路（M6 C1）。
+	res, e := m.importPlugin(target.Path, target.ManifestHash, "", true)
 	if e != nil {
 		return nil, e
 	}

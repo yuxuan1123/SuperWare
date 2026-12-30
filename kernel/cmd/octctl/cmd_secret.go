@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"superware/kernel/internal/config"
 	"superware/kernel/internal/secrets"
 )
 
@@ -37,7 +38,7 @@ func secretRoot(flagVal string) string {
 }
 
 func openSecretStore(root string) (*secrets.Store, error) {
-	return secrets.Open(filepath.Join(root, "state", "secrets.json"))
+	return secrets.Open(filepath.Join(config.StateDir(root), "secrets.json"))
 }
 
 func runSecret(args []string) int {

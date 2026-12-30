@@ -1,0 +1,19 @@
+{
+  "schema": "superware-update/1",
+  "version": "2.0.0",
+  "channel": "stable",
+  "generatedAt": "2026-12-30T07:15:51Z",
+  "notes": "",
+  "files": [
+    {
+      "name": "SuperWare-Portable-2.0.0.exe",
+      "size": 114990813,
+      "sha256": "273efb87c5bf7b809ae266a415f5865f17beac369e85e2b95005f1066ed08c49"
+    },
+    {
+      "name": "SuperWare-Setup-2.0.0.exe",
+      "size": 139969359,
+      "sha256": "f5882efd9239b2e9758944701947c60ff84e7b57a91e9061efc4967e86e58c71"
+    }
+  ]
+}

@@ -30,6 +30,8 @@ export interface KernelDeps {
   octdPath: string
   /** 项目根（--root：plugins/ state/ resources/ 所在目录）。 */
   root: string
+  /** 状态根（M6 C2 --state-root：默认 <root>/state；便携模式落程序目录）。 */
+  stateRoot?: string
   /** 测试注入：spawn 工厂。 */
   spawnFn?: typeof spawn
   /** 测试注入：WebSocket 工厂。 */
@@ -110,6 +112,7 @@ export class KernelClient extends EventEmitter {
    */
   async start(): Promise<KernelAuth> {
     const args = ['--root', this.deps.root]
+    if (this.deps.stateRoot) args.push('--state-root', this.deps.stateRoot)
     const spawnFn = this.deps.spawnFn ?? spawn
     const proc = spawnFn(this.deps.octdPath, args, {
       stdio: ['ignore', 'pipe', 'inherit'],

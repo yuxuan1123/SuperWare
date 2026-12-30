@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"superware/kernel/internal/config"
 	"superware/kernel/internal/errs"
 	"superware/kernel/internal/registry"
 	"superware/kernel/internal/validate"
@@ -21,13 +22,13 @@ import (
 
 // installedPluginsDir 已安装插件目录（§6.8 双来源语义：已安装态绝对路径）。
 func (m *Manager) installedPluginsDir() string {
-	return filepath.Join(m.root, "state", "plugins-installed")
+	return filepath.Join(config.StateDir(m.root), "plugins-installed")
 }
 
 // pluginSettingsDir 插件设置存储目录（文档外扩展：§5.6 未定存储位置；
 // state/settings/<id>.json 内核独占，与插件数据区 state/plugins/<id>/ 分离）。
 func (m *Manager) pluginSettingsDir() string {
-	return filepath.Join(m.root, "state", "settings")
+	return filepath.Join(config.StateDir(m.root), "settings")
 }
 
 // ---- plugin.details / plugin.contracts ----

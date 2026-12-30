@@ -15,9 +15,10 @@ export interface AuditRecord {
 
 const MAX_BYTES = 10 * 1024 * 1024
 
-/** initAudit(dir)：dir = 内核 root（§14.1：<root>/state/logs/host-audit.jsonl）。 */
-export function initAudit(root: string): (rec: AuditRecord) => void {
-  const dir = join(root, 'state', 'logs')
+/** initAudit(root, stateRoot?)：§14.1 <stateRoot>/logs/host-audit.jsonl；
+ *  stateRoot 缺省为 <root>/state（M6 C2 便携模式由宿主传程序目录状态根）。 */
+export function initAudit(root: string, stateRoot?: string): (rec: AuditRecord) => void {
+  const dir = join(stateRoot ?? join(root, 'state'), 'logs')
   return (rec: AuditRecord): void => {
     try {
       mkdirSync(dir, { recursive: true })

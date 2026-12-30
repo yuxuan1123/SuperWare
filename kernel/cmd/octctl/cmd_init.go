@@ -16,12 +16,16 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
+
+	"superware/sdk"
 )
 
 var initIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
@@ -148,12 +152,13 @@ func runInit(args []string) int {
 	}
 
 	// 3) 官方 SDK 副本（随插件装配：node → oct-sdk/，python → oct_sdk/）。
-	sdkDst := filepath.Join(absDir, filepath.Base(sdkSrc))
-	if err := copyDirTree(sdkSrc, sdkDst, map[string]bool{"__pycache__": true}, map[string]bool{".pyc": true}); err != nil {
+	// 仓库内读磁盘；仓库外回退 go:embed 内嵌 SDK（M6 C5 / PROBLEMS 227）。
+	sdkDst := filepath.Join(absDir, sdkSrc.base)
+	if err := writeSDK(sdkSrc, sdkDst); err != nil {
 		fmt.Fprintf(os.Stderr, "octctl init: 复制 SDK 失败: %v\n", err)
 		return 1
 	}
-	files = append(files, filepath.Base(sdkSrc)+"/")
+	files = append(files, sdkSrc.base+"/")
 
 	// 4) UI 骨架（kind=app）。
 	if *kind == "app" {
@@ -200,36 +205,74 @@ func runInit(args []string) int {
 	return 0
 }
 
-// locateSDK 定位官方 SDK 目录（node: sdk/node/oct-sdk；python: sdk/python/oct_sdk）。
-// 优先 OCT_SDK_DIR（可直接指 sdk 根或具体 SDK 目录），否则由仓库根定位。
-func locateSDK(lang string) (string, error) {
-	var rel string
+// sdkSource：SDK 来源（dir 非空 = 磁盘目录；否则用嵌入 FS 的 sub 子路径）。
+type sdkSource struct {
+	dir  string
+	sub  string // 嵌入路径（slash：node/oct-sdk | python/oct_sdk）
+	base string // 目标目录名（oct-sdk | oct_sdk）
+}
+
+// locateSDK 定位官方 SDK（node: sdk/node/oct-sdk；python: sdk/python/oct_sdk）。
+// 优先 OCT_SDK_DIR，其次仓库根磁盘目录；仓库外（或磁盘缺 SDK）回退 go:embed
+// 内嵌 SDK（M6 C5：仓库外可 init）。OCT_SDK_DIR 显式设置但无效时仍报错。
+func locateSDK(lang string) (sdkSource, error) {
+	var rel string // slash 形式
 	switch lang {
 	case "node":
-		rel = filepath.Join("sdk", "node", "oct-sdk")
+		rel = "node/oct-sdk"
 	case "python":
-		rel = filepath.Join("sdk", "python", "oct_sdk")
+		rel = "python/oct_sdk"
 	default:
-		return "", fmt.Errorf("不支持的脚手架类型 %q", lang)
+		return sdkSource{}, fmt.Errorf("不支持的脚手架类型 %q", lang)
 	}
-	if base := os.Getenv("OCT_SDK_DIR"); base != "" {
-		abs, _ := filepath.Abs(base)
-		for _, cand := range []string{abs, filepath.Join(abs, rel), filepath.Join(abs, filepath.Base(rel))} {
+	base := path.Base(rel)
+	if envBase := os.Getenv("OCT_SDK_DIR"); envBase != "" {
+		abs, _ := filepath.Abs(envBase)
+		for _, cand := range []string{abs, filepath.Join(abs, "sdk", filepath.FromSlash(rel)), filepath.Join(abs, base)} {
 			if st, err := os.Stat(cand); err == nil && st.IsDir() {
-				return cand, nil
+				return sdkSource{dir: cand, base: filepath.Base(cand)}, nil
 			}
 		}
-		return "", fmt.Errorf("OCT_SDK_DIR=%s 下未找到 %s", base, rel)
+		return sdkSource{}, fmt.Errorf("OCT_SDK_DIR=%s 下未找到 %s", envBase, rel)
 	}
-	root := findRepoRoot()
-	if root == "" {
-		return "", fmt.Errorf("未找到仓库根（需含 go.mod 与 sdk/）；请在仓库内执行或设 OCT_SDK_DIR")
+	if root := findRepoRoot(); root != "" {
+		p := filepath.Join(root, "sdk", filepath.FromSlash(rel))
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			return sdkSource{dir: p, base: base}, nil
+		}
 	}
-	p := filepath.Join(root, rel)
-	if st, err := os.Stat(p); err == nil && st.IsDir() {
-		return p, nil
+	if _, err := fs.Stat(sdk.Embedded, rel); err == nil {
+		return sdkSource{sub: rel, base: base}, nil
 	}
-	return "", fmt.Errorf("未找到 SDK 目录 %s", p)
+	return sdkSource{}, fmt.Errorf("未找到 SDK（磁盘与 go:embed 均不可用: %s）", rel)
+}
+
+// writeSDK：磁盘来源复制目录；嵌入来源逐文件写出（跳过 __pycache__/.pyc）。
+func writeSDK(src sdkSource, dst string) error {
+	if src.dir != "" {
+		return copyDirTree(src.dir, dst, map[string]bool{"__pycache__": true}, map[string]bool{".pyc": true})
+	}
+	return fs.WalkDir(sdk.Embedded, src.sub, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel := strings.TrimPrefix(strings.TrimPrefix(p, src.sub), "/")
+		if rel == "" || rel == "." {
+			return os.MkdirAll(dst, 0o755)
+		}
+		target := filepath.Join(dst, filepath.FromSlash(rel))
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if strings.HasSuffix(rel, ".pyc") || strings.Contains(rel, "__pycache__") {
+			return nil
+		}
+		raw, err := sdk.Embedded.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return writeFileMkdir(target, raw, 0o644)
+	})
 }
 
 // goIdent 把插件 id 转成合法 Go 标识符片段（Test<Ident>Smoke 用）。

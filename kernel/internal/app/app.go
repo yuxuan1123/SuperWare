@@ -43,17 +43,17 @@ func New(cfg *config.Config) (*App, error) {
 
 	// ② 日志初始化：stderr 人读 + state/logs/octd.jsonl 轮转（5×10MB JSONL）。
 	var err error
-	a.log, err = logx.New(filepath.Join(cfg.Root, "state", "logs"))
+	a.log, err = logx.New(filepath.Join(config.StateDir(cfg.Root), "logs"))
 	if err != nil {
 		return nil, fmt.Errorf("app: 日志初始化: %w", err)
 	}
 	// ③ perms.NewGate(state/perms.json)
-	a.gate, err = perms.New(filepath.Join(cfg.Root, "state", "perms.json"))
+	a.gate, err = perms.New(filepath.Join(config.StateDir(cfg.Root), "perms.json"))
 	if err != nil {
 		return nil, fmt.Errorf("app: perms: %w", err)
 	}
 	// ④ registry.Open(state/registry.json)（原子写 + Mutate 事务）
-	a.reg, err = registry.Open(filepath.Join(cfg.Root, "state", "registry.json"))
+	a.reg, err = registry.Open(filepath.Join(config.StateDir(cfg.Root), "registry.json"))
 	if err != nil {
 		return nil, fmt.Errorf("app: registry: %w", err)
 	}
@@ -80,7 +80,7 @@ func New(cfg *config.Config) (*App, error) {
 	a.mgr.SetHostRequester(a.ipc)
 	// M5 段 E：§13.3 本地密钥库（state/secrets.json；DPAPI 加密值）。
 	// 缺失/损坏不阻塞启动——用到 useSecret 的插件调用会得到明确错误。
-	if st, se := secrets.Open(filepath.Join(cfg.Root, "state", "secrets.json")); se == nil {
+	if st, se := secrets.Open(filepath.Join(config.StateDir(cfg.Root), "secrets.json")); se == nil {
 		a.mgr.SetSecrets(st)
 	} else {
 		a.log.Warnf("secrets 密钥库打开失败: %v", se)

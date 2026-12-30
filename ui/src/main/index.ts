@@ -3,7 +3,7 @@
 // + kernel.hello → 建窗 → 桥注册 → 事件转发。octd 是普通子进程
 // （§2.3/HANDOFF §3：不进 jobobj，宿主与插件 Job 无交集）。
 import { app, ipcMain } from 'electron'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { initAudit } from './audit'
 import { registerBridge, forwardKernelEvents, CHANNELS } from './bridge'
 import { registerCaptureHandlers } from './capture'
@@ -18,6 +18,7 @@ import { initPalette } from './palette'
 import { initSettings, readSetting } from './settings'
 import { attachStreamConsumer } from './stream'
 import { createTray } from './tray'
+import { initUpdateIpc, startupUpdateCheck } from './update'
 import { createWindow } from './windows'
 
 // 开发态：electron 运行时缓存/用户数据迁 D 盘（用户规则禁 C 盘；
@@ -42,11 +43,29 @@ function resolveRoot(): string {
   return join(__dirname, '..', '..', '..')
 }
 
+/** 便携模式（M6 C2 / §15.3）：OCT_PORTABLE=1 时状态根落程序目录 state/。
+ *  程序目录优先 PORTABLE_EXECUTABLE_DIR（electron-builder portable SFX），
+ *  否则 dirname(process.execPath)。非便携返回 <root>/state（现状）。 */
+function resolveStateRoot(root: string): string {
+  if (process.env['OCT_PORTABLE'] !== '1') return join(root, 'state')
+  const base = process.env['PORTABLE_EXECUTABLE_DIR'] || dirname(process.execPath)
+  return join(base, 'state')
+}
+
 const SMOKE = process.argv.includes('--smoke')
 
 async function main(): Promise<void> {
   const root = resolveRoot()
-  const kernel = new KernelClient({ octdPath: resolveOctdPath(), root })
+  // 非便携模式保持现状（octd 默认 <root>/state，不传 --state-root，避免
+  // config/user-settings.json 路径从 <root>/config 被改变）；仅便携模式覆盖。
+  const portable = process.env['OCT_PORTABLE'] === '1'
+  const portableStateRoot = portable ? resolveStateRoot(root) : undefined
+  if (portableStateRoot) process.env['OCT_STATE_ROOT'] = portableStateRoot
+  const kernel = new KernelClient({
+    octdPath: resolveOctdPath(),
+    root,
+    ...(portableStateRoot ? { stateRoot: portableStateRoot } : {}),
+  })
   try {
     await kernel.start()
   } catch (err) {
@@ -56,7 +75,7 @@ async function main(): Promise<void> {
   }
   // iframe 桥：会话表（子 token 仅 frame.ts 签发）+ 审计（§14.1 host-audit.jsonl）。
   const frames = new FrameRegistry(root, () => (kernel.port === null ? null : `http://127.0.0.1:${kernel.port}`))
-  const audit = initAudit(root)
+  const audit = initAudit(root, portableStateRoot)
   // 主窗：无边框（§12.9 36px 自定义 titlebar，拖动区由 theme.css app-region 提供）。
   // U-3：frame 必须显式 false——之前靠 undefined 被误转成 false 才“碰巧”无边框，
   // 修掉 focusable 后此副作用消失，需显式声明。
@@ -69,6 +88,9 @@ async function main(): Promise<void> {
   // M6 B1：宿主数据面流消费端（插件 "<pluginId>.stream" 大文件流 → 临时文件 →
   // 字节数校验 → 原子 rename；详见 stream.ts）。
   attachStreamConsumer({ onEvent: (cb) => kernel.onEvent(cb) })
+  // M6 C3 / E2：更新检查（默认关闭：未配置 URL 不发请求；启动异步不阻塞；只提示）。
+  initUpdateIpc({ getWindow: () => (win.isDestroyed() ? null : win) })
+  void startupUpdateCheck(() => (win.isDestroyed() ? null : win)).catch(() => {})
   initManifest(root)
   initSettings(kernel)
   initPalette(kernel)

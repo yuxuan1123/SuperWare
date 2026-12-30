@@ -6,6 +6,9 @@
 # Windows 上 recipe 经 cmd.exe 执行（M1 收尾：本机无 sh，显式声明避免 just 找不到 shell）
 set windows-shell := ["cmd.exe", "/C"]
 
+# M6 C1 瘦身：Go 插件构建统一 -trimpath -ldflags "-s -w"（octd 另经 tools/buildinfo 注入版本/commit）
+goflags := '-trimpath -ldflags "-s -w"'
+
 # 默认：列出全部 recipe
 default:
     @just --list
@@ -76,22 +79,22 @@ fmt:
 # + M4 B 段 hy-mt-server（backend 脚本 + manifest，非编译产物直接拷贝）
 # + M4 C 段三工具插件（data/image/media-convert）。
 dev-build:
-    go build -o build/plugins/oct.hello-go/oct.hello-go.exe ./examples/hello-go
+    go build {{goflags}} -o build/plugins/oct.hello-go/oct.hello-go.exe ./examples/hello-go
     copy examples\hello-go\manifest.json build\plugins\oct.hello-go\manifest.json /Y
     if not exist build\plugins\hy-mt-server mkdir build\plugins\hy-mt-server
     copy plugins\hy-mt-server\manifest.json build\plugins\hy-mt-server\manifest.json /Y
     copy plugins\hy-mt-server\hy_mt_server.py build\plugins\hy-mt-server\hy_mt_server.py /Y
     if not exist build\plugins\data-convert mkdir build\plugins\data-convert
-    go build -o build/plugins/data-convert/data-convert.exe ./plugins/data-convert
+    go build {{goflags}} -o build/plugins/data-convert/data-convert.exe ./plugins/data-convert
     copy plugins\data-convert\manifest.json build\plugins\data-convert\manifest.json /Y
     if not exist build\plugins\image-convert mkdir build\plugins\image-convert
-    go build -o build/plugins/image-convert/image-convert.exe ./plugins/image-convert
+    go build {{goflags}} -o build/plugins/image-convert/image-convert.exe ./plugins/image-convert
     copy plugins\image-convert\manifest.json build\plugins\image-convert\manifest.json /Y
     if not exist build\plugins\media-convert mkdir build\plugins\media-convert
-    go build -o build/plugins/media-convert/media-convert.exe ./plugins/media-convert
+    go build {{goflags}} -o build/plugins/media-convert/media-convert.exe ./plugins/media-convert
     copy plugins\media-convert\manifest.json build\plugins\media-convert\manifest.json /Y
     if not exist build\plugins\rapidocr-onnx mkdir build\plugins\rapidocr-onnx
-    go build -o build/plugins/rapidocr-onnx/rapidocr-onnx.exe ./plugins/rapidocr-onnx
+    go build {{goflags}} -o build/plugins/rapidocr-onnx/rapidocr-onnx.exe ./plugins/rapidocr-onnx
     copy plugins\rapidocr-onnx\manifest.json build\plugins\rapidocr-onnx\manifest.json /Y
     copy plugins\rapidocr-onnx\dict.txt build\plugins\rapidocr-onnx\dict.txt /Y
     if not exist build\plugins\doc-convert mkdir build\plugins\doc-convert
@@ -102,27 +105,27 @@ dev-build:
     copy plugins\doc-convert\requirements.txt build\plugins\doc-convert\requirements.txt /Y
     copy plugins\doc-convert\start.lock build\plugins\doc-convert\start.lock /Y
     if not exist build\plugins\conversion mkdir build\plugins\conversion
-    go build -o build/plugins/conversion/conversion.exe ./plugins/conversion
+    go build {{goflags}} -o build/plugins/conversion/conversion.exe ./plugins/conversion
     copy plugins\conversion\manifest.json build\plugins\conversion\manifest.json /Y
     if not exist build\plugins\capability-gateway mkdir build\plugins\capability-gateway
-    go build -o build/plugins/capability-gateway/capability-gateway.exe ./plugins/capability-gateway
+    go build {{goflags}} -o build/plugins/capability-gateway/capability-gateway.exe ./plugins/capability-gateway
     copy plugins\capability-gateway\manifest.json build\plugins\capability-gateway\manifest.json /Y
     if not exist build\plugins\translate mkdir build\plugins\translate
-    go build -o build/plugins/translate/translate.exe ./plugins/translate
+    go build {{goflags}} -o build/plugins/translate/translate.exe ./plugins/translate
     copy plugins\translate\manifest.json build\plugins\translate\manifest.json /Y
     rem ---- M5 段 D：插件 batch 1（tree / hashcheck / hardware / browser / screenlock / mdeditor）----
     if not exist build\plugins\tree mkdir build\plugins\tree
-    go build -o build/plugins/tree/tree.exe ./plugins/tree
+    go build {{goflags}} -o build/plugins/tree/tree.exe ./plugins/tree
     copy plugins\tree\manifest.json build\plugins\tree\manifest.json /Y
     if exist build\plugins\tree\ui rmdir /s /q build\plugins\tree\ui
     xcopy plugins\tree\ui build\plugins\tree\ui /E /I /Y >NUL
     if not exist build\plugins\hashcheck mkdir build\plugins\hashcheck
-    go build -o build/plugins/hashcheck/hashcheck.exe ./plugins/hashcheck
+    go build {{goflags}} -o build/plugins/hashcheck/hashcheck.exe ./plugins/hashcheck
     copy plugins\hashcheck\manifest.json build\plugins\hashcheck\manifest.json /Y
     if exist build\plugins\hashcheck\ui rmdir /s /q build\plugins\hashcheck\ui
     xcopy plugins\hashcheck\ui build\plugins\hashcheck\ui /E /I /Y >NUL
     if not exist build\plugins\hardware mkdir build\plugins\hardware
-    go build -o build/plugins/hardware/hardware.exe ./plugins/hardware
+    go build {{goflags}} -o build/plugins/hardware/hardware.exe ./plugins/hardware
     copy plugins\hardware\manifest.json build\plugins\hardware\manifest.json /Y
     if exist build\plugins\hardware\ui rmdir /s /q build\plugins\hardware\ui
     xcopy plugins\hardware\ui build\plugins\hardware\ui /E /I /Y >NUL
@@ -142,19 +145,19 @@ dev-build:
     if exist build\plugins\screenlock\oct-sdk rmdir /s /q build\plugins\screenlock\oct-sdk
     xcopy sdk\node\oct-sdk build\plugins\screenlock\oct-sdk /E /I /Y >NUL
     if not exist build\plugins\mdeditor mkdir build\plugins\mdeditor
-    go build -o build/plugins/mdeditor/mdeditor.exe ./plugins/mdeditor
+    go build {{goflags}} -o build/plugins/mdeditor/mdeditor.exe ./plugins/mdeditor
     copy plugins\mdeditor\manifest.json build\plugins\mdeditor\manifest.json /Y
     if exist build\plugins\mdeditor\ui rmdir /s /q build\plugins\mdeditor\ui
     xcopy plugins\mdeditor\ui build\plugins\mdeditor\ui /E /I /Y >NUL
     rem ---- M5 段 E：插件 batch 2（home / colorpicker / colorpicker_overlay / translate_overlay / seat-query）----
     if not exist build\plugins\home mkdir build\plugins\home
-    go build -o build/plugins/home/home.exe ./plugins/home
+    go build {{goflags}} -o build/plugins/home/home.exe ./plugins/home
     copy plugins\home\manifest.json build\plugins\home\manifest.json /Y
     copy plugins\home\blackout.ps1 build\plugins\home\blackout.ps1 /Y
     if exist build\plugins\home\ui rmdir /s /q build\plugins\home\ui
     xcopy plugins\home\ui build\plugins\home\ui /E /I /Y >NUL
     if not exist build\plugins\colorpicker mkdir build\plugins\colorpicker
-    go build -o build/plugins/colorpicker/colorpicker.exe ./plugins/colorpicker
+    go build {{goflags}} -o build/plugins/colorpicker/colorpicker.exe ./plugins/colorpicker
     copy plugins\colorpicker\manifest.json build\plugins\colorpicker\manifest.json /Y
     if exist build\plugins\colorpicker\ui rmdir /s /q build\plugins\colorpicker\ui
     xcopy plugins\colorpicker\ui build\plugins\colorpicker\ui /E /I /Y >NUL
@@ -173,7 +176,7 @@ dev-build:
     if exist build\plugins\translate_overlay\oct-sdk rmdir /s /q build\plugins\translate_overlay\oct-sdk
     xcopy sdk\node\oct-sdk build\plugins\translate_overlay\oct-sdk /E /I /Y >NUL
     if not exist build\plugins\seat-query mkdir build\plugins\seat-query
-    go build -o build/plugins/seat-query/seat-query.exe ./plugins/seat-query
+    go build {{goflags}} -o build/plugins/seat-query/seat-query.exe ./plugins/seat-query
     copy plugins\seat-query\manifest.json build\plugins\seat-query\manifest.json /Y
     copy plugins\seat-query\_xlsx_to_json.py build\plugins\seat-query\_xlsx_to_json.py /Y
     if exist build\plugins\seat-query\ui rmdir /s /q build\plugins\seat-query\ui
@@ -185,17 +188,17 @@ dev-build:
     if exist build\plugins\napi_rs_tool\oct-sdk rmdir /s /q build\plugins\napi_rs_tool\oct-sdk
     xcopy sdk\node\oct-sdk build\plugins\napi_rs_tool\oct-sdk /E /I /Y >NUL
     if not exist build\plugins\proxy mkdir build\plugins\proxy
-    go build -o build/plugins/proxy/proxy.exe ./plugins/proxy
+    go build {{goflags}} -o build/plugins/proxy/proxy.exe ./plugins/proxy
     copy plugins\proxy\manifest.json build\plugins\proxy\manifest.json /Y
     if exist build\plugins\proxy\ui rmdir /s /q build\plugins\proxy\ui
     xcopy plugins\proxy\ui build\plugins\proxy\ui /E /I /Y >NUL
     if not exist build\plugins\sync mkdir build\plugins\sync
-    go build -o build/plugins/sync/sync.exe ./plugins/sync
+    go build {{goflags}} -o build/plugins/sync/sync.exe ./plugins/sync
     copy plugins\sync\manifest.json build\plugins\sync\manifest.json /Y
     if exist build\plugins\sync\ui rmdir /s /q build\plugins\sync\ui
     xcopy plugins\sync\ui build\plugins\sync\ui /E /I /Y >NUL
     if not exist build\plugins\oim mkdir build\plugins\oim
-    go build -o build/plugins/oim/oim.exe ./plugins/oim
+    go build {{goflags}} -o build/plugins/oim/oim.exe ./plugins/oim
     copy plugins\oim\manifest.json build\plugins\oim\manifest.json /Y
     if exist build\plugins\oim\ui rmdir /s /q build\plugins\oim\ui
     xcopy plugins\oim\ui build\plugins\oim\ui /E /I /Y >NUL
@@ -226,7 +229,7 @@ pack-all: dev-build
 # 内核二进制（PLAN-M5 段 B：宿主打包需要 build/kernel/octd.exe，dev-build 原不产）
 octd:
     if not exist build\kernel mkdir build\kernel
-    go build -o build/kernel/octd.exe ./kernel/cmd/octd
+    go run ./tools/buildinfo -o build/kernel/octd.exe ./kernel/cmd/octd
 
 # 宿主渲染/主进程构建（electron-vite → ui/out，electron-builder 的 files 源）。
 # 先 rmdir 清空 out：vite 的 emptyDir 在沙箱化 node 下会被 safe-delete 拦截。
@@ -261,6 +264,10 @@ validate-all: (validate 'build/plugins/oct.hello-go' 'examples/hello-py' 'exampl
 # 契约 harness（§14.2 坏帧矩阵：7 模式 × 3 语言 + T7 echo RPC 路由正例，§4.4 e2e 阶段）
 test-contract:
     go test ./test/harness -count=1 -timeout 600s
+
+# M6 C3：生成 publish/manifest.json（更新检查静态 feed；实测 dist 文件大小/SHA-256）
+manifest:
+    go run ./tools/releasegen -dist build/dist/host -out publish/manifest.json
 
 # 权限接线表静态检查（§13.2 强制接线表：8 权限位 + IsHighRisk 调用点，M1 C 段）
 test-perms:

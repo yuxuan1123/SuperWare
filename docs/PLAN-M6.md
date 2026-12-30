@@ -296,10 +296,21 @@ M5 全部 deferral 清零（除签名 / 真实权重类外），2.0 发布就绪
 ## 6. 段 C：发布工程化（停点 8）
 
 - **C1 体积**：按 §3.1.4 执行瘦身（locales 收敛、`-s -w -trimpath`、排除示例插件、`compression: maximum`；可选 dxcompiler 裁剪须 GPU 冒烟通过），CI `release.yml` 增体积上限检查（Setup ≤ 180,000,000 B；`resources/` ≤ 180 MiB）；记录 before/after 实测字节；同时落地 §3.3 的 `octd --version` ldflags 注入与插件降级拒绝/rollback 旁路单测。**达不到上限提交数据由 CEO 裁决，不自行放宽。**
+  - **C1 落地结果（2026-12-30 本机 `just dist` 实测，未裁剪 dxcompiler/dl）**：
+    - Setup: `182,529,989 B → 139,969,359 B`（−42,560,630 B，−23.3%；**≤ 180,000,000 B 达标**）；Portable: `155,188,582 B → 114,990,813 B`。
+    - `win-unpacked/resources`: `125,583,939 B → 84,680,406 B`（80.76 MiB；**≤ 180 MiB 达标**）；`resources/plugins`: `104,460,412 B → 67,694,413 B`（27 目录，无 `oct.hello-go`）；`kernel/octd.exe`: `13,828,608 B → 9,560,576 B`；`win-unpacked` 合计 `500,191,684 B → 409,285,682 B`。
+    - `locales/`：54 个 51,194,848 B → 2 个（`en-US.pak` + `zh-CN.pak`）1,192,379 B。
+    - `octd --version` = `superware/2.0.0+<git短sha>`（`tools/buildinfo` 注入 `config.version`/`config.commit`；旧 `dev` 不再出现）；`plugin.import` 普通降级拒（E_INVALID_PARAMS）/`plugin.rollback` `allowDowngrade=true` 旁路/同版本覆盖允许（`TestImportRejectsDowngrade`）。
+    - CI：`release.yml` Volume gate（Setup ≤ 180,000,000、resources ≤ 180 MiB=188,743,680、locales ≤2、plugins=27）+ `just manifest` 生成并随 artifact 上传 `publish/manifest.json`。
+  - 注：`electron-builder` 在 `build/dist/host` 留下 `octplugin-host-2.0.0-x64*.nsis.7z` 中间文件（未入库）。
 - **C2 `OCT_PORTABLE=1`**：按 §3.2 实现（状态根落程序目录，resources 只读），补便携模式用例 + 非便携回归。
+  - 落地：`config.StateDir(root)` 统一解析（`OCT_STATE_ROOT`/`--state-root` > `OCT_PORTABLE=1`/`--portable` → 程序目录 `state/` > `<root>/state`）；内核状态/缓存/插件数据/日志与 `config/user-settings.json`（便携时 `<stateRoot>/config`）全部收敛；宿主 `resolveStateRoot` 优先 `PORTABLE_EXECUTABLE_DIR` 否则 `dirname(execPath)` 并传 `--state-root` + 宿主审计目录。用例：harness `TestPortableStateRoot`（resources 只读拷贝：registry/logs/secrets 只落程序目录 state、`resources/state` 不存在、重启 secrets 保留）+ `TestPortableNonPortableRegression`；单测 `config/state_test.go`。
 - **C3 更新检查 + `publish/manifest.json`（E2）**：按 §3.2 实现静态 manifest 生成 + 宿主启动/手动检查 + mock feed 三用例（有更新/无更新/源不可达）；只提示不下载安装；离线不阻塞启动。
+  - 落地：`ui/src/main/update.ts`（`checkForUpdate`/`validateManifest`/`compareVersions`/`startupUpdateCheck`/`initUpdateIpc`）；URL = `OCT_UPDATE_URL` 或设置 `updateManifestUrl`，默认为空关闭零请求；超时 3s；响应 `{available,current,latest,notes,files}` 或 `{available:false,error}`；有更新仅发 `update.available` 事件 + 日志，不下载不安装。工具 `tools/releasegen` + `just manifest` 从实测 dist 生成 `publish/manifest.json`（sha256/size 与 dist 文件实测一致，重复字节一致）；release.yml 打包 job 生成并上传。用例：`update.test.ts`（7）、`releasegen` 单测（2）。
 - **C4 SBOM CycloneDX 1.5**：按 §3.4 切换（主 `sbom.cdx.json`，并存 `sbom.json`，零新依赖），`just sbom` 与 release.yml sbom job 同步；字段自检单测（bomFormat/specVersion/components/purl/license/sha256）+ 可重复性。
+  - 落地：`tools/sbomgen/cdx.go`（CycloneDX 1.5 手写序列化；purl golang/npm/pypi；license SPDX id 或 name=unknown；SHA-256：metadata.component=sha256(VERSION) + file 组件 go.mod / ui/pnpm-lock.yaml / VERSION；生成期 `validateCDX` 自检）；实测 `just sbom` 连续两次 `sbom.cdx.json` SHA-256 一致（`70E5B605…130BFB`），组件 69（66 依赖 + 3 文件）。
 - **C5 octctl init go:embed SDK（PROBLEMS 227）**：`kernel/cmd/octctl` 用 `go:embed` 内嵌 `sdk/node`（与 `sdk/python` 最小骨架）——仓库外（临时目录/独立 octctl.exe）执行 `octctl init` 成功生成骨架并可 `octctl validate`；原仓内 / `OCT_SDK_DIR` 路径仍兼容；补单测。
+  - 落地：`sdk/embed.go`（`//go:embed all:node/oct-sdk all:python/oct_sdk`，`all:` 确保 `__init__.py` 被嵌入）；`locateSDK` 三级（`OCT_SDK_DIR` → 仓库磁盘 → 嵌入回退）；`TestInitOutsideRepoEmbedded`（chdir 仓库外 node/python init + `validate --release` 通过）。
 - **停点 8 报验**：C 各 commit + 体积 before/after 表 + 便携/更新/SBOM/go:embed 用例与门禁 + CI 三 workflow run id。
 
 ---

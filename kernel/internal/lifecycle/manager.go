@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"superware/kernel/internal/config"
 	"superware/kernel/internal/conversions"
 	"superware/kernel/internal/datach"
 	"superware/kernel/internal/errs"
@@ -129,7 +130,7 @@ func NewManager(root string, reg *registry.Registry, gate *perms.Gate,
 		log:        log,
 		emit:       emit,
 		graph:      conversions.NewGraph(),
-		cache:      conversions.NewCache(filepath.Join(root, "state", "cache", "conversions")),
+		cache:      conversions.NewCache(filepath.Join(config.StateDir(root), "cache", "conversions")),
 		funcs:      map[string]fnEntry{},
 		models:     models.NewStore(func(f string, a ...any) { log.Warnf("models: "+f, a...) }),
 		caps:       models.NewSem(),

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"superware/kernel/internal/config"
 	"superware/kernel/internal/jobobj"
 	"superware/kernel/internal/runtime"
 	"superware/kernel/internal/transport"
@@ -133,7 +134,7 @@ func injectEnv(base []string, p *Plugin) []string {
 	}
 	// §5.5：OCT_PLUGIN_HOME 只读插件目录、OCT_PLUGIN_DATA 可写数据目录、
 	// OCT_CHANNEL_TOKEN 一次性握手 token、PYTHONUNBUFFERED 即时输出。
-	dataDir := filepath.Join(p.mgr.root, "state", "plugins", p.ID)
+	dataDir := filepath.Join(config.StateDir(p.mgr.root), "plugins", p.ID)
 	out = append(out,
 		"OCT_PLUGIN_HOME="+p.Dir,
 		"OCT_PLUGIN_DATA="+dataDir,

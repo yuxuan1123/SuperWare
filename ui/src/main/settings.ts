@@ -22,6 +22,7 @@ export type SettingsKey =
   | 'memoryLimitMb'
   | 'capabilityLimit'
   | 'clipboardSyncMs'
+  | 'updateManifestUrl'
 
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'mirrorIndex',
@@ -35,6 +36,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'memoryLimitMb',
   'capabilityLimit',
   'clipboardSyncMs',
+  'updateManifestUrl',
 ])
 
 /** UI 偏好键（走内核 ui.* RPC，M4 G 段）。 */
@@ -52,6 +54,7 @@ const mem = new Map<string, unknown>([
   ['memoryLimitMb', 4096],
   ['capabilityLimit', 100],
   ['clipboardSyncMs', 3000],
+  ['updateManifestUrl', ''],
 ])
 
 /** 键是否可写：精确键白名单，或 perPlugin:<id>.<field> 前缀（§12.4 C/F 面板）。 */

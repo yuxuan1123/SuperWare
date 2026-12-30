@@ -87,6 +87,46 @@ func TestOctxImportPackage(t *testing.T) {
 	}
 }
 
+// TestImportRejectsDowngrade（M6 C1）：普通 plugin.import 拒降级（E_INVALID_PARAMS，
+// 当前版本不变）；plugin.rollback 走 allowDowngrade 旁路成功；同版本覆盖允许。
+func TestImportRejectsDowngrade(t *testing.T) {
+	mgr, _ := newHostPanelsFixture(t)
+	id := "oct.downgrade-demo"
+	v2 := filepath.Join(t.TempDir(), "v2")
+	s2 := writeVersionedPlugin(t, v2, id, "2.0.0")
+	if _, e := mgr.ImportPlugin(v2, s2, ""); e != nil {
+		t.Fatalf("装 v2: %v", e)
+	}
+	// 普通 import v1 → 拒绝。
+	v1 := filepath.Join(t.TempDir(), "v1")
+	s1 := writeVersionedPlugin(t, v1, id, "1.0.0")
+	if _, e := mgr.ImportPlugin(v1, s1, ""); e == nil || e.Code != protocol.CodeEInvalidParams {
+		t.Fatalf("降级 import 应 E_INVALID_PARAMS，got %+v", e)
+	}
+	if rec := mgr.reg.Snapshot().Plugins[id]; rec.Version != "2.0.0" {
+		t.Fatalf("拒降级后当前版本应仍为 2.0.0，got %q", rec.Version)
+	}
+	// 同版本覆盖仍允许（M5 裁决 1）。
+	v2b := filepath.Join(t.TempDir(), "v2b")
+	s2b := writeVersionedPlugin(t, v2b, id, "2.0.0")
+	if _, e := mgr.ImportPlugin(v2b, s2b, ""); e != nil {
+		t.Fatalf("同版本覆盖应允许: %v", e)
+	}
+	// 先升到 v3（归档 v2），再 rollback → v2 是降级但走 allowDowngrade 旁路成功。
+	v3 := filepath.Join(t.TempDir(), "v3")
+	s3 := writeVersionedPlugin(t, v3, id, "3.0.0")
+	if _, e := mgr.ImportPlugin(v3, s3, ""); e != nil {
+		t.Fatalf("升 v3: %v", e)
+	}
+	out, e := mgr.RollbackPlugin(id)
+	if e != nil {
+		t.Fatalf("rollback 应走 allowDowngrade 旁路成功: %v", e)
+	}
+	if out["version"] != "2.0.0" || out["rolledBack"] != true {
+		t.Fatalf("rollback 结果 = %+v", out)
+	}
+}
+
 // TestRollbackToPreviousVersion 覆盖安装归档 + 回滚（裁决 4：保留 2 版、数据区不动）。
 func TestRollbackToPreviousVersion(t *testing.T) {
 	mgr, root := newHostPanelsFixture(t)

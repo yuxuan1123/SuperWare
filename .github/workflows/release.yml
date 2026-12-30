@@ -33,9 +33,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # sbom（M5 段 H）：独立 job，仅随 release.yml 的 push main + workflow_dispatch 触发
-  # （不扩 e2e 触发面）；离线生成 build/sbom/sbom.json，上传 artifact sbom-<sha>，
-  # 不自动发 release。覆盖 Go / ui pnpm 生产依赖 / Python 锁与 provider import。
+  # sbom（M5 段 H / M6 C4）：独立 job，仅随 release.yml 的 push main + workflow_dispatch 触发
+  # （不扩 e2e 触发面）；离线生成 build/sbom/sbom.cdx.json（CycloneDX 1.5 主格式）
+  # + sbom.json（superware-sbom/1 并存），上传 artifact sbom-<sha>，不自动发 release。
+  # 覆盖 Go / ui pnpm 生产依赖 / Python 锁与 provider import。
   sbom:
     runs-on: windows-latest
     env:
@@ -153,6 +154,34 @@ jobs:
           if (-not $asar) { throw "resources/app.asar missing" }
           if ($plugins -lt 1) { throw "bundled plugins missing" }
 
+      # M6 C1 体积门禁：Setup ≤ 180,000,000 B（严格十进制）；resources ≤ 180 MiB；
+      # 语言包仅 2（electronLanguages 生效）；打包插件恰为 27 首方（排除 oct.hello-go）。
+      - name: Volume gate (C1)
+        shell: pwsh
+        run: |
+          $hostDir = "build\dist\host"
+          $setup = Get-ChildItem $hostDir -Filter "SuperWare-Setup-*.exe" |
+            Where-Object { $_.Name -notlike "*__uninstaller*" } | Select-Object -First 1
+          $setupBytes = $setup.Length
+          function Get-DirSize($p) {
+            if (-not (Test-Path $p)) { return 0 }
+            return (Get-ChildItem $p -Recurse -File | Measure-Object Length -Sum).Sum
+          }
+          $resBytes = Get-DirSize (Join-Path $hostDir "win-unpacked\resources")
+          $resLimit = 180MB  # 188,743,680 B
+          $locales = @(Get-ChildItem (Join-Path $hostDir "win-unpacked\locales") -Filter *.pak -ErrorAction SilentlyContinue)
+          $localeBytes = ($locales | Measure-Object Length -Sum).Sum
+          $plugins = @(Get-ChildItem (Join-Path $hostDir "win-unpacked\resources\plugins") -Directory -ErrorAction SilentlyContinue)
+          Write-Host "setup=$setupBytes (limit 180000000) resources=$resBytes (limit $resLimit) locales=$($locales.Count) localeBytes=$localeBytes plugins=$($plugins.Count)"
+          if ($setupBytes -gt 180000000) { throw "Setup size gate failed: $setupBytes > 180000000" }
+          if ($resBytes -gt $resLimit) { throw "resources size gate failed: $resBytes > $resLimit" }
+          if ($locales.Count -gt 2) { throw "electronLanguages not slimmed: locales=$($locales.Count)" }
+          if ($plugins.Count -ne 27) { throw "bundled plugins expected 27, got $($plugins.Count)" }
+
+      # M6 C3：从实测 dist 产物生成 publish/manifest.json（更新检查静态 feed）。
+      - name: Generate publish manifest (C3)
+        run: just manifest
+
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -162,5 +191,6 @@ jobs:
             build/dist/host/SuperWare-Portable-*.exe
             build/dist/host/*.yml
             build/dist/host/*.blockmap
+            publish/manifest.json
           if-no-files-found: error
           retention-days: 14

@@ -96,6 +96,42 @@ func TestInitScaffoldPythonTool(t *testing.T) {
 	}
 }
 
+// TestInitOutsideRepoEmbedded（M6 C5 / PROBLEMS 227）：在仓库外目录（无
+// go.mod/sdk）执行 init → 回退 go:embed 官方 SDK 成功产出 + validate --release 通过。
+func TestInitOutsideRepoEmbedded(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Chdir(outside); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	t.Setenv("OCT_SDK_DIR", "")
+	for _, tc := range []struct {
+		typ, kind, id, sdkDir, entry string
+	}{
+		{"node", "tool", "oct.c5-node", "oct-sdk", "index.js"},
+		{"python", "tool", "oct.c5-py", "oct_sdk", "__init__.py"},
+	} {
+		dir := filepath.Join(outside, tc.id)
+		if code := run([]string{"init", tc.id, "--dir", dir, "--type", tc.typ, "--kind", tc.kind}); code != 0 {
+			t.Fatalf("仓库外 init %s exit=%d", tc.typ, code)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, tc.sdkDir, tc.entry))
+		if err != nil || len(raw) == 0 {
+			t.Fatalf("%s 嵌入 SDK 未写出 %s/%s: %v", tc.typ, tc.sdkDir, tc.entry, err)
+		}
+		if res := validate.ValidateDir(dir, validate.ModeRelease); res.HasError() {
+			t.Fatalf("仓库外 init %s validate --release 失败: %+v", tc.typ, res.Errors())
+		}
+		if code := run([]string{"validate", dir, "--release"}); code != 0 {
+			t.Fatalf("仓库外 octctl validate --release exit=%d", code)
+		}
+	}
+}
+
 func TestInitRejectsBadArgs(t *testing.T) {
 	if code := run([]string{"init", "Bad_ID"}); code != 2 {
 		t.Errorf("非法 id 应 exit=2，got %d", code)

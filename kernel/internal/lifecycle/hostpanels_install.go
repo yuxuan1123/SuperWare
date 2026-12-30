@@ -36,11 +36,18 @@ var pluginIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 // （gate 声明 + graph/models/functions 重建）→ registry 落盘 + 审计。
 // 同 id 已登记 → 覆盖安装（先按卸载语义移除旧登记，数据默认保留）。
 func (m *Manager) ImportPlugin(path, contentSha256, packageSha256 string) (map[string]any, *errs.Error) {
+	return m.importPlugin(path, contentSha256, packageSha256, false)
+}
+
+// importPlugin 是 ImportPlugin 本体：allowDowngrade=false（普通 import）拒绝
+// 版本降级（M6 C1：§4.5 版本策略）；仅 plugin.rollback 以 allowDowngrade=true
+// 旁路。其余校验/归档/登记语义不变。
+func (m *Manager) importPlugin(path, contentSha256, packageSha256 string, allowDowngrade bool) (map[string]any, *errs.Error) {
 	srcDir := filepath.Clean(path)
 	cleanup := func() {}
 	var pkgHash string
 	if IsOctxPath(srcDir) {
-		tmp := filepath.Join(m.root, "state", "tmp", "octx-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+		tmp := filepath.Join(config.StateDir(m.root), "tmp", "octx-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 		info, err := UnpackOctx(srcDir, tmp)
 		if err != nil {
 			_ = os.RemoveAll(tmp)
@@ -77,6 +84,12 @@ func (m *Manager) ImportPlugin(path, contentSha256, packageSha256 string) (map[s
 	if !pluginIDRe.MatchString(mf.ID) {
 		return nil, errs.InvalidParams("manifest.id 非法（§7.2：^[a-z0-9][a-z0-9._-]*$）: " + mf.ID)
 	}
+	// M6 C1：普通 import 拒绝版本降级；rollback 走 allowDowngrade 旁路。
+	if !allowDowngrade {
+		if e := m.rejectDowngrade(mf.ID, mf.Version); e != nil {
+			return nil, e
+		}
+	}
 	// 覆盖安装：先归档当前版本（裁决 4，数据区不动），归档 IO 失败则中止安装
 	// （不得静默丢历史）；再移除旧登记。
 	m.mu.Lock()
@@ -93,7 +106,7 @@ func (m *Manager) ImportPlugin(path, contentSha256, packageSha256 string) (map[s
 	destDir := filepath.Join(m.installedPluginsDir(), mf.ID)
 	// 先落 state/tmp 暂存再 rename（停点 2 裁决 3）：拷贝半途失败清理残留，
 	// 不破坏已装目录（rename 为原子替换前的清理）。
-	stage := filepath.Join(m.root, "state", "tmp", "install-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	stage := filepath.Join(config.StateDir(m.root), "tmp", "install-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	if err := copyTree(srcDir, stage); err != nil {
 		_ = os.RemoveAll(stage)
 		return nil, errs.IO("插件暂存拷贝失败: " + err.Error())
@@ -208,7 +221,7 @@ func (m *Manager) removeRegisteredLocked(id string, deleteData bool) *errs.Error
 	}
 	if deleteData {
 		// §4.3 deleteData=true：连数据区一起删。
-		if err := os.RemoveAll(filepath.Join(m.root, "state", "plugins", id)); err != nil {
+		if err := os.RemoveAll(filepath.Join(config.StateDir(m.root), "plugins", id)); err != nil {
 			return errs.IO("插件数据区删除失败: " + err.Error())
 		}
 	}
@@ -301,7 +314,7 @@ func (m *Manager) CommandList() []map[string]any {
 
 // hotkeysFile state/hotkeys.json（§12.5：用户覆盖经内核 RPC，宿主不直写）。
 func (m *Manager) hotkeysFile() string {
-	return filepath.Join(m.root, "state", "hotkeys.json")
+	return filepath.Join(config.StateDir(m.root), "hotkeys.json")
 }
 
 type hotkeysData struct {

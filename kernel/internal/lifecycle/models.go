@@ -376,7 +376,7 @@ func (m *Manager) resolveModelsRoot() models.Root {
 			settings = s
 		}
 	}
-	mp, err := models.LoadMap(filepath.Join(m.root, "state"))
+	mp, err := models.LoadMap(config.StateDir(m.root))
 	if err != nil {
 		m.log.Warnf("models: 读迁移登记失败，降级忽略: %v", err)
 		mp = nil
@@ -442,7 +442,7 @@ func (m *Manager) SetConfig(key string, value any) *errs.Error {
 		}
 		newRoot := models.Resolve(m.root, s, os.Getenv("OCT_MODELS_ROOT"), nil)
 		if old.Source != models.SourceDefault && old.Dir != newRoot.Dir {
-			if _, err := models.RegisterMigration(filepath.Join(m.root, "state"), old.Dir, newRoot.Dir); err != nil {
+			if _, err := models.RegisterMigration(config.StateDir(m.root), old.Dir, newRoot.Dir); err != nil {
 				m.log.Warnf("models: 迁移登记失败: %v", err)
 			}
 		}

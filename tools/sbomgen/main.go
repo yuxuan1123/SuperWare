@@ -124,6 +124,27 @@ func main() {
 		fail(err)
 	}
 
+	// M6 C4：CycloneDX 1.5 主格式 sbom.cdx.json（与 sbom.json 并存；确定性输出）。
+	cdx, err := buildCDX(absRoot, ver, comps)
+	if err != nil {
+		fail(err)
+	}
+	sortCDXComponents(cdx.Components)
+	if err := validateCDX(cdx); err != nil {
+		fail(fmt.Errorf("CycloneDX 字段自检失败: %w", err))
+	}
+	cdxRaw, err := json.MarshalIndent(cdx, "", "  ")
+	if err != nil {
+		fail(err)
+	}
+	cdxRaw = append(cdxRaw, '\n')
+	cdxTarget := filepath.Join(absOut, "sbom.cdx.json")
+	if err := os.WriteFile(cdxTarget, cdxRaw, 0o644); err != nil {
+		fail(err)
+	}
+	fmt.Printf("CycloneDX SBOM 已生成: %s（bomFormat=%s specVersion=%s components=%d）\n",
+		cdxTarget, cdx.BOMFormat, cdx.SpecVersion, len(cdx.Components))
+
 	counts := map[string]int{}
 	for _, c := range comps {
 		counts[c.Ecosystem]++

@@ -81,6 +81,10 @@ const octHost = {
     set: (pluginId: string, hotkeyId: string, combo: string): Promise<unknown> =>
       ipcRenderer.invoke('hotkeys:set', { pluginId, hotkeyId, combo }),
   },
+  // 更新检查（M6 C3 / E2：只检查+提示，不下载不安装；默认关闭）。
+  update: {
+    check: (): Promise<unknown> => ipcRenderer.invoke('update:check'),
+  },
 }
 
 export type OctHostApi = typeof octHost
