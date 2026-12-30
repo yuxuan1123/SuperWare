@@ -22,6 +22,19 @@ func TestDetectLicenseText(t *testing.T) {
 	}
 }
 
+func TestProviderRealModeDepsDeclared(t *testing.T) {
+	for _, id := range []string{"hy-mt-server", "opus-mt-server", "sherpa-onnx", "moss-tts-onnx"} {
+		if !modelProviders[id] {
+			t.Errorf("modelProviders 缺 provider %q", id)
+		}
+	}
+	for _, mod := range []string{"ctranslate2", "sentencepiece", "sherpa_onnx", "onnxruntime", "soundfile", "numpy"} {
+		if _, ok := importToDist[mod]; !ok {
+			t.Errorf("importToDist 缺真实模式依赖模块 %q", mod)
+		}
+	}
+}
+
 func TestLockLineRegex(t *testing.T) {
 	m := lockLineRe.FindStringSubmatch("pdf2docx==0.5.13")
 	if m == nil || m[1] != "pdf2docx" || m[2] != "0.5.13" {
