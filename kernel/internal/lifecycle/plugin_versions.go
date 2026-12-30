@@ -133,8 +133,9 @@ func filterVersions(list []registry.VersionRec, current string) []registry.Versi
 	return out
 }
 
-// compareSemver 比较语义版本（主.次.修订；预发布后缀忽略，缺失段按 0）。
-// 返回 -1 / 0 / 1；任一侧无法解析为数字段时退化为字符串比较（保守：非降级）。
+// compareSemver 比较语义版本（主.次.修订；预发布/构建后缀忽略，缺失段按 0）。
+// 返回 -1 / 0 / 1；任一侧某段无法解析为数字时，整体退化为 a/b 原串字典序比较
+// （与行为一致；仅用于异常版本号，正常 x.y.z 走数值比较）。
 func compareSemver(a, b string) int {
 	parse := func(v string) []string {
 		v = filepath.Base(strings.TrimSpace(v))

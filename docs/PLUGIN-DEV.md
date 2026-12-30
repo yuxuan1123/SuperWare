@@ -1,4 +1,4 @@
-# SuperWare 2.0 插件开发指南（M5）
+# SuperWare 2.0 插件开发指南（M5 + M6）
 
 > 本指南对应 M5 收口时的实现。所有命令在 Windows PowerShell、仓库根目录执行；
 > 修改代码后务必先 `just dev-build`（生成 `build/plugins/<id>/`），再跑 harness。
@@ -37,6 +37,22 @@ just dist             # NSIS + portable 宿主安装包（产物 build/dist/host
 `dict.txt`/`ui/`）。**新增/修改插件后必须重跑 `just dev-build`**；harness 全量用例通过
 `TestMain` 使用自己的临时构建/装配，但端到端本机启动与 `.octx` 打包均以 `build/plugins`
 为准。
+
+**28 首方插件矩阵（M6 D1）**：`plugins/` 下共 28 个首方插件（app 15 / tool 11 / overlay 2），
+= M5 的 27 个 + M6 D1 迁入的 `netwatch`（app/node，`.oct` 迁移产物 + manifest v2 + 官方 SDK
+重接 + `netwatch.event` 事件广播；harness `TestNetwatchEventsList` / `TestNetwatchDisconnectEvent`）。
+`just dev-build` 产出全部 28 个；`electron-builder.yml` 只排除示例 `oct.hello-go`（排除项不变）；
+`release.yml` Volume gate 断言打包内 `plugins=28`；`just host-smoke` 断言 `plugin.list = 28`
+（app 15 / tool 11 / overlay 2）；`octctl validate --release` 全量 PASS。
+新增插件继续按本指南流程并同步 `justfile` dev-build 分支、矩阵计数与文档口径。
+
+**`octctl init` 嵌入 SDK（M6 C5 / PROBLEMS 227）**：`octctl` 通过 `sdk/embed.go` 的
+`//go:embed all:node/oct-sdk all:python/oct_sdk` 内嵌 Node/Python SDK 骨架，`init` 定位顺序为
+`OCT_SDK_DIR` → 仓库磁盘 `sdk/` → 嵌入回退；因此把 `octctl.exe` 拷到仓库外/临时目录仍可
+`octctl init demo --dir ...` 并生成完整 `oct-sdk/`、`oct_sdk/`（单测 `TestInitOutsideRepoEmbedded`）。
+注意 `all:` 前缀必须保留，否则 `__init__.py` 不会被嵌入。Node 插件模板通过
+`require('./oct-sdk')` 使用官方 SDK（`sdk.register(method, fn)` + `sdk.run({}, cb)` +
+`sdk.channel.emit(type, data)`），禁止自行编造私有协议帧。
 
 ## 2. manifest v2 字段
 

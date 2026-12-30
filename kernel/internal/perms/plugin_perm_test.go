@@ -28,11 +28,10 @@ import (
 )
 
 // legacyAllow 既有插件「声明了不用」白名单（插件 → 权限位 → 说明）。
-var legacyAllow = map[string]map[string]string{
-	"translate":     {"file_read": "M4 F 段遗留（设置读写走插件自管目录 os.ReadFile）", "file_write": "同左", "mic": "STT 预留声明，M5 段 E 接线"},
-	"rapidocr-onnx": {"file_write": "M4 D 段遗留（产物经返回值回传，未落盘）"},
-	"hy-mt-server":  {"local_model": "M4 B 段声明（模型由内核 ensurer 交付，未走 gate.model_*）"},
-}
+// M6 D3（PROBLEMS 230 回收）：三项 legacy 声明债确认源码无对应 gate 调用，已从
+// manifest 移除未用权限位（translate: file_read/file_write/mic；rapidocr-onnx:
+// file_write；hy-mt-server: local_model），白名单清空。后续新增偏差一律直接失败。
+var legacyAllow = map[string]map[string]string{}
 
 var gateLitRe = regexp.MustCompile(`gate\.([A-Za-z_]+)`)
 var jsPyGateRe = regexp.MustCompile(`gate\.([A-Za-z_]+)\s*\(`)

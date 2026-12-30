@@ -10,8 +10,12 @@
   "maintainer": {
     "name": "SuperWare Team"
   },
-  "tags": ["backend", "translate", "m4"],
-  "permissions": ["local_model"],
+  "tags": [
+    "backend",
+    "translate",
+    "m4"
+  ],
+  "permissions": [],
   "functions": [],
   "load_mode": "disabled",
   "backend": {
@@ -27,16 +31,26 @@
       "backend": "hy-mt-server",
       "path": "hy-mt/Hy-MT2-1.8B-q4_k_m.gguf",
       "quant": "q4_k_m",
-      "languages": ["zh", "en"],
+      "languages": [
+        "zh",
+        "en"
+      ],
       "coldStartMs": 15000,
       "default": true,
-      "fallbacks": ["opusMT-zh-en", "opusMT-en-zh"]
+      "fallbacks": [
+        "opusMT-zh-en",
+        "opusMT-en-zh"
+      ]
     }
   ],
   "conversions": [
     {
-      "from": ["txt"],
-      "to": ["txt"],
+      "from": [
+        "txt"
+      ],
+      "to": [
+        "txt"
+      ],
       "method": "convert",
       "requiresCapability": "translate",
       "note": "能力边（§10.2）：施加翻译能力、不改格式"

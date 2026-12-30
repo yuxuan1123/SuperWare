@@ -10,8 +10,15 @@
   "maintainer": {
     "name": "SuperWare Team"
   },
-  "tags": ["ocr", "onnxruntime", "m4"],
-  "permissions": ["file_read", "file_write", "local_model"],
+  "tags": [
+    "ocr",
+    "onnxruntime",
+    "m4"
+  ],
+  "permissions": [
+    "file_read",
+    "local_model"
+  ],
   "nativeLibs": [
     {
       "path": "env:OCT_ONNXRUNTIME_PATH",
@@ -56,8 +63,16 @@
   ],
   "conversions": [
     {
-      "from": ["png", "jpg", "jpeg", "bmp", "gif"],
-      "to": ["txt"],
+      "from": [
+        "png",
+        "jpg",
+        "jpeg",
+        "bmp",
+        "gif"
+      ],
+      "to": [
+        "txt"
+      ],
       "method": "convert",
       "requiresCapability": "ocr",
       "costMs": 600,

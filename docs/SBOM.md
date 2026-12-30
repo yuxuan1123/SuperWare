@@ -1,4 +1,4 @@
-# SBOM（软件物料清单）说明（M5 段 H）
+# SBOM（软件物料清单）说明（M5 段 H + M6 C4）
 
 ## 1. 生成方式
 
@@ -14,9 +14,24 @@ just sbom
 `plugins/*/*.py` 的 import 静态扫描；**不发起任何网络请求**（`go list` 若缺模块 `.mod`
 缓存才会尝试按 `GOPROXY` 取，离线环境请先在有网缓存过一次或忽略缺失项）。
 
-产物：`build/sbom/sbom.json`（`/build/` 已被 `.gitignore` 覆盖，**不入库**）。输出按
-`ecosystem → name → version → scope` 排序、不含时间戳，因此同一依赖状态重复运行字节级
-一致（可重复）。
+产物（M6 C4 起双格式并存，均在 `build/sbom/`，`/build/` 已被 `.gitignore` 覆盖，**不入库**）：
+
+- **主格式**：`build/sbom/sbom.cdx.json` —— CycloneDX 1.5 JSON（`bomFormat=CycloneDX`、
+  `specVersion="1.5"`、`components[]` 为 `library`（purl `golang`/`npm`/`pypi` + SPDX license）
+  与 `file`（`go.mod`、`ui/pnpm-lock.yaml`、`VERSION`，带 SHA-256）；`metadata.component` 的
+  hash 为 `sha256(VERSION)`。生成期由 `validateCDX` 自检（bomFormat/specVersion/components/
+  purl/license/sha256），不通过直接报错。零第三方依赖（手写序列化）。
+- **兼容格式**：`build/sbom/sbom.json` —— M5 `superware-sbom/1` 结构，保留以兼容既有的
+  读取示例与工具（`components[]` 按 `ecosystem → name → version → scope` 排序）。
+
+**确定性口径（M6 C4 修复后）**：节点依赖收集 `collectNodeComponents` 中「组件去重」只门控
+输出追加，子依赖遍历 `walk(d.Dependencies)` 无条件执行（修复前 `seen[key]` 命中会连同子树
+跳过，导致 `loose-envify@1.4.0` 在不同父节点下子树形态不一致时随机丢 `js-tokens@4.0.0`）。
+修复后连续 20 次 `just sbom` 指纹 20/20 完全一致：
+`sbom.json` sha256 = `a6aaab010b1df7ad933f3d2be89fe08c3d9b997bced10c99ca5dfd97a913e9da`（组件 66 =
+go 33 / npm 6 / pypi 27）；`sbom.cdx.json` sha256 =
+`70e5b605273bcd41eebeee5b52922228e4a83460293e007d22d08d98ac130bfb`（组件 69 = 66 依赖 + 3 文件）。
+回归测试：`tools/sbomgen/node_test.go`（共享子树 fixture 200 次 + 序列化稳定性 50 次）。
 
 前置（本机）：
 
@@ -29,7 +44,8 @@ pnpm -C ui install --frozen-lockfile   # ui/node_modules 存在才能跑 pnpm li
 
 ```powershell
 just sbom
-# 期望输出：
+# 期望输出（M6 C4 修复后）：
+# CycloneDX SBOM 已生成: <仓库根>\build\sbom\sbom.cdx.json（bomFormat=CycloneDX specVersion=1.5 components=69）
 # SBOM 已生成: <仓库根>\build\sbom\sbom.json
 #   组件数: 66（go=33, npm=6, pypi=27）
 ```

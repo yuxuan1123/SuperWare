@@ -37,8 +37,7 @@ Windows「已保护你的电脑」SmartScreen 蓝色提示：
 重复启动会聚焦已有窗口）。启动成功后：
 
 - 主窗标题显示 SuperWare 与版本号；
-- 左侧栏列出插件（`kind=app` 的 14 个 app 类插件；`tool` 类插件在「设置 → 插件内部设置」
-  的对应分组；overlay 类插件见第 4 节）；
+- 左侧栏列出插件（`kind=app` 的 15 个 app 类插件，含 M6 D1 迁入的 `netwatch`；`tool` 类插件在「设置 → 插件内部设置」的对应分组；overlay 类插件见第 4 节；合计 28 首方插件）；
 - 设置（12 个面板）：依赖源 / 全局策略 / 单插件策略 / 排序·默认页 / 插件列表 /
   插件内部设置 / 插件依赖 / 已安装库 / 共享函数 / 插件健康 / 外部地址·内存 / 热键；
 - 顶栏右侧有「最小化到托盘」按钮；托盘菜单含显示主窗 / 最近插件 / 退出；点击主窗关闭
@@ -47,6 +46,22 @@ Windows「已保护你的电脑」SmartScreen 蓝色提示：
   根目录（`just octd` 默认 `--root .`）。安装包自带 `resources/kernel/octd.exe`、
   `resources/plugins/`、`resources/resources/`；其余运行期目录（`config/`、`state/`、
   `data/`、`logs/`、可选 `models/`）由内核在 `<root>` 下按需创建，目录布局见设计文档 §4。
+
+### 1.4 便携版、状态目录与更新检查（M6）
+
+- **便携版（`SuperWare-Portable-2.0.0.exe`）**：解压后运行；宿主识别便携形态（`PORTABLE_EXECUTABLE_DIR`
+  或 `OCT_PORTABLE=1`）后以 `--state-root` 指向程序目录下 `state/`，内核把 `state/`、`cache/`、
+  插件数据、日志与 `config/user-settings.json` 全部落 `<stateRoot>`，安装目录 `resources/` 只读；
+  不写 `resources/state`。卸载/删除程序目录即清空状态，便于 U 盘携带。
+- **安装版**：状态落 `<root>/state`（`<root>` 为 `resources`，内核与宿主共用 `config.StateDir` 解析）。
+- **更新检查（C3）**：仅提示不下载不安装。默认关闭（设置项「更新清单地址」/ `updateManifestUrl`
+  默认为空，零网络请求）；配置后可用 `OCT_UPDATE_URL` 覆盖，宿主启动时与 IPC `update:check`
+  向清单地址发起 3s 超时 GET，校验 `schema=superware-update/1` 并比较版本；有更新只发
+  `update.available` 事件 + 日志，源不可达/超时离线不阻塞启动。
+- **`publish/manifest.json` 口径**：仓库内提交的 `publish/manifest.json` 是**生成快照**（由
+  `just manifest` 基于本机 `build/dist/host` 实测产物生成，供字段/工具回归参考）。**发版以
+  release workflow 打包 job 在 CI 上用该次实际产物重新生成并随 artifact 上传的那份为准**；
+  不得声称 committed 快照里的 `sha256`/`size` 与 CI 产物一致（构建环境/时间戳导致差异）。
 
 > 开发态直接运行宿主（需要先构建插件、内核与 UI）：
 >
@@ -375,14 +390,14 @@ node rpc.mjs build registry.models.acquire @build\tmp-acq.json
 ### 6.1 一键自动化冒烟（A1/A2/A3 回归）
 
 ```powershell
-# 前置构建 + 27 插件 staged root + Electron 宿主 CDP 验证
+# 前置构建 + 28 插件 staged root + Electron 宿主 CDP 验证
 # （just host-smoke = just octd + just dev-build + just ui-build + node 脚本）
 just host-smoke
 # 期望：7 行 PASS，退出码 0，最后一行「证据 JSON: build/h-logs/m6-smoke.json」
-#   PASS staging 27 首方插件 + kernel + resources
+#   PASS staging 28 首方插件 + kernel + resources
 #   PASS host 启动 + CDP 连接
 #   PASS kernel 连接就绪（status.connected）
-#   PASS plugin.list = 27（app 14 / tool 11 / overlay 2）
+#   PASS plugin.list = 28（app 15 / tool 11 / overlay 2）
 #   PASS 设置面板 M「凭据」可开启（13 导航项）
 #   PASS E1 凭据 RPC set→list(仅键名)→remove + 明文不回显/不落盘
 #   PASS A1 overlay open→begin→(穿透关闭)→select→result→(穿透恢复)→reset
@@ -390,7 +405,7 @@ just host-smoke
 # 等价手写命令：node tools\host-smoke\cdp-smoke.mjs --out build\h-logs\m6-smoke.json
 ```
 
-说明：脚本默认在 `build\tmp-host-root-m6` 装配 27 个首方插件（不含示例 `oct.hello-go`）并复制 `resources/` 与 `build/kernel/octd.exe`，随机端口启动 Electron，结束后清理（`--keep` 可保留 staged root）。
+说明：脚本默认在 `build\tmp-host-root-m6` 装配 28 个首方插件（不含示例 `oct.hello-go`）并复制 `resources/` 与 `build/kernel/octd.exe`，随机端口启动 Electron，结束后清理（`--keep` 可保留 staged root）。
 
 环境坑（M6 停点 7 红项 R1）：脚本在派生 Electron 宿主前会显式剔除子进程环境里的 `ELECTRON_RUN_AS_NODE`。若在带该变量（=1）的终端（如 VS Code 集成终端）里直接运行 `just host-smoke`，不剔除时 Electron 会按纯 Node 模式运行、不暴露 CDP，冒烟全败；脚本已处理，无需手工 `unset`/`$env:ELECTRON_RUN_AS_NODE=$null`。复验命令（带坑环境也必须 7/7）：
 
@@ -434,4 +449,17 @@ node tools\host-smoke\cdp-smoke.mjs --manual
 #   先在可恢复会话备好解锁密码/远程恢复手段 → plugin.call screenlock lock {} →
 #   确认真锁屏窗出现且密码解锁恢复。
 # 多窗口 z 序视觉层级：多开子窗/浮层确认置顶与遮挡符合预期。
+```
+
+### 6.5 外部环境验收脚本（M6 D2，`tools/env-check`）
+
+```powershell
+just env-check
+# 等价：node tools\env-check\main.mjs all
+#   子命令：251 / 242 / 243 / 244 / 255 / all（--json 机器可读）
+# 规则：环境满足 → 跑验收 PASS/FAIL；环境缺失 → 显式 SKIP 并打印缺什么（不静默通过）；
+#       255 只打印人工步骤，状态 MANUAL 不冒充 PASS。
+# 退出码分层：0 = 无 FAIL/无 SKIP；1 = 有 FAIL；2 = 无 FAIL 但有 SKIP。
+# 本机典型结果（无 AVX2/无自备权重/无 venv、无 oimd/TSF、无 mihomo、无真实 .node）：
+#   251/242/243/244 = SKIP（打印缺项），255 = MANUAL，exit=2。
 ```

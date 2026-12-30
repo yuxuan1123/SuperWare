@@ -68,7 +68,8 @@ build\bin\octctl.exe migrate kernel\cmd\octctl\testdata\legacy\colorpicker -o bu
   `sync`、`translate`、`translate_overlay`、`tree`。
 - **1 个 M6 D1 迁入（28 插件矩阵）**：`netwatch`——M5 裁定延后（PROBLEMS 257），M6 D1
   以 `octctl migrate` 产物为基线迁入 `plugins/netwatch`（manifest v2：schemaVersion 2 / kind=app /
-  type=node / entry=main.js / permissions=["network"] / commands=["/net"] / functions 5 项 /
+  type=node / entry=main.js / permissions=[]（如实声明：未走 gate.net_request，探测经子进程） /
+  commands=["/net"] / functions 5 项 /
   load_mode=always / ui.bridgeMethods=["plugin.call"]）；协议重接官方 SDK（`require('./oct-sdk')`，
   零协议帧；`sdk.register` + `channel.emit('netwatch.event')` 断连/恢复事件），并修复启动期
   自动探测与 `set_gateway` 的竞态（configEpoch）。harness 用例 ≥2：`TestNetwatchEventsList`

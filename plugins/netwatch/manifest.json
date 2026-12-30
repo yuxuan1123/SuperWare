@@ -36,8 +36,13 @@
   ],
   "id": "netwatch",
   "kind": "app",
-  "maintainer": { "name": "SuperWare Team" },
-  "tags": ["netwatch", "m6"],
+  "maintainer": {
+    "name": "SuperWare Team"
+  },
+  "tags": [
+    "netwatch",
+    "m6"
+  ],
   "limits": {
     "request_timeout_ms": 15000,
     "stdout_line_bytes": 8388608
@@ -45,16 +50,16 @@
   "load_mode": "always",
   "minHostVersion": "2.0.0",
   "name": "网络维护",
-  "permissions": [
-    "network"
-  ],
+  "permissions": [],
   "recycle": {
     "background_tasks": true
   },
   "schemaVersion": 2,
   "type": "node",
   "ui": {
-    "bridgeMethods": ["plugin.call"],
+    "bridgeMethods": [
+      "plugin.call"
+    ],
     "entry": "ui/index.html",
     "type": "web"
   },

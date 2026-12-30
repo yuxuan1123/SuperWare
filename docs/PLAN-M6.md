@@ -301,12 +301,13 @@ M5 全部 deferral 清零（除签名 / 真实权重类外），2.0 发布就绪
     - `win-unpacked/resources`: `125,583,939 B → 84,680,406 B`（80.76 MiB；**≤ 180 MiB 达标**）；`resources/plugins`: `104,460,412 B → 67,694,413 B`（27 目录，无 `oct.hello-go`）；`kernel/octd.exe`: `13,828,608 B → 9,560,576 B`；`win-unpacked` 合计 `500,191,684 B → 409,285,682 B`。
     - `locales/`：54 个 51,194,848 B → 2 个（`en-US.pak` + `zh-CN.pak`）1,192,379 B。
     - `octd --version` = `superware/2.0.0+<git短sha>`（`tools/buildinfo` 注入 `config.version`/`config.commit`；旧 `dev` 不再出现）；`plugin.import` 普通降级拒（E_INVALID_PARAMS）/`plugin.rollback` `allowDowngrade=true` 旁路/同版本覆盖允许（`TestImportRejectsDowngrade`）。
-    - CI：`release.yml` Volume gate（Setup ≤ 180,000,000、resources ≤ 180 MiB=188,743,680、locales ≤2、plugins=27）+ `just manifest` 生成并随 artifact 上传 `publish/manifest.json`。
+    - CI：`release.yml` Volume gate（Setup ≤ 180,000,000、resources ≤ 180 MiB=188,743,680、locales ≤2、plugins=28（M6 D1 后；M5 基线为 27））+ `just manifest` 生成并随 artifact 上传 `publish/manifest.json`。
   - 注：`electron-builder` 在 `build/dist/host` 留下 `octplugin-host-2.0.0-x64*.nsis.7z` 中间文件（未入库）。
 - **C2 `OCT_PORTABLE=1`**：按 §3.2 实现（状态根落程序目录，resources 只读），补便携模式用例 + 非便携回归。
   - 落地：`config.StateDir(root)` 统一解析（`OCT_STATE_ROOT`/`--state-root` > `OCT_PORTABLE=1`/`--portable` → 程序目录 `state/` > `<root>/state`）；内核状态/缓存/插件数据/日志与 `config/user-settings.json`（便携时 `<stateRoot>/config`）全部收敛；宿主 `resolveStateRoot` 优先 `PORTABLE_EXECUTABLE_DIR` 否则 `dirname(execPath)` 并传 `--state-root` + 宿主审计目录。用例：harness `TestPortableStateRoot`（resources 只读拷贝：registry/logs/secrets 只落程序目录 state、`resources/state` 不存在、重启 secrets 保留）+ `TestPortableNonPortableRegression`；单测 `config/state_test.go`。
 - **C3 更新检查 + `publish/manifest.json`（E2）**：按 §3.2 实现静态 manifest 生成 + 宿主启动/手动检查 + mock feed 三用例（有更新/无更新/源不可达）；只提示不下载安装；离线不阻塞启动。
   - 落地：`ui/src/main/update.ts`（`checkForUpdate`/`validateManifest`/`compareVersions`/`startupUpdateCheck`/`initUpdateIpc`）；URL = `OCT_UPDATE_URL` 或设置 `updateManifestUrl`，默认为空关闭零请求；超时 3s；响应 `{available,current,latest,notes,files}` 或 `{available:false,error}`；有更新仅发 `update.available` 事件 + 日志，不下载不安装。工具 `tools/releasegen` + `just manifest` 从实测 dist 生成 `publish/manifest.json`（sha256/size 与 dist 文件实测一致，重复字节一致）；release.yml 打包 job 生成并上传。用例：`update.test.ts`（7）、`releasegen` 单测（2）。
+  - **口径（D3 写清）**：仓库内提交的 `publish/manifest.json` 仅为生成快照（本机 dist 采样，供字段/工具回归）；**发版以 release workflow 打包 job 用该次 CI 实际产物重新生成并随 artifact 上传的那份为准**；不得声称 committed sha256/size 与 CI 产物一致。
 - **C4 SBOM CycloneDX 1.5**：按 §3.4 切换（主 `sbom.cdx.json`，并存 `sbom.json`，零新依赖），`just sbom` 与 release.yml sbom job 同步；字段自检单测（bomFormat/specVersion/components/purl/license/sha256）+ 可重复性。
   - 落地：`tools/sbomgen/cdx.go`（CycloneDX 1.5 手写序列化；purl golang/npm/pypi；license SPDX id 或 name=unknown；SHA-256：metadata.component=sha256(VERSION) + file 组件 go.mod / ui/pnpm-lock.yaml / VERSION；生成期 `validateCDX` 自检）。
   - **C4 确定性返修（2026-12-30，`fix(M6-C4)`）**：首版 `node.go` 在 `seen[key]` 命中时连同子遍历一起跳过；pnpm 树中 `loose-envify@1.4.0` 在 `react` 下带 `js-tokens@4.0.0`、在 `react-dom/scheduler` 下同 path 无子依赖，map 遍历随机导致偶发丢 `js-tokens`（sbom.json 65 组件 / npm=5；cdx 68）。修复：`collectNodeComponents` 去重只门控 `out` 追加，`walk(d.Dependencies)` 无条件展开；`node_test.go` 共享子树 fixture（修复前必红、修复后 200 次 + 稳定性 50 次全绿，`-count=5` 全绿）。**修复后复验（连续 20 次 `just sbom`）**：20/20 指纹一致；`sbom.json` sha256 `a6aaab010b1df7ad933f3d2be89fe08c3d9b997bced10c99ca5dfd97a913e9da`（组件 66 = go 33 / npm 6 / pypi 27，npm 含 `js-tokens@4.0.0`、`loose-envify@1.4.0`、`react`、`react-dom`、`scheduler`、`zustand`）；`sbom.cdx.json` sha256 `70e5b605273bcd41eebeee5b52922228e4a83460293e007d22d08d98ac130bfb`（组件 69 = 66 依赖 + 3 文件）。
@@ -320,8 +321,36 @@ M5 全部 deferral 清零（除签名 / 真实权重类外），2.0 发布就绪
 
 - **D1 netwatch 迁移（PROBLEMS 257）**：`octctl migrate` 迁入 `netwatch` → 补 manifest v2 / 协议重接（事件/命令/权限声明按 §7）→ harness ≥2 用例（事件列表/断连场景正负例）→ 纳入 28 插件矩阵；矩阵口径变更（27→28）在 ACCEPTANCE-M6 写清，`just dev-build`/validate/release 资产同步。
 - **D2 外部环境验收脚本化（251/242/243/244/255）**：各给一键脚本（仓内 `tools/env-check/` 或 `scripts/`，零新依赖）：检测环境（CPU 指令/权重/venv 依赖/oimd/TSF/Mihomo/注册表权限/真实 `.node`/交互桌面）→ 满足则运行验收 PASS、缺失则**显式 SKIP 并打印缺什么**、环境满足但行为不符 FAIL；输出可复制命令与结果表；真锁屏/跨屏取色/真鼠标拖拽仍留人工步骤。
+- **D1 后 28 插件体积（2026-12-30 本机 `just dist` 实测）**：Setup `139,986,350 B`（≤180,000,000）、
+  Portable `115,001,943 B`、`resources/` `84,725,234 B`（80.80 MiB ≤180 MiB）、`resources/plugins/`
+  `67,739,137 B`（28 目录）、`locales/` `1,192,379 B`（2 包）、`kernel/octd.exe` `9,560,576 B`、
+  `win-unpacked` `409,330,510 B`。
 - **D3 文档收口**：`docs/ACCEPTANCE-M6.md`（八章同 M5：交付物/提交链/门禁/CI artifact/未验项与 deferral/PROBLEMS 清零/签字栏）+ `docs/PLAN-M6.md` 回填 + `docs/PROBLEMS.md` 更新（228/230/258 复核结论、所有 M6 关闭项标 commit、保留项五要素齐全）+ `docs/USER-GUIDE.md`/`SBOM.md`/`PLUGIN-DEV.md` 同步（A3 复验步骤、SBOM 双格式、28 插件矩阵、便携/更新说明）。
 - **停点 9**：ACCEPTANCE-M6 成文后停住等 CEO 签字；不自行宣告 M6 完成，不自行开始 M7。
+
+### 段 D 执行记录（2026-12-30）
+
+- **C4 返修（红项 R1，commit `6345784`）**：`fix(M6-C4): sbomgen 去重不再跳过子节点遍历（确定性回归）`。
+  `tools/sbomgen/node.go` 提取 `collectNodeComponents`：去重只门控 `out` 追加，`walk(d.Dependencies)` 无条件展开；
+  新增 `node_test.go`（共享子树 fixture 200 次 + 稳定性 50 次，`-count=5` 绿）；连续 20 次 `just sbom` 20/20 指纹一致
+  （`sbom.json` `a6aaab01…13e9da` 66 组件 go33/npm6/pypi27 含 `js-tokens@4.0.0`；`sbom.cdx.json` `70e5b605…130bfb` 69 组件）；
+  §6 C4 与 PROBLEMS C4 行已改为修复后实测数字并注明修复前采样作废。
+- **D1 netwatch（commit `795c155`；D3 权限如实声明 `permissions=[]`）**：`plugins/netwatch` 迁入（manifest v2、
+  官方 Node SDK `sdk.register`/`channel.emit("netwatch.event")`、configEpoch 竞态修复）；harness
+  `TestNetwatchEventsList`（127.0.0.1 正例 + 非法网关负例 + clear）与 `TestNetwatchDisconnectEvent`
+  （192.0.2.1 → offline → ongoing 事件 + `netwatch.event down`）真实起进程 PASS；28 插件矩阵同步
+  （`justfile` dev-build netwatch 分支、`cdp-smoke.mjs` 28/15/11/2、`release.yml` Volume gate plugins=28、
+  `MIGRATE-1.0.md` 28/28、ACCEPTANCE-M6 §3）；`plugins/capability-gateway` 零改动。
+- **D2 env-check（commit `c53ac8e`）**：`tools/env-check/main.mjs`（零新依赖，Node 22 内置模块）+ `just env-check`；
+  子命令 251/242/243/244/255/all/--json；环境满足→跑验收 PASS/FAIL，缺失→显式 SKIP 打印缺项，255 打印人工步骤标
+  MANUAL；退出码 0=PASS（含 MANUAL）/1=FAIL/2=SKIP。本机实跑：251/242/243/244=SKIP（缺 AVX2、权重、OCTRUN_PYTHON、
+  oimd/TSF、mihomo、真实 `.node`），255=MANUAL，exit=2；结果表记入 ACCEPTANCE-M6 §6。
+- **D3 文档收口**：ACCEPTANCE-M6 八章；PROBLEMS：228 多轮全量 harness/单测未复现 → 关闭观察项并记证据；230 三项
+  legacy 权限声明确认无 gate 使用 → 从 manifest 移除未用权限位（translate→`screen,local_model`；rapidocr-onnx→
+  `file_read,local_model`；hy-mt-server→`[]`）回收白名单（`legacyAllow` 清空，test-perms PASS）；257 关闭标 `795c155`；
+  258 (b) 中期 runtime 依赖 provider 仍保留 deferral → 停点 9 显式提交 CEO 裁决；汇总表与 167/168/227/229/234/235/
+  C1–C5 标 commit；USER-GUIDE（A3 复验/便携/更新/manifest 快照口径/28 插件）、SBOM（双格式+确定性口径）、
+  PLUGIN-DEV（28 矩阵/init embed）同步；`compareSemver` 非数字段退化为整串字典序比较的注释与行为对齐。
 
 ---
 
